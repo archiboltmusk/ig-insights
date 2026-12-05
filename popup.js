@@ -1,0 +1,118 @@
+import { loadState, saveState } from './src/storage.js';
+import { computeAnalysis } from './src/parser.js';
+
+function openExtensionPath(path) {
+  const url = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL
+    ? chrome.runtime.getURL(path)
+    : path;
+
+  if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+    chrome.tabs.create({ url });
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+async function initPopup() {
+  const state = await loadState();
+  const prefs = state.desktopPrefs || {};
+
+  document.querySelectorAll('.pref-toggle').forEach((input) => {
+    const key = input.dataset.pref;
+    input.checked = Boolean(prefs[key]);
+    input.addEventListener('change', async () => {
+      const latest = await loadState();
+      const nextPrefs = { ...(latest.desktopPrefs || {}), [key]: input.checked };
+      if (key === 'focusMode' && !input.checked) {
+        nextPrefs.hideReels = false;
+        nextPrefs.hideExplore = false;
+      }
+      latest.desktopPrefs = nextPrefs;
+      await saveState(latest);
+    });
+  });
+
+  const activeAccount =
+    state.accounts.find((a) => a.id === state.activeAccountId) || state.accounts[0];
+  const sorted = [...(activeAccount?.snapshots || [])].sort((a, b) => b.createdAt - a.createdAt);
+  const current = sorted[0] || null;
+  const previous = sorted[1] || null;
+
+  const trackerSub = document.getElementById('tracker-sub');
+  const trackerBadge = document.getElementById('tracker-badge');
+  if (state.pro?.active && trackerBadge) {
+    trackerBadge.textContent = 'ACTIVE';
+  }
+
+  if (current && trackerSub) {
+    const analysis = computeAnalysis(current, previous, activeAccount.whitelist);
+    const doneSet = new Set(activeAccount.doneUnfollowed || []);
+    const doneCount = doneSet.size;
+    const nowMs = Date.now();
+    const hrPace = (Array.isArray(activeAccount.unfollowPaceLog) ? activeAccount.unfollowPaceLog : []).filter((t) => nowMs - t <= 3600000).length;
+    const prCount = Object.keys(activeAccount.prFlags || {}).filter((u) => !doneSet.has(u)).length;
+    const notBackCount = Math.max(0, analysis.notFollowingBack.length - doneCount);
+    trackerSub.textContent = `${notBackCount} not back · ${prCount} PR · Pace ${hrPace}/25 hr`;
+
+    const cmdRow = document.getElementById('popup-cmd-row');
+    const guidedBtn = document.getElementById('popup-guided-btn');
+    const inspectBtn = document.getElementById('popup-inspect-btn');
+    if (cmdRow) cmdRow.style.display = 'flex';
+    if (guidedBtn) {
+      const wlSet = new Set(activeAccount.whitelist || []);
+      const followerSet = new Set((current.followers || []).map((u) => u.username));
+      const nowSeven = Date.now() - 7 * 86400000;
+      const taggedUnf = Object.entries(activeAccount.tags || {})
+        .filter(([u, t]) => t === 'Unfollow' && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u))
+        .map(([u]) => u);
+      const overdueUnf = Object.entries(activeAccount.followedAt || {})
+        .filter(([u, ts]) => ts && ts <= nowSeven && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u) && !taggedUnf.includes(u))
+        .map(([u]) => u);
+      const queue = [...taggedUnf, ...overdueUnf].slice(0, 25);
+      if (queue.length === 0) {
+        guidedBtn.disabled = true;
+        guidedBtn.style.opacity = '0.5';
+      } else {
+        guidedBtn.textContent = `🎯 Guided (${queue.length})`;
+        guidedBtn.addEventListener('click', async () => {
+          const latest = await loadState();
+          const acc = latest.accounts.find((a) => a.id === latest.activeAccountId) || latest.accounts[0];
+          if (!acc) return;
+          acc.guidedCleanupQueue = queue;
+          await saveState(latest);
+          const url = `https://www.instagram.com/${encodeURIComponent(queue[0])}/?ig_guided=1`;
+          if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url, active: true });
+          else window.open(url, '_blank', 'noopener,noreferrer');
+        });
+      }
+    }
+    if (inspectBtn) {
+      const unscanned = analysis.notFollowingBack
+        .filter((u) => !doneSet.has(u.username) && typeof activeAccount.profileHistory?.[u.username]?.isPrivate !== 'boolean')
+        .slice(0, 5);
+      if (unscanned.length === 0) {
+        inspectBtn.disabled = true;
+        inspectBtn.style.opacity = '0.5';
+      } else {
+        inspectBtn.addEventListener('click', () => {
+          unscanned.forEach((u) => {
+            if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url: u.href, active: false });
+            else window.open(u.href, '_blank', 'noopener,noreferrer');
+          });
+        });
+      }
+    }
+  }
+
+  const dashCard = document.getElementById('open-dashboard');
+  dashCard.addEventListener('click', () => openExtensionPath('index.html#/dashboard'));
+  dashCard.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') openExtensionPath('index.html#/dashboard');
+  });
+
+  document.getElementById('open-settings').addEventListener('click', () => openExtensionPath('index.html#/toolkit'));
+  document.getElementById('open-whats-new').addEventListener('click', () => openExtensionPath('pages/welcome.html'));
+  document.getElementById('open-import').addEventListener('click', () => openExtensionPath('index.html#/import'));
+}
+
+initPopup();

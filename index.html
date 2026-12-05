@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IG Insights — Follower &amp; Unfollower Dashboard</title>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="IG Insights logo" class="brand-icon">
+        <div>
+          <div class="brand-title">IG Insights</div>
+          <div class="brand-sub">Policy-Compliant Tracker</div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <label for="account-select" class="brand-sub" style="padding-left:4px;">Active Profile</label>
+        <div style="display:flex; gap:6px;">
+          <select id="account-select" class="select" style="flex:1; min-width:0;"></select>
+          <button id="add-account-btn" class="btn btn-sm" type="button" title="Add Instagram profile">+</button>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Main Navigation">
+        <a href="#/dashboard" class="nav-link" data-route="dashboard">Dashboard</a>
+        <a href="#/toolkit" class="nav-link" data-route="toolkit">Desktop &amp; Toolkit</a>
+        <a href="#/deals" class="nav-link" data-route="deals">Brand Deals</a>
+        <a href="#/import" class="nav-link" data-route="import">Import Export</a>
+        <a href="#/history" class="nav-link" data-route="history">Snapshot History</a>
+        <a href="#/pro" class="nav-link" data-route="pro">Pro Plan <span id="pro-nav-badge" style="font-size:11px; color:var(--accent);">Upgrade</span></a>
+        <a href="#/policy" class="nav-link" data-route="policy">Policy &amp; Privacy</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="policy-pill">100% Local &amp; Policy-Safe</div>
+        <button id="theme-toggle" class="btn btn-sm" type="button">Toggle Theme</button>
+      </div>
+    </aside>
+
+    <main id="app-main" class="main">
+      <div class="empty-state">Loading dashboard...</div>
+    </main>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

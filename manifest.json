@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "IG Insights — Creator Desktop Suite & Social Audience Tracker",
+  "version": "9.9.64",
+  "description": "Desktop Focus Mode, DM privacy blur, video speed & frame capture, 3-column grid previewer, and policy-safe follower/unfollower analytics for Instagram, TikTok, and X.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "unlimitedStorage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "css": ["content/ig_enhance.css"],
+      "js": ["content/ig_enhance.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "IG Insights — Desktop & Follower Tracker",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}
