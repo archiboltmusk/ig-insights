@@ -244,7 +244,14 @@ function runTests() {
   assert.strictEqual(Boolean(legRes?.isLegacyOnly), true);
   assert.strictEqual(Boolean(legRes?.isPrRisk), false);
 
-  console.log('ALL_INTEL_TESTS_PASSED (9/9)');
+  // 10. classifyContentPrRisk catches Alcohol, Drugs/Vaping, and Fake News without false positives
+  const { classifyContentPrRisk } = sandbox;
+  assert.strictEqual(classifyContentPrRisk('Bottle service & tequila shots all night')?.category, 'Alcohol / Drunk Promo');
+  assert.strictEqual(classifyContentPrRisk('420 friendly smoke sesh with dab pen')?.category, 'Drugs / Vaping Promo');
+  assert.strictEqual(classifyContentPrRisk('Miracle cure doctors hate this! Share before deleted')?.category, 'Fake News / Misinfo');
+  assert.strictEqual(classifyContentPrRisk('Morning rounds at AIIMS hospital, then black coffee'), null);
+
+  console.log('ALL_INTEL_TESTS_PASSED (10/10)');
 }
 
 runTests();

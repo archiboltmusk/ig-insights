@@ -6632,8 +6632,15 @@ function enhanceReelsOverlay() {
         else if (isFg) { badges.push('Not back'); tone = 'warn'; }
       }
       const nearText = (a.closest('section, article, div')?.innerText || '').slice(0, 260);
-      if (verifiedDocs[u] === 'verified' || /\b(dr[._]|mbbs|md\b|medicine|neet|usmle)\b/i.test(`${u} ${nearText}`)) {
-        badges.push('🩺 Doc');
+      const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
+      const reelContentPr = classifyContentPrRisk(`${u} ${nearText}`);
+      const reelAdultPr = /\b(moan(?:ing)?|yoni|tantric|(?:sensual|erotic|boob|pussy)\s*massage|boob(?:s|ies)?|pussy|fingering|horny|asmr\s*moan|onlyfans|lingerie|boudoir|nsfw)\b/i.test(`${u} ${nearText}`);
+      if (knownPrRiskUsers.has(u) || reelContentPr || reelAdultPr) {
+        if (reelWrap) reelWrap.dataset.igInsightsPr = '1';
+        badges.push(reelContentPr ? `⚠ ${reelContentPr.category}` : '⚠ PR');
+        tone = 'warn';
+      } else if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b|medicine|neet|usmle|pgimer|aiims)\b/i.test(nearText)) {
+        badges.push('⚕ Doc');
         if (!tone) tone = 'good';
       }
       if (badges.length > 0) {
@@ -8362,7 +8369,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]');
+  const prArticle = e.target?.closest?.('[data-ig-insights-pr="1"]');
   const inDialog = Boolean(e.target?.closest?.('div[role="dialog"]'));
   const likeBtn = e.target?.closest?.('button, div[role="button"]');
   if (likeBtn && likeBtn.querySelector(LIKE_SVG_SEL) && !e.target?.closest?.('.ig-insights-profile-bar, .ig-insights-intel-card')) {
@@ -8398,7 +8405,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 document.addEventListener('dblclick', (e) => {
-  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]');
+  const prArticle = e.target?.closest?.('[data-ig-insights-pr="1"]');
   const inDialog = Boolean(e.target?.closest?.('div[role="dialog"]'));
   if ((activeProfileIsPrRisk && (inDialog || e.target?.closest?.('main'))) || prArticle) {
     if (e.target?.closest?.('img, video, div[role="button"], article')) {
@@ -8413,7 +8420,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.key !== 'l' && e.key !== 'L') || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target?.tagName || '').toUpperCase();
   if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
-  if (activeProfileIsPrRisk || document.querySelector('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]')) {
+  const visiblePrEl = Array.from(document.querySelectorAll('[data-ig-insights-pr="1"]')).some((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 80 && r.top < window.innerHeight - 80;
+  });
+  if (activeProfileIsPrRisk || visiblePrEl) {
     e.preventDefault();
     e.stopPropagation();
     showInsightsToast('🛡 PR Like-Guard: Keyboard Like blocked (likes are public)');
