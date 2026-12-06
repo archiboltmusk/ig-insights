@@ -2009,6 +2009,19 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     trust = Math.max(5, Math.min(99, trust));
     addMetric('Brand Trust', `${trust}/100`, trust >= 75 ? 'good' : trust < 45 ? 'warn' : '', 'brand');
 
+    // HypeAuditor-style Audience Authenticity Score (0-100)
+    const commentDepthVal = (grid.avgComments !== null && grid.avgLikes) ? (grid.avgComments / Math.max(1, grid.avgLikes)) * 100 : 0;
+    let authScore = 78;
+    if (grid.spikeDriven) authScore -= 18;
+    else if (grid.engagementRate !== null && grid.engagementRate > 0) authScore += 8;
+    if (commentDepthVal >= 2.5) authScore += 10;
+    else if (commentDepthVal > 0 && commentDepthVal < 0.6) authScore -= 14;
+    if (stats.ratio !== null && stats.ratio < 0.35 && (stats.following || 0) > 1500) authScore -= 16;
+    else authScore += 4;
+    authScore = Math.max(10, Math.min(99, Math.round(authScore)));
+    const authTier = authScore >= 85 ? 'Organic' : authScore >= 65 ? 'Healthy' : 'Review';
+    addMetric('Audience Auth', `${authScore}/100 (${authTier})`, authScore >= 85 ? 'good' : authScore < 65 ? 'warn' : '', 'brand');
+
     if (grid.avgLikes !== null) {
       const rateBaseLikes = (grid.spikeDriven && grid.medianLikes !== null) ? grid.medianLikes : grid.avgLikes;
       const bioLower = (stats.bioText || '').toLowerCase();
@@ -7111,14 +7124,31 @@ async function toggleCreatorDrawer() {
   const updateFoldMeta = () => {
     const val = textarea.value || '';
     const firstLine = val.split('\n')[0] || '';
-    const tags = (val.match(/#[\w]+/g) || []).length;
+    const rawTags = val.match(/#[\w]+/g) || [];
+    const tags = rawTags.length;
+    const dupTags = new Set(rawTags.map((t) => t.toLowerCase())).size < tags;
     const linesCount = val ? val.split('\n').length : 0;
     const foldStatus = firstLine.length <= 125 ? '✓ Hook fits' : '⚠ Past 125-char fold';
+    const hasCta = /\?|\b(comment|save|share|reply|dm|drop|tell me|which|agree)\b/i.test(val);
     const hasPromoCue = /\b(collab|sponsor|brand|partner|code|discount|gifted|link in bio|promo)\b/i.test(val);
     const hasAsciTag = /#(ad|paidpartnership|gifted|sponsored|collab)\b/i.test(val);
-    const asciWarn = hasPromoCue && !hasAsciTag ? ' · ⚠ Add #ad (ASCI)' : '';
-    foldMeta.textContent = `Hook: ${firstLine.length}/125 (${foldStatus}) · ${tags} hashtags · ${linesCount} lines${asciWarn}`;
-    foldMeta.style.color = firstLine.length > 125 || tags > 10 || (hasPromoCue && !hasAsciTag) ? '#f87171' : '#3dd6b5';
+    let scorePts = 100;
+    if (firstLine.length === 0) scorePts -= 40;
+    else if (firstLine.length > 125) scorePts -= 22;
+    if (!hasCta) scorePts -= 15;
+    if (tags > 30) scorePts -= 20;
+    else if (tags > 10) scorePts -= 8;
+    if (dupTags) scorePts -= 12;
+    if (val.length > 2200) scorePts -= 25;
+    if (hasPromoCue && !hasAsciTag) scorePts -= 15;
+    const grade = scorePts >= 90 ? 'A' : scorePts >= 78 ? 'B' : scorePts >= 62 ? 'C' : scorePts >= 45 ? 'D' : 'F';
+    const extras = [
+      hasCta ? '✓ CTA' : 'Add CTA/?',
+      dupTags ? '⚠ Dup #' : null,
+      hasPromoCue && !hasAsciTag ? '⚠ Add #ad (ASCI)' : null,
+    ].filter(Boolean).join(' · ');
+    foldMeta.textContent = `Grade ${grade} · Hook: ${firstLine.length}/125 (${foldStatus}) · ${tags} # · ${linesCount} lines · ${extras}`;
+    foldMeta.style.color = scorePts < 62 ? '#f87171' : scorePts >= 85 ? '#3dd6b5' : '#fbbf24';
   };
   updateFoldMeta();
 

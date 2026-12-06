@@ -248,3 +248,42 @@ export function formatWebhookPayload(jarvisBrief, account = {}) {
     content: lines,
   };
 }
+
+/**
+ * Computes a 0-100 Audience Authenticity Score from engagement consistency,
+ * comment depth, and brand-safety / PR risk signals.
+ */
+export function computeAudienceAuthenticityScore(metrics = {}) {
+  const er = Number(metrics.er) || 0;
+  const medianEr = Number(metrics.medianEr) || er;
+  const commentDepth = Number(metrics.commentDepth) || 0;
+  const prRiskRatio = Number(metrics.prRiskRatio) || 0;
+
+  let score = 78;
+  const flags = [];
+
+  if (medianEr > 0 && er > medianEr * 2.2) {
+    score -= 18;
+    flags.push('Spike-driven ER');
+  } else if (medianEr > 0 && er > 0) {
+    score += 8;
+  }
+
+  if (commentDepth >= 2.5) {
+    score += 10;
+  } else if (commentDepth > 0 && commentDepth < 0.6) {
+    score -= 14;
+    flags.push('Low comment depth');
+  }
+
+  if (prRiskRatio >= 0.3) {
+    score -= 16;
+    flags.push('Elevated PR/bait ratio');
+  } else {
+    score += 4;
+  }
+
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const tier = clamped >= 85 ? 'Verified Organic' : clamped >= 65 ? 'Healthy' : 'Review Recommended';
+  return { score: clamped, tier, flags };
+}

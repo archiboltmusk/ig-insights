@@ -1,4 +1,5 @@
 import { escapeHtml } from '../utils/dom.js';
+import { computeDynamicRateCard } from '../jarvis.js';
 
 /**
  * Brand Deal Pipeline & Invoice generator view.
@@ -17,6 +18,7 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
         <p class="page-subtitle">Track sponsorships, deliverables, rates, and generate invoices locally.</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="export-media-kit-btn" class="btn" type="button">📄 Media Kit</button>
         <button id="compare-shortlist-btn" class="btn" type="button">⚖️ Shortlist Compare</button>
         <button id="export-deals-csv-btn" class="btn" type="button">Export Deals CSV</button>
         <button id="add-deal-btn" class="btn btn-primary" type="button">+ Add Deal</button>
@@ -133,7 +135,76 @@ export function buildDealInvoiceHtml(deal, accountName) {
 </body></html>`;
 }
 
+export function buildCreatorMediaKitHtml(account = {}, rateCard = null) {
+  const rc = rateCard || computeDynamicRateCard(account);
+  const name = account.name || 'Creator Studio';
+  const paidBrands = (account.deals || [])
+    .filter((d) => d.status === 'Paid' || d.status === 'Contracted')
+    .slice(0, 6)
+    .map((d) => escapeHtml(d.brand))
+    .join(' · ');
+  const issued = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Creator Media Kit — ${escapeHtml(name)}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 40px 24px; background: #f8fafc; }
+  .kit { max-width: 780px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 40px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 24px; }
+  .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 12px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 28px; }
+  .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; }
+  .lbl { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+  .val { font-size: 24px; font-weight: 800; margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
+  th { font-size: 12px; text-transform: uppercase; color: #475569; }
+  @media print { body { background: #fff; padding: 0; } .kit { border: none; } }
+</style></head>
+<body>
+  <div class="kit">
+    <div class="head">
+      <div>
+        <span class="badge">${escapeHtml(rc.tierLabel)} Creator · Media Kit</span>
+        <h1 style="margin:8px 0 4px;">${escapeHtml(name)}</h1>
+        <div style="color:#64748b; font-size:13px;">Updated ${escapeHtml(issued)} · 100% Verified Local Metrics</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="box"><div class="lbl">Followers</div><div class="val">${escapeHtml(Number(rc.followers || 0).toLocaleString())}</div></div>
+      <div class="box"><div class="lbl">Engagement Rate</div><div class="val">${escapeHtml(String(rc.engagementRate))}%</div></div>
+      <div class="box"><div class="lbl">Creator Tier</div><div class="val">${escapeHtml(rc.tierLabel)}</div></div>
+    </div>
+    <h3 style="margin:0 0 8px;">Sponsored Partnership Rate Card (USD)</h3>
+    <table>
+      <thead><tr><th>Package</th><th>Deliverables</th><th style="text-align:right;">Standard Rate</th></tr></thead>
+      <tbody>
+        <tr><td>Dedicated Reel</td><td>1× Vertical Reel + Usage Link</td><td style="text-align:right;"><strong>$${escapeHtml(rc.reelRate.toLocaleString())}–$${escapeHtml(rc.reelMaxRate.toLocaleString())}</strong></td></tr>
+        <tr><td>Story Sequence</td><td>3–4× Frames + Link Sticker</td><td style="text-align:right;"><strong>$${escapeHtml(rc.storySetRate.toLocaleString())}</strong></td></tr>
+        <tr><td>Cross-Platform Bundle</td><td>IG Reel + X / Threads / TikTok Cut</td><td style="text-align:right;"><strong>$${escapeHtml(rc.crossPlatformBundle.toLocaleString())}</strong></td></tr>
+      </tbody>
+    </table>
+    ${paidBrands ? `<p style="margin-top:24px; color:#475569; font-size:13px;"><strong>Past &amp; Active Partners:</strong> ${paidBrands}</p>` : ''}
+  </div>
+</body></html>`;
+}
+
 export function attachDealsListeners({ account, state, saveState, setBanner, render, openFormModal, openShortlistCompareModal }) {
+  const mediaKitBtn = document.getElementById('export-media-kit-btn');
+  if (mediaKitBtn) {
+    mediaKitBtn.addEventListener('click', () => {
+      const html = buildCreatorMediaKitHtml(account);
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const slug = String(account.name || 'creator').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      a.download = `media-kit-${slug}-${new Date().toISOString().slice(0, 10)}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setBanner('success', 'Exported Creator Media Kit HTML. Open in browser and Print → Save as PDF.');
+      render();
+    });
+  }
   const compareSlBtn = document.getElementById('compare-shortlist-btn');
   if (compareSlBtn) {
     compareSlBtn.addEventListener('click', () => openShortlistCompareModal(account));

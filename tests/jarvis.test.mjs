@@ -9,6 +9,7 @@ import {
   detectCommentSentimentAnomaly,
   buildMorningJarvisBrief,
   formatWebhookPayload,
+  computeAudienceAuthenticityScore,
 } from '../src/jarvis.js';
 
 test('computeVipReciprocityNudges flags whitelist peers without interaction in 14+ days', () => {
@@ -109,4 +110,14 @@ test('computeDynamicRateCard incorporates avgViews, usageRights, and PR trust', 
   const usageCard = computeDynamicRateCard({ ownMonitor: { followers: 10000, engagementRate: 2.5 } }, { prScore: 80 }, { avgViews: 5000, usageRights: true });
   assert.ok(usageCard.reelRate > baseCard.reelRate);
   assert.ok(usageCard.reelMaxRate > usageCard.reelRate);
+});
+
+test('computeAudienceAuthenticityScore rewards organic depth and penalizes spike-driven ER', () => {
+  const organic = computeAudienceAuthenticityScore({ er: 3.4, medianEr: 3.1, commentDepth: 3.2, prRiskRatio: 0.05 });
+  assert.ok(organic.score >= 85);
+  assert.equal(organic.tier, 'Verified Organic');
+
+  const risky = computeAudienceAuthenticityScore({ er: 8.5, medianEr: 1.5, commentDepth: 0.3, prRiskRatio: 0.45 });
+  assert.ok(risky.score < 65);
+  assert.ok(risky.flags.includes('Spike-driven ER'));
 });

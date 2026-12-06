@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildDealInvoiceHtml } from '../src/views/deals.js';
+import { buildDealInvoiceHtml, buildCreatorMediaKitHtml } from '../src/views/deals.js';
 import { renderPolicy } from '../src/views/policy.js';
 
 test('buildDealInvoiceHtml renders escaped deal fields and invoice metadata', () => {
@@ -38,4 +38,17 @@ test('renderPolicy outputs zero-risk compliance sections', () => {
   assert.match(html, /notifications/);
   assert.match(html, /idle/);
   assert.match(html, /100% Local Processing/);
+});
+
+test('buildCreatorMediaKitHtml renders creator stats, rate card, and escaped partners', () => {
+  const html = buildCreatorMediaKitHtml({
+    name: 'Anupam <Creator>',
+    ownMonitor: { followers: 48000, engagementRate: 4.2 },
+    deals: [{ brand: 'Notion & Co', status: 'Paid' }],
+  });
+  assert.match(html, /Creator Media Kit/);
+  assert.match(html, /Anupam &lt;Creator&gt;/);
+  assert.match(html, /48,000/);
+  assert.match(html, /4\.2%/);
+  assert.match(html, /Notion &amp; Co/);
 });
