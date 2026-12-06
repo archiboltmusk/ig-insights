@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { buildDealInvoiceHtml, buildCreatorMediaKitHtml } from '../src/views/deals.js';
 import { renderPolicy } from '../src/views/policy.js';
+import { renderPa } from '../src/views/pa.js';
 
 test('buildDealInvoiceHtml renders escaped deal fields and invoice metadata', () => {
   const html = buildDealInvoiceHtml(
@@ -51,4 +52,17 @@ test('buildCreatorMediaKitHtml renders creator stats, rate card, and escaped par
   assert.match(html, /48,000/);
   assert.match(html, /4\.2%/);
   assert.match(html, /Notion &amp; Co/);
+});
+
+test('renderPa includes Best-Life & Creator Operating System habits and playbooks', () => {
+  const html = renderPa({
+    account: { id: 'default', name: 'Main', snapshots: [], whitelist: [], tags: {}, deals: [] },
+    state: { accounts: [], paPrefs: {}, jarvisPrefs: {} },
+    profileCache: {},
+    renderBanner: () => '',
+  });
+  assert.match(html, /Best-Life &amp; Creator Operating System/);
+  assert.match(html, /Follow-Back Predictor/);
+  assert.match(html, /Winning Content Cadence/);
+  assert.match(html, /Copy Honest Brand-Deal Pitch/);
 });

@@ -354,10 +354,96 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         </div>
       </div>
     </div>
+
+    ${(() => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const lh = account.lifeHabits || {};
+      const completed = lh.date === todayKey && Array.isArray(lh.completed) ? lh.completed : [];
+      const streak = Number(lh.streak) || 0;
+      const habits = [
+        ['workout', '🏋️ Workout + 8k–10k Steps (posture & lean frame)'],
+        ['nutrition', '🥩 High Protein (1.6g/kg) + 3L Water (zero liquid sugar)'],
+        ['skincare', '🧴 AM SPF 50 + PM Cleanser & Retinoid/Moisturizer'],
+        ['sleep', '😴 7.5h+ Sleep + 45m Offline Morning before Instagram'],
+        ['create', '🎬 Reel/Carousel Progress + 60m Comment Replies'],
+        ['pr_clean', '🛡 Zero PR-Risk Likes (no thirst-traps, alcohol, drugs, fake news)'],
+      ];
+      const pct = Math.round((completed.length / habits.length) * 100);
+      return `
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>🏆 Best-Life &amp; Creator Operating System</span>
+          <span class="badge badge-success" style="font-size:12px;">Today: ${pct}% (${completed.length}/${habits.length}) · 🔥 ${streak}d Streak</span>
+        </div>
+        <p class="user-meta" style="margin:0 0 12px;">Great content documents a great life. Lock in your bare-minimum physique, skin, focus, and clean-PR habits daily.</p>
+        <div class="user-list" style="margin-bottom:14px;">
+          ${habits.map(([key, label]) => `
+            <label class="user-row" style="cursor:pointer;">
+              <span class="username" style="font-weight:500;">${label}</span>
+              <input type="checkbox" class="life-habit-check" data-habit="${key}" ${completed.includes(key) ? 'checked' : ''}>
+            </label>
+          `).join('')}
+        </div>
+        <div class="stats-grid" style="margin-bottom:12px;">
+          <div class="stat-card">
+            <div class="stat-label">Follow-Back Predictor</div>
+            <div class="user-meta" style="margin-top:6px;">Ratio <strong>&lt; 2.0x</strong> + <strong>2+ Mutuals</strong> + <strong>C/L &gt; 2.5%</strong> = High odds (~75–95%). Save <strong>&gt; 5x</strong> accounts privately instead.</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Winning Content Cadence</div>
+            <div class="user-meta" style="margin-top:6px;"><strong>3 Reels</strong> (Shares, 2s hook) + <strong>2 Carousels</strong> (Saves, Grade A/B) + <strong>3 Pinned Pillars</strong> (Craft, Story, Portrait).</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Things to Avoid</div>
+            <div class="user-meta" style="margin-top:6px;">No engagement pods, no unverified promos, no deleting posts early, and keep <strong>PR Like-Guard</strong> ON.</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button id="copy-ethical-pitch-btn" class="btn btn-sm btn-primary" type="button">💼 Copy Honest Brand-Deal Pitch</button>
+          <a href="#/deals" class="btn btn-sm">📄 Open Media Kit &amp; Deals</a>
+        </div>
+      </div>`;
+    })()}
   `;
 }
 
 export function attachPaListeners({ account, state, profileCache, saveState, setBanner, render, generatePaStrategy, generateCrossPlatformPack, onApplyTab, onStrategyGenerated, onCrossPackGenerated }) {
+  document.querySelectorAll('.life-habit-check').forEach((chk) => {
+    chk.addEventListener('change', async () => {
+      const key = chk.dataset.habit;
+      if (!key) return;
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const prev = account.lifeHabits || {};
+      let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
+      if (chk.checked && !completed.includes(key)) completed.push(key);
+      if (!chk.checked) completed = completed.filter((k) => k !== key);
+      let streak = Number(prev.streak) || 0;
+      let lastCompletedDate = prev.lastCompletedDate || '';
+      if (completed.length === 6 && lastCompletedDate !== todayKey) {
+        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        streak = lastCompletedDate === yesterday ? streak + 1 : 1;
+        lastCompletedDate = todayKey;
+      }
+      account.lifeHabits = { date: todayKey, completed, streak, lastCompletedDate };
+      await saveState(state);
+      render();
+    });
+  });
+
+  const pitchBtn = document.getElementById('copy-ethical-pitch-btn');
+  if (pitchBtn) {
+    pitchBtn.addEventListener('click', async () => {
+      const jb = buildMorningJarvisBrief(account, state, profileCache);
+      const rc = jb.rateCard || {};
+      const pitch = `Hi [Brand Team], I genuinely use [Product] and would love to partner on an authentic Reel + Story sequence. My account (${account.name || 'Creator'}) holds a ${rc.engagementRate ?? 3.5}% ER across ${(rc.followers || 0).toLocaleString()} followers with an organic Audience Authenticity focus (always disclosed with #ad). Happy to share my Media Kit & concept — best, ${account.name || 'Creator'}`;
+      try {
+        await navigator.clipboard.writeText(pitch);
+        setBanner('success', 'Copied honest brand-deal pitch to clipboard.');
+        render();
+      } catch {}
+    });
+  }
+
   document.querySelectorAll('.pa-dismiss-tip-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const tipId = btn.dataset.tipId;
