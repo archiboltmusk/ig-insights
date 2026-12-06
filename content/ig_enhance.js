@@ -869,6 +869,22 @@ function computeProfileIntel(stats, grid, isFollower, isFollowing) {
   return { archetype, rec };
 }
 
+function classifyContentPrRisk(text = '') {
+  const s = String(text || '');
+  if (!s.trim()) return null;
+  if (/\b(drunk|wasted|hangover|blackout\s*drunk|tequila|vodka|whiskey|scotch|bourbon|booze|beer\s*pong|keg\s*stand|chugging|bar\s*crawl|bottle\s*service|get\s*lit|hammered|day\s*drinking|shots\s*on\s*me)\b/i.test(s)
+    || (/🍺|🍻|🥃|🍸|🍾/.test(s) && /\b(party|club|night\s*out|drunk|wasted|shots|drinks|hangover)\b/i.test(s))) {
+    return { category: 'Alcohol / Drunk Promo', reason: 'Alcohol, binge-drinking, or drunk-promotion signals.' };
+  }
+  if (/\b(weed|marijuana|cannabis|420\s*friendly|stoner|blunt|bong\s*rip|dab\s*pen|thc|vape\s*nation|vaping|juul|elfbar|shrooms|psilocybin|mdma|ecstasy|molly|cocaine|ketamine|lsd|xanax|codeine|hookah|shisha|smoke\s*sesh|roll\s*up\s*a\s*joint)\b/i.test(s)) {
+    return { category: 'Drugs / Vaping Promo', reason: 'Recreational drugs, cannabis, or vaping promotion signals.' };
+  }
+  if (/\b(they\s*don'?t\s*want\s*you\s*to\s*know|mainstream\s*media\s*won'?t|100%\s*proven\s*cure|miracle\s*cure|doctors\s*hate\s*this|big\s*pharma\s*cover|illuminati|deep\s*state|chemtrails|plandemic|forwarded\s*as\s*received|share\s*before\s*(?:it'?s\s*)?deleted|wake\s*up\s*sheeple|fact\s*check:\s*false)\b/i.test(s)) {
+    return { category: 'Fake News / Misinfo', reason: 'Unverified conspiracy, miracle-cure, or fake-news clickbait signals.' };
+  }
+  return null;
+}
+
 function detectPrRiskSignals(stats, altTexts = '', grid = null, isFollower = false) {
   const hasSplitAlts = Boolean(grid && (grid.recentAlts || grid.legacyAlts));
   const activeAlts = hasSplitAlts
@@ -928,6 +944,10 @@ function detectPrRiskSignals(stats, altTexts = '', grid = null, isFollower = fal
   }
   if (/\b(casino|betting|aviator|1xbet|stake\.com|jackpot|slot\s*games?|gambling|dream11\s*tips)\b/i.test(combined)) {
     return { isPrRisk: true, reason: 'Betting/casino/gambling promo signals.' };
+  }
+  const contentRisk = classifyContentPrRisk(`${combined}\n${curHandle}\n${activeAlts}`);
+  if (contentRisk) {
+    return { isPrRisk: true, reason: contentRisk.reason };
   }
   if (!stats.hasMutuals && (/(snapchat\.com\/add|add\s*my\s*snap|dm\s*for\s*(?:rates|meet|meetup)|t\.me\/)/i.test(combined) || /(_backup|_pvt|_priv|_spam|_nsfw|finsta)/i.test(getProfileUsernameFromPath()))) {
     return { isPrRisk: true, reason: 'Anonymous/solicitation link or burner handle with 0 mutuals.' };
@@ -3257,11 +3277,14 @@ const liveNotifSyncedCache = new Set();
 
 function getOwnInstagramUsername() {
   const reserved = new Set(['explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications', '']);
-  const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"]'));
+  const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], a[href^="/"]'));
   for (const a of navLinks) {
     const m = (a.getAttribute('href') || '').match(/^\/([a-zA-Z0-9._]{1,30})\/?$/);
     if (!m || reserved.has(m[1].toLowerCase())) continue;
-    const hasProfileCue = Boolean(a.querySelector('img')) || /\bProfile\b/i.test(a.textContent || '');
+    const imgAlt = a.querySelector('img')?.getAttribute('alt') || '';
+    const hasProfileCue = Boolean(a.closest('nav') && a.querySelector('img'))
+      || /\bProfile\b/i.test(a.textContent || '')
+      || /profile\s*picture/i.test(imgAlt);
     if (hasProfileCue) {
       const u = m[1].toLowerCase();
       window.__igInsightsOwnUser = u;
@@ -3281,9 +3304,8 @@ function enhanceNotificationsFollowSync() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  if (!latestSnap) return;
-  const followerSet = new Set((latestSnap.followers || []).map((u) => u.username));
-  const followingSet = new Set((latestSnap.following || []).map((u) => u.username));
+  const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
+  const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
   const verifiedDocs = activeAcc?.verifiedDocs || {};
   const wlSet = new Set(activeAcc?.whitelist || []);
   const prFlagsMap = activeAcc?.prFlags || {};
@@ -3322,7 +3344,7 @@ function enhanceNotificationsFollowSync() {
         }
       }
 
-      if (!followerSet.has(u) && !liveNotifSyncedCache.has(u)) {
+      if (latestSnap && !followerSet.has(u) && !liveNotifSyncedCache.has(u)) {
         liveNotifSyncedCache.add(u);
         newlyFound.push(u);
       }
@@ -5425,7 +5447,14 @@ function enhancePostComments() {
       ? `${((postLikes / cachedFollowers) * 100).toFixed(1)}% ER`
       : (postLikes !== null ? `♥ ${formatCompactCount(postLikes)}` : '');
 
-    const modalSig = `${postAuthorTop}:${postErStr}:${captionWords}:${activeProfileIsPrRisk ? '1' : '0'}`;
+    const modalAlt = Array.from(root.querySelectorAll('img[alt]')).map((i) => i.alt || '').join(' ');
+    const modalContentPr = classifyContentPrRisk(`${postAuthorTop} ${rootTxt} ${modalAlt}`);
+    const modalAdultPr = /\b(moan(?:ing)?|yoni|tantric|(?:sensual|erotic|boob|pussy)\s*massage|boob(?:s|ies)?|pussy|fingering|horny|asmr\s*moan|onlyfans|lingerie|boudoir|nsfw)\b/i.test(`${postAuthorTop} ${rootTxt} ${modalAlt}`);
+    const isModalPr = Boolean(activeProfileIsPrRisk || knownPrRiskUsers.has(postAuthorTop) || modalContentPr || modalAdultPr);
+    if (isModalPr) root.dataset.igInsightsPr = '1';
+    else delete root.dataset.igInsightsPr;
+
+    const modalSig = `${postAuthorTop}:${postErStr}:${captionWords}:${isModalPr ? '1' : '0'}`;
     let mBar = root.querySelector('.ig-insights-modal-bar');
     if (!mBar || mBar.dataset.sig !== modalSig) {
       if (mBar) mBar.remove();
@@ -5433,10 +5462,10 @@ function enhancePostComments() {
       mBar.className = 'ig-insights-modal-bar';
       mBar.dataset.sig = modalSig;
 
-      if (activeProfileIsPrRisk) {
+      if (isModalPr) {
         const prPill = document.createElement('span');
         prPill.className = 'ig-insights-modal-pill warn';
-        prPill.textContent = '⚠ PR Risk · Guard Active';
+        prPill.textContent = `⚠ ${modalContentPr ? modalContentPr.category : 'PR Risk'} · Guard Active`;
         mBar.appendChild(prPill);
       }
       if (postErStr) {
@@ -6639,7 +6668,8 @@ function scanMediaElements() {
     const a = art.querySelector('header a[href^="/"], a[href^="/"]');
     const author = (a?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0]?.toLowerCase() || '';
     if (!author) return;
-    const artTxt = (art.innerText || '').slice(0, 900);
+    const artAlt = Array.from(art.querySelectorAll('img[alt]')).map((i) => i.alt || '').join(' ');
+    const artTxt = `${(art.innerText || '').slice(0, 900)} ${artAlt}`;
     const isSuggested = /\bSuggested for you\b/i.test(artTxt);
     const followBtn = Array.from(art.querySelectorAll('button, div[role="button"]')).find((b) => !b.closest('.ig-insights-feed-pr-btn') && FOLLOW_BTN_RE.test((b.textContent || '').trim()));
 
@@ -6668,15 +6698,16 @@ function scanMediaElements() {
         && ((postLikes !== null && postLikes >= 1000) || (postShares !== null && postLikes !== null && postShares >= postLikes))
       );
       const isAdultFeedBait = /\b(moan(?:ing)?|yoni|tantric|(?:sensual|erotic|boob|pussy)\s*massage|boob(?:s|ies)?|pussy|fingering|horny|asmr\s*moan|onlyfans|lingerie|boudoir|nsfw)\b/i.test(`${author} ${artTxt}`);
+      const contentPrFeed = classifyContentPrRisk(`${author} ${artTxt}`);
       const isStrictReview = currentPrefs.strictPrGuard && knownPrReviewUsers.has(author);
-      if (knownPrRiskUsers.has(author) || isStrictReview || (currentPrefs.guardSuggestedLikes && isSuggested && followBtn) || isYogaFitnessBait || isAiBait || isAdultFeedBait) {
+      if (knownPrRiskUsers.has(author) || isStrictReview || (currentPrefs.guardSuggestedLikes && isSuggested && followBtn) || isYogaFitnessBait || isAiBait || isAdultFeedBait || contentPrFeed) {
         art.dataset.igInsightsPr = '1';
         const likeBtn = art.querySelector(LIKE_SVG_SEL)?.closest('button, div[role="button"]');
         if (likeBtn && !likeBtn.dataset.igInsightsLikeGuard) {
           likeBtn.dataset.igInsightsLikeGuard = '1';
           likeBtn.style.outline = '1.5px solid rgba(239, 68, 68, 0.75)';
           likeBtn.style.borderRadius = '50%';
-          likeBtn.title = isAiBait ? '🤖 AI Bait Guard — likes are public' : isYogaFitnessBait ? '⚖ PR Watch (low comment depth) — likes are public' : '⚠ PR Risk Guard — likes are public';
+          likeBtn.title = contentPrFeed ? `⚠ ${contentPrFeed.category} — likes are public` : isAiBait ? '🤖 AI Bait Guard — likes are public' : isYogaFitnessBait ? '⚖ PR Watch (low comment depth) — likes are public' : '⚠ PR Risk Guard — likes are public';
         }
       } else if (knownPrReviewUsers.has(author)) {
         art.dataset.igInsightsPrReview = '1';
@@ -8324,7 +8355,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"]');
+  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]');
   const inDialog = Boolean(e.target?.closest?.('div[role="dialog"]'));
   const likeBtn = e.target?.closest?.('button, div[role="button"]');
   if (likeBtn && likeBtn.querySelector(LIKE_SVG_SEL) && !e.target?.closest?.('.ig-insights-profile-bar, .ig-insights-intel-card')) {
@@ -8360,7 +8391,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 document.addEventListener('dblclick', (e) => {
-  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"]');
+  const prArticle = e.target?.closest?.('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]');
   const inDialog = Boolean(e.target?.closest?.('div[role="dialog"]'));
   if ((activeProfileIsPrRisk && (inDialog || e.target?.closest?.('main'))) || prArticle) {
     if (e.target?.closest?.('img, video, div[role="button"], article')) {
@@ -8375,7 +8406,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.key !== 'l' && e.key !== 'L') || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target?.tagName || '').toUpperCase();
   if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
-  if (activeProfileIsPrRisk || document.querySelector('article[data-ig-insights-pr="1"]')) {
+  if (activeProfileIsPrRisk || document.querySelector('article[data-ig-insights-pr="1"], div[role="dialog"][data-ig-insights-pr="1"]')) {
     e.preventDefault();
     e.stopPropagation();
     showInsightsToast('🛡 PR Like-Guard: Keyboard Like blocked (likes are public)');
