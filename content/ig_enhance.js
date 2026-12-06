@@ -4452,7 +4452,7 @@ function enhanceProfilePage() {
     openIntelCard();
   });
   bar.appendChild(recBtn);
-  if (!isLockedPrivate && grid.totalTiles > 0) {
+  if (!(stats.isPrivate && grid.totalTiles === 0) && grid.totalTiles > 0) {
     const quickScanBtn = document.createElement('button');
     quickScanBtn.type = 'button';
     quickScanBtn.className = 'ig-insights-seg-item';
