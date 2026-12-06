@@ -57,6 +57,8 @@ const DEFAULT_DESKTOP_PREFS = {
   ignorePinned: false,
   cleanView: false,
   dimNotBackFeed: false,
+  focusTimerMinutes: 0,
+  hideCommentsCompact: false,
 };
 
 const DEFAULT_SNIPPETS = [

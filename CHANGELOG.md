@@ -2,6 +2,13 @@
 
 All notable changes to **Social PA & IG Insights — Jarvis Suite** are documented here.
 
+## [17.0.0] - 2026-12-06
+### Added
+- **Daily Reels/Explore Focus Time-Box & Auto-Grayscale** (`content/focus_and_zen.js`, `popup.html`, `popup.js`) plus **Smart Comment Auto-Hide (`Alt+H`)**.
+- **Timeline Retention & Serial Churner Engine** (`computeTimelineChurnStats` in `src/pa.js`) showing 30/60/90-day cohort retention and repeat churners in Jarvis PA.
+- **Anonymized Bug Report & Live Selector Health** button in the extension popup (`IG_SELECTOR_HEALTH`).
+- **Context-Invalidation Guard** (`safeStorageGet` in `content/ig_enhance.js`) preventing synchronous `Extension context invalidated` errors on open IG tabs after extension reloads.
+
 ## [16.1.0] - 2026-12-06
 ### Added
 - Centralized Instagram DOM selector registry & health diagnostics (`content/selectors.js`).

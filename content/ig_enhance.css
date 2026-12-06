@@ -1464,3 +1464,13 @@ main article[data-ig-insights-muted="1"] {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
+
+/* Focus Time-Box Grayscale & Smart Comment Auto-Hide (Alt+H) */
+html.ig-insights-grayscale {
+  filter: grayscale(100%) !important;
+}
+
+html.ig-insights-hide-comments div[role="dialog"] ul ul,
+html.ig-insights-hide-comments main article ul:has(time) {
+  display: none !important;
+}

@@ -184,8 +184,37 @@ async function initPopup() {
     if (e.key === 'Enter' || e.key === ' ') openExtensionPath('index.html#/dashboard');
   });
 
+  const timerSel = document.getElementById('popup-focus-timer');
+  if (timerSel) {
+    timerSel.value = String(Number(prefs.focusTimerMinutes) || 0);
+    timerSel.addEventListener('change', async () => {
+      await updateState((latest) => {
+        latest.desktopPrefs = { ...(latest.desktopPrefs || {}), focusTimerMinutes: Number(timerSel.value) || 0 };
+      });
+    });
+  }
+
   document.getElementById('open-settings').addEventListener('click', () => openExtensionPath('index.html#/toolkit'));
-  document.getElementById('open-whats-new').addEventListener('click', () => openExtensionPath('pages/welcome.html'));
+  const bugBtn = document.getElementById('popup-bug-report');
+  if (bugBtn) {
+    bugBtn.addEventListener('click', async () => {
+      let report = `Extension: Social PA & IG Insights v${chrome.runtime?.getManifest?.()?.version || '17.0.0'}\nOpen an instagram.com tab to include live selector health.`;
+      try {
+        if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (tab?.id && /instagram\.com/i.test(tab.url || '')) {
+            const res = await chrome.tabs.sendMessage(tab.id, { type: 'IG_SELECTOR_HEALTH' });
+            if (res?.report) report = res.report;
+          }
+        }
+      } catch {}
+      try {
+        await navigator.clipboard.writeText(report);
+        bugBtn.textContent = '✓ Copied';
+        setTimeout(() => { bugBtn.textContent = 'Bug Report'; }, 1500);
+      } catch {}
+    });
+  }
   document.getElementById('open-import').addEventListener('click', () => openExtensionPath('index.html#/import'));
 }
 

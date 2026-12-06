@@ -1,5 +1,5 @@
 import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
-import { computeCrossPlatformPaSummary, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
+import { computeCrossPlatformPaSummary, computeTimelineChurnStats, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 
@@ -422,6 +422,30 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
           <button id="copy-ethical-pitch-btn" class="btn btn-sm btn-primary" type="button">💼 Copy Honest Brand-Deal Pitch</button>
           <a href="#/deals" class="btn btn-sm">📄 Open Media Kit &amp; Deals</a>
         </div>
+      </div>`;
+    })()}
+
+    ${(() => {
+      const churn = computeTimelineChurnStats(account.snapshots || []);
+      if (churn.totalTracked === 0) return '';
+      return `
+      <div class="card" style="margin-top:16px;">
+        <h3 style="margin-top:0;">📉 Timeline Retention &amp; Serial Churners (${churn.totalTracked.toLocaleString()} tracked)</h3>
+        <div class="stats-grid" style="margin-bottom:${churn.serialChurners.length ? '12px' : '0'};">
+          <div class="stat-card"><div class="stat-label">30-Day Retention</div><div class="stat-value">${churn.retained30dPct !== null ? `${churn.retained30dPct}%` : '—'}</div></div>
+          <div class="stat-card"><div class="stat-label">60-Day Retention</div><div class="stat-value">${churn.retained60dPct !== null ? `${churn.retained60dPct}%` : '—'}</div></div>
+          <div class="stat-card"><div class="stat-label">90-Day Retention</div><div class="stat-value">${churn.retained90dPct !== null ? `${churn.retained90dPct}%` : '—'}</div></div>
+        </div>
+        ${churn.serialChurners.length > 0 ? `
+          <div class="user-list">
+            ${churn.serialChurners.slice(0, 6).map((c) => `
+              <div class="user-row">
+                <span class="username">@${escapeHtml(c.username)}</span>
+                <span class="policy-pill" style="border-color:var(--warning); color:var(--warning);">${c.cycles} churn cycles</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : '<p class="user-meta" style="margin:0;">No repeat follow/unfollow churners detected across your snapshots.</p>'}
       </div>`;
     })()}
 

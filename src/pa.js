@@ -614,3 +614,58 @@ export function extractFoodDumpFormat(caption = '', location = '', dishLabel = '
   ].join('\n');
 }
 
+export function computeTimelineChurnStats(snapshots = [], now = Date.now()) {
+  const sorted = Array.isArray(snapshots)
+    ? [...snapshots].filter((s) => s && Array.isArray(s.followers)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+    : [];
+  if (sorted.length === 0) {
+    return { totalTracked: 0, retained30dPct: null, retained60dPct: null, retained90dPct: null, serialChurners: [] };
+  }
+
+  const history = new Map();
+  let prevSet = new Set();
+  for (const snap of sorted) {
+    const ts = Number(snap.createdAt) || now;
+    const curSet = new Set((snap.followers || []).map((u) => u.username).filter(Boolean));
+    for (const u of curSet) {
+      const rec = history.get(u) || { firstSeenAt: ts, lastSeenAt: ts, cycles: 0, active: true };
+      if (!rec.active) rec.cycles += 1;
+      rec.lastSeenAt = ts;
+      rec.active = true;
+      history.set(u, rec);
+    }
+    for (const u of prevSet) {
+      if (!curSet.has(u)) {
+        const rec = history.get(u);
+        if (rec && rec.active) {
+          rec.cycles += 1;
+          rec.active = false;
+        }
+      }
+    }
+    prevSet = curSet;
+  }
+
+  const cohortPct = (days) => {
+    const cutoff = now - days * 86400000;
+    const cohort = Array.from(history.values()).filter((r) => r.firstSeenAt <= cutoff);
+    if (cohort.length === 0) return null;
+    const kept = cohort.filter((r) => r.active).length;
+    return Math.round((kept / cohort.length) * 100);
+  };
+
+  const serialChurners = Array.from(history.entries())
+    .filter(([, r]) => r.cycles >= 2)
+    .map(([username, r]) => ({ username, cycles: r.cycles, lastSeenAt: r.lastSeenAt, active: r.active }))
+    .sort((a, b) => b.cycles - a.cycles)
+    .slice(0, 15);
+
+  return {
+    totalTracked: history.size,
+    retained30dPct: cohortPct(30),
+    retained60dPct: cohortPct(60),
+    retained90dPct: cohortPct(90),
+    serialChurners,
+  };
+}
+

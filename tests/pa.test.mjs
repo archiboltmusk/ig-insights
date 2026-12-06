@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat } from '../src/pa.js';
+import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat, computeTimelineChurnStats } from '../src/pa.js';
 import { generatePaStrategy, generateCrossPlatformPack } from '../src/ai.js';
 import { parseInstagramExportFiles } from '../src/parser.js';
 
@@ -169,4 +169,19 @@ test('Food & Place Intel parses Dish @ Venue, estimates price/calories, checks d
 
   const tpl = extractFoodDumpFormat('Again my food dump', 'Kolkata', 'DEVILLED CRAB @ MOCAMBO');
   assert.match(tpl, /#kolkatafoodies/);
+});
+
+test('computeTimelineChurnStats tracks 30d/60d retention and serial churners', () => {
+  const now = Date.now();
+  const snaps = [
+    { createdAt: now - 45 * 86400000, followers: [{ username: 'loyal' }, { username: 'churner' }] },
+    { createdAt: now - 20 * 86400000, followers: [{ username: 'loyal' }] },
+    { createdAt: now - 5 * 86400000, followers: [{ username: 'loyal' }, { username: 'churner' }] },
+  ];
+  const stats = computeTimelineChurnStats(snaps, now);
+  assert.equal(stats.totalTracked, 2);
+  assert.equal(stats.retained30dPct, 100);
+  assert.equal(stats.serialChurners.length, 1);
+  assert.equal(stats.serialChurners[0].username, 'churner');
+  assert.equal(stats.serialChurners[0].cycles, 2);
 });

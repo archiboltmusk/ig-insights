@@ -200,7 +200,7 @@
         <img src="icons/icon48.png" alt="Logo">
         <span class="brand-name">IG Insights · Jarvis PA</span>
       </div>
-      <span class="version" id="popup-version">v16.1.0</span>
+      <span class="version" id="popup-version">v17.0.0</span>
     </div>
     <select id="popup-account-select" aria-label="Active profile" style="display:none; width:100%; margin-bottom:12px; padding:7px 10px; border-radius:8px; background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; font-size:12px; font-weight:600;"></select>
 
@@ -346,6 +346,22 @@
           <span class="slider"></span>
         </label>
       </div>
+
+      <div class="feature-row">
+        <div class="feature-left">
+          <div class="feature-icon">⏱</div>
+          <div>
+            <div class="feature-title">Daily Reels/Explore limit</div>
+            <div class="feature-sub">Auto-grayscale after time-box</div>
+          </div>
+        </div>
+        <select id="popup-focus-timer" aria-label="Daily Reels/Explore focus limit" style="background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; border-radius:8px; padding:4px 6px; font-size:11.5px; font-weight:600;">
+          <option value="0">Off</option>
+          <option value="10">10m</option>
+          <option value="15">15m</option>
+          <option value="30">30m</option>
+        </select>
+      </div>
     </div>
 
     <div id="open-dashboard" class="tracker-card" role="button" tabindex="0">
@@ -367,7 +383,7 @@
   <div class="footer">
     <div class="footer-links">
       <button id="open-settings" type="button">Settings</button>
-      <button id="open-whats-new" type="button">What’s new</button>
+      <button id="popup-bug-report" type="button" title="Copy anonymized selector health & diagnostics">Bug Report</button>
     </div>
     <div class="footer-links">
       <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" style="color:#3dd6b5;">Meta Export ↗</a>
