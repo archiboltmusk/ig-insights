@@ -1,0 +1,482 @@
+/**
+ * Personal PA (Personal Assistant) Engine for PR Maintenance & Popularity Growth.
+ * 100% local & policy-compliant: analyzes official export snapshots, live passive
+ * DOM observations (ownMonitor, profileHistory, lastPostInfo), and creator toolkit state.
+ */
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export function computePeakAudienceWindow(account = {}, currentSnapshot = null, now = Date.now()) {
+  const buckets = new Map();
+  let totalWeight = 0;
+  let rawCount = 0;
+  const addTs = (ms, baseWeight = 1) => {
+    if (!ms || !Number.isFinite(ms)) return;
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return;
+    const ageDays = Math.max(0, (now - ms) / 86400000);
+    const decay = Math.pow(0.5, ageDays / 30);
+    const w = baseWeight * decay;
+    const h = d.getHours();
+    const slot = h < 6 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
+    const key = `${DAYS[d.getDay()]} ${slot}`;
+    buckets.set(key, (buckets.get(key) || 0) + w);
+    totalWeight += w;
+    rawCount += 1;
+  };
+  for (const u of currentSnapshot?.followers || []) {
+    if (u.timestamp > 0) addTs(u.timestamp * 1000, 1);
+  }
+  for (const ts of Object.values(account?.lastInteractionAt || {})) {
+    addTs(ts, 3);
+  }
+  const ranked = Array.from(buckets.entries())
+    .map(([win, w]) => [win, Number(w.toFixed(2))])
+    .sort((a, b) => b[1] - a[1]);
+  if (!ranked[0]) return null;
+  const confidence = totalWeight >= 30 ? 'High' : totalWeight >= 10 ? 'Medium' : 'Low';
+  return { window: ranked[0][0], count: ranked[0][1], rawCount, confidence, top3: ranked.slice(0, 3) };
+}
+
+export function computeDeadWeightBreakdown(username, ctx = {}, now = Date.now()) {
+  if (ctx.account?.whitelist?.includes(username)) {
+    return { score: 0, reasons: ['Whitelisted'] };
+  }
+  let score = 0;
+  const reasons = [];
+  const hist = ctx.profileHistory?.[username] || {};
+
+  if (!ctx.followerSet?.has(username)) {
+    const fAt = ctx.account?.followedAt?.[username];
+    if (fAt) {
+      const days = Math.max(0, (now - fAt) / 86400000);
+      const scaled = days < 2 ? 0 : Math.min(35, Math.round((days / 14) * 35));
+      score += scaled;
+      if (scaled > 0) reasons.push(`No follow-back (${Math.floor(days)}d)`);
+    } else {
+      score += 35;
+      reasons.push('No follow-back');
+    }
+  }
+  if (!ctx.engagedSet?.has(username)) {
+    score += 20;
+  }
+  const hasAnyInteraction = Boolean(
+    ctx.account?.lastDmAt?.[username]
+    || ctx.account?.lastInteractionAt?.[username]
+    || ctx.account?.followReasons?.[username]
+  );
+  if (!hasAnyInteraction) {
+    score += 20;
+    reasons.push('0 DMs');
+  }
+  if (ctx.prSet?.has(username) || hist?.isPrRisk) {
+    score += 25;
+    reasons.push('PR Risk');
+  }
+  if ((ctx.churnCount || 0) >= 2) {
+    score += 20;
+    reasons.push(`Serial churner (${ctx.churnCount}x)`);
+  }
+  const isGhost = (hist?.following >= 3000 && (hist?.followers ?? 0) < 200)
+    || (hist?.hasMutuals === false && hist?.isPrivate === true);
+  if (isGhost) {
+    score += 10;
+    reasons.push('0 mutuals / ghost ratio');
+  }
+
+  const highAuthority = Boolean(hist?.isVerified)
+    || (hist?.followers && hist?.following && (hist.followers / Math.max(1, hist.following)) >= 10);
+  if (highAuthority) {
+    const extra = (ctx.verifiedKeepCount || 0) >= 3 && hist?.isVerified ? 15 : 0;
+    score -= (25 + extra);
+  }
+
+  return {
+    score: Math.max(0, Math.min(100, Math.round(score))),
+    reasons: reasons.slice(0, 3),
+  };
+}
+
+export function computeDeadWeightScore(username, ctx = {}, now = Date.now()) {
+  return computeDeadWeightBreakdown(username, ctx, now).score;
+}
+
+export function analyzeCaptionForPa(text = '') {
+  const str = String(text || '');
+  if (!str.trim()) return { issues: [], clean: true };
+  const tags = str.match(/#[\w\u00C0-\u024F]+/g) || [];
+  const seen = new Set();
+  const dupes = new Set();
+  for (const t of tags) {
+    const low = t.toLowerCase();
+    if (seen.has(low)) dupes.add(low);
+    else seen.add(low);
+  }
+  const issues = [];
+  if (str.length > 2200) issues.push(`Caption over 2,200 char limit (+${str.length - 2200})`);
+  if (tags.length > 30) issues.push(`Too many hashtags (${tags.length}/30)`);
+  if (dupes.size > 0) issues.push(`Duplicate hashtags: ${Array.from(dupes).slice(0, 3).join(', ')}`);
+  return { issues, clean: issues.length === 0 };
+}
+
+export function computePersonalPaBrief(account = {}, state = {}, profileCache = {}, now = Date.now()) {
+  const snaps = Array.isArray(account?.snapshots)
+    ? [...account.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    : [];
+  const current = snaps[0] || null;
+  const previous = snaps[1] || null;
+
+  const mergedHist = { ...(profileCache?.profileHistory || {}), ...(account?.profileHistory || {}) };
+  const doneSet = new Set(account?.doneUnfollowed || []);
+  const wlSet = new Set(account?.whitelist || []);
+  const followerSet = new Set((current?.followers || []).map((u) => u.username));
+  const followingList = current?.following || [];
+  const followerList = current?.followers || [];
+
+  const ownMonitor = account?.ownMonitor || null;
+  const followersCount = ownMonitor?.followers ?? followerList.length;
+  const followingCount = ownMonitor?.following ?? followingList.length;
+  const curRatio = followingCount > 0 ? followersCount / followingCount : (followersCount > 0 ? followersCount : 1);
+
+  const notFollowingBack = followingList.filter((u) => !followerSet.has(u.username) && !wlSet.has(u.username) && !doneSet.has(u.username));
+  const fans = followerList.filter((u) => !followingList.some((fg) => fg.username === u.username));
+
+  // PR Risk accounts currently in Following or flagged
+  const prRiskSet = new Set();
+  for (const [u, ts] of Object.entries(account?.prFlags || {})) {
+    if (ts && !wlSet.has(u) && !doneSet.has(u)) prRiskSet.add(u);
+  }
+  for (const [u, ts] of Object.entries(account?.prAutoFlags || {})) {
+    if (ts && !wlSet.has(u) && !doneSet.has(u)) prRiskSet.add(u);
+  }
+  for (const u of followingList) {
+    if (wlSet.has(u.username) || doneSet.has(u.username)) continue;
+    const h = mergedHist[u.username];
+    if (h?.isPrRisk || account?.tags?.[u.username] === 'PR Risk') {
+      prRiskSet.add(u.username);
+    }
+  }
+
+  const offHoursCount = Object.entries(account?.offHoursFollows || {}).filter(([u, ts]) => ts && !doneSet.has(u)).length;
+  const overdue7dCount = Object.entries(account?.followedAt || {})
+    .filter(([u, ts]) => ts && (now - ts >= 7 * 86400000) && !followerSet.has(u) && !wlSet.has(u) && !doneSet.has(u))
+    .length;
+  const coldOneWayCount = notFollowingBack.filter((u) => !account?.lastDmAt?.[u.username] && !account?.followReasons?.[u.username]).length;
+  const captionCheck = analyzeCaptionForPa(state?.captionDraft || '');
+
+  // PR Reputation Score (0-100)
+  const docBoost = Object.keys(account?.verifiedDocs || {}).length * 2 + doneSet.size * 0.5;
+  const ratioPts = Math.min(18, curRatio * 12);
+  const mutualsCount = followerList.filter((u) => followingList.some((fg) => fg.username === u.username)).length;
+  const followBackPct = followingList.length > 0 ? Math.round((mutualsCount / followingList.length) * 100) : 0;
+  const fbPts = Math.min(20, followBackPct * 0.25);
+  const prPenalty = Math.min(38, prRiskSet.size * 5) + Math.min(12, offHoursCount * 2) + (captionCheck.clean ? 0 : 4);
+  const prScore = Math.max(5, Math.min(99, Math.round(58 + fbPts + ratioPts + Math.min(10, docBoost) - prPenalty)));
+
+  // Popularity & Growth Score (0-100)
+  const todayKey = new Date(now).toISOString().slice(0, 10);
+  const todayActions = Number(state?.activityLog?.[todayKey]) || 0;
+  const weeklyDone = (state?.weeklyPlan || []).filter((w) => w.done).length;
+  const weeklyTotal = (state?.weeklyPlan || []).length;
+  const erVal = ownMonitor?.engagementRate ?? null;
+  const erPts = erVal !== null ? Math.min(25, erVal * 5) : 10;
+  const fanPts = fans.length > 0 ? Math.min(15, Math.round(Math.log2(fans.length + 1) * 3)) : 0;
+  const cadencePts = Math.min(15, (todayActions > 0 ? 6 : 0) + (weeklyTotal > 0 ? Math.round((weeklyDone / weeklyTotal) * 9) : 5));
+  const prevFollowers = (previous?.followers || []).length;
+  const netGrowth = previous ? followerList.length - prevFollowers : 0;
+  const daysBetween = previous && current?.createdAt && previous?.createdAt
+    ? Math.max(1, (current.createdAt - previous.createdAt) / 86400000)
+    : 7;
+  const dailyVelocityPct = previous ? (netGrowth / Math.max(100, prevFollowers)) * 100 / daysBetween : 0;
+  const momentumPts = previous
+    ? (dailyVelocityPct > 0 ? Math.min(12, Math.round(dailyVelocityPct * 40)) : dailyVelocityPct < 0 ? -5 : 4)
+    : 4;
+  const popularityScore = Math.max(5, Math.min(99, Math.round(35 + erPts + fanPts + cadencePts + momentumPts + Math.min(10, curRatio * 4))));
+
+  const cutBatch = Math.min(25, prRiskSet.size + coldOneWayCount);
+  const projectedRatio = followingCount > cutBatch ? Number((followersCount / Math.max(1, followingCount - cutBatch)).toFixed(2)) : Number(curRatio.toFixed(2));
+  const peakWindow = computePeakAudienceWindow(account, current, now);
+
+  const prSuggestions = [];
+  const growthSuggestions = [];
+
+  if (prRiskSet.size > 0) {
+    prSuggestions.push({
+      id: 'pr_risk_cleanup',
+      category: 'pr',
+      priority: 'High',
+      title: `Remove ${prRiskSet.size} PR-Risk account${prRiskSet.size > 1 ? 's' : ''} from Following`,
+      detail: 'Publicly following high-risk/off-brand accounts lowers brand trust and public perception.',
+      impact: '+PR Score · Cleaner public profile',
+      route: '#/dashboard',
+      tab: 'prAudit',
+      ctaLabel: 'Review PR Audit →',
+    });
+  }
+
+  if (offHoursCount > 0) {
+    prSuggestions.push({
+      id: 'off_hours_review',
+      category: 'pr',
+      priority: 'Medium',
+      title: `Audit ${offHoursCount} off-hours impulse follow${offHoursCount > 1 ? 's' : ''}`,
+      detail: 'Late-night cold follows with 0 mutuals often become silent one-way clutter.',
+      impact: 'Tighter social circle',
+      route: '#/dashboard',
+      tab: 'offHoursReview',
+      ctaLabel: 'Review Off-Hours →',
+    });
+  }
+
+  if (overdue7dCount > 0 || coldOneWayCount >= 5) {
+    const targetCount = overdue7dCount > 0 ? overdue7dCount : Math.min(25, coldOneWayCount);
+    prSuggestions.push({
+      id: 'ratio_hygiene',
+      category: 'pr',
+      priority: overdue7dCount > 0 ? 'High' : 'Medium',
+      title: `Prune ${targetCount} silent one-way follow${targetCount > 1 ? 's' : ''} (0 DMs)`,
+      detail: `Lifts your follower ratio from ${curRatio.toFixed(2)}x to ~${projectedRatio.toFixed(2)}x at a policy-safe manual pace.`,
+      impact: `${curRatio.toFixed(2)}x → ${projectedRatio.toFixed(2)}x ratio`,
+      route: '#/dashboard',
+      tab: 'cleanupQueue',
+      ctaLabel: 'Open Cleanup Queue →',
+    });
+  }
+
+  if (!captionCheck.clean) {
+    prSuggestions.push({
+      id: 'caption_hygiene',
+      category: 'pr',
+      priority: 'Medium',
+      title: 'Fix pre-publish caption hygiene issues',
+      detail: captionCheck.issues.join(' · '),
+      impact: 'Avoid spammy/truncated posts',
+      route: '#/toolkit',
+      ctaLabel: 'Fix in Toolkit →',
+    });
+  }
+
+  if (ownMonitor && ownMonitor.pinnedCount !== undefined && ownMonitor.pinnedCount < 3) {
+    prSuggestions.push({
+      id: 'pin_pillars',
+      category: 'pr',
+      priority: 'Tip',
+      title: `Pin ${3 - ownMonitor.pinnedCount} more authority post${3 - ownMonitor.pinnedCount > 1 ? 's' : ''} (${ownMonitor.pinnedCount}/3)`,
+      detail: 'Your top 3 pinned posts act as your instant PR billboard for visitors and brands.',
+      impact: 'Stronger first impression',
+      route: 'https://www.instagram.com/',
+      external: true,
+      ctaLabel: 'Open Instagram ↗',
+    });
+  }
+
+  if (prSuggestions.length === 0) {
+    prSuggestions.push({
+      id: 'pr_clean',
+      category: 'pr',
+      priority: 'Tip',
+      title: 'PR hygiene is in great shape — run a quick live check',
+      detail: 'Visit Notifications or your own profile on instagram.com to keep live monitoring fresh.',
+      impact: 'Stay ahead of unfollows',
+      route: 'https://www.instagram.com/notifications/?ig_live_check=1',
+      external: true,
+      ctaLabel: 'Check Live on IG ↗',
+    });
+  }
+
+  // Growth / Popularity Suggestions
+  const dueFollowUps = Object.entries(account?.followUps || {}).filter(([, ts]) => ts && ts <= now).length;
+  const recentBacks = (account?.recentFollowBacks || []).filter((r) => now - r.at <= 14 * 86400000).length;
+  if (dueFollowUps > 0 || recentBacks > 0) {
+    growthSuggestions.push({
+      id: 'engage_warm',
+      category: 'growth',
+      priority: 'High',
+      title: `Reply to ${recentBacks} new follow-back${recentBacks === 1 ? '' : 's'} & ${dueFollowUps} due follow-up${dueFollowUps === 1 ? '' : 's'}`,
+      detail: 'Early DM replies and comment threads within 24h boost story views and feed ranking.',
+      impact: 'Higher story & Reel reach',
+      route: '#/dashboard',
+      tab: 'newFollowersSinceLast',
+      ctaLabel: 'View New Followers →',
+    });
+  }
+
+  if (todayActions === 0 || (weeklyTotal > 0 && weeklyDone < weeklyTotal)) {
+    const nextSlot = (state?.weeklyPlan || []).find((w) => !w.done);
+    growthSuggestions.push({
+      id: 'posting_cadence',
+      category: 'growth',
+      priority: 'High',
+      title: nextSlot ? `Ship today's content slot: ${nextSlot.day} — ${nextSlot.topic}` : 'Publish 1 high-retention Reel or Carousel today',
+      detail: peakWindow
+        ? `Your audience peaks around ${peakWindow.window}. Use the AI Hook Co-Pilot to draft a 3-second hook.`
+        : 'Consistent 3x/week Reels + Carousels drive non-follower discovery.',
+      impact: peakWindow ? `Peak: ${peakWindow.window}` : '+Reach & Discovery',
+      route: '#/toolkit',
+      ctaLabel: 'Draft in Toolkit →',
+    });
+  }
+
+  if (ownMonitor && ownMonitor.reelsPct !== null && ownMonitor.reelsPct < 25) {
+    growthSuggestions.push({
+      id: 'reels_mix',
+      category: 'growth',
+      priority: 'Medium',
+      title: `Increase Reels share (currently ${ownMonitor.reelsPct}% of visible grid)`,
+      detail: 'Aim for 30%+ short Reels with a clear 3-second hook to reach non-followers on Explore.',
+      impact: '+Non-follower reach',
+      route: '#/toolkit',
+      ctaLabel: 'Generate Reel Hooks →',
+    });
+  }
+
+  if (fans.length > 0) {
+    growthSuggestions.push({
+      id: 'inbound_fans',
+      category: 'growth',
+      priority: 'Medium',
+      title: `Engage with ${fans.length} inbound fan${fans.length > 1 ? 's' : ''} who already follow you`,
+      detail: 'Liking or replying to peers who already follow you builds loyal commenters without bloating Following.',
+      impact: 'Deeper comment velocity',
+      route: '#/dashboard',
+      tab: 'fans',
+      ctaLabel: 'View Inbound Fans →',
+    });
+  }
+
+  const activeDeals = (account?.deals || []).filter((d) => d.status !== 'Paid').length;
+  if (activeDeals > 0) {
+    growthSuggestions.push({
+      id: 'brand_deals_followup',
+      category: 'growth',
+      priority: 'Tip',
+      title: `Advance ${activeDeals} active brand deal${activeDeals > 1 ? 's' : ''} in pipeline`,
+      detail: 'Send briefs, follow up on pending pitches, or export an HTML invoice for delivered work.',
+      impact: 'Monetize your reach',
+      route: '#/deals',
+      ctaLabel: 'Open Brand Deals →',
+    });
+  } else if (followersCount >= 500 && curRatio >= 1) {
+    growthSuggestions.push({
+      id: 'pitch_brands',
+      category: 'growth',
+      priority: 'Tip',
+      title: 'Pitch 2 aligned brands using your Media Kit',
+      detail: 'Your follower ratio is healthy — export your Media Kit in Toolkit and log outreach in Brand Deals.',
+      impact: 'Turn popularity into deals',
+      route: '#/deals',
+      ctaLabel: 'Open Brand Deals →',
+    });
+  }
+
+  const platform = account?.platform || current?.platform || 'instagram';
+  const platformTips = {
+    x: { title: 'Turn top insight into a 3-post X thread', detail: 'High-signal threads + replies in your niche drive profile clicks and follower conversion.' },
+    linkedin: { title: 'Publish 1 case-study post & reply to 5 peer posts', detail: 'Thoughtful comments on industry posts outperform cold connection requests.' },
+    youtube: { title: 'Repurpose your best hook into a YouTube Short', detail: 'Pair every Short with a pinned comment linking to your deeper video or newsletter.' },
+    tiktok: { title: 'Cross-post your top vertical Reel to TikTok', detail: 'Test a 3-second text hook to capture non-follower For You feed discovery.' },
+    threads: { title: 'Spark 2 open-ended conversation threads', detail: 'Threads rewards authentic replies and question prompts over polished promos.' },
+  };
+  if (platform !== 'instagram' && platformTips[platform]) {
+    growthSuggestions.unshift({
+      id: `platform_${platform}_move`,
+      category: 'growth',
+      priority: 'High',
+      title: platformTips[platform].title,
+      detail: platformTips[platform].detail,
+      impact: `Tailored for ${platform.toUpperCase()}`,
+      route: '#/pa',
+      ctaLabel: 'Use Repurposer ↓',
+    });
+  }
+
+  const lastMonitoredAt = Math.max(
+    Number(account?.lastMonitoredAt) || 0,
+    Number(ownMonitor?.updatedAt) || 0,
+    Number(account?.liveEvents?.[0]?.at) || 0
+  ) || null;
+
+  const dismissed = state?.dismissedPaTips || {};
+  const sevenDaysMs = 7 * 86400000;
+  const notDismissed = (item) => !dismissed[item.id] || (now - Number(dismissed[item.id]) >= sevenDaysMs);
+  const filteredPr = prSuggestions.filter(notDismissed);
+  const filteredGrowth = growthSuggestions.filter(notDismissed);
+  const finalPrSuggestions = filteredPr.length > 0 ? filteredPr : [{
+    id: 'pr_snoozed',
+    category: 'pr',
+    priority: 'Tip',
+    title: 'Active PR suggestions snoozed',
+    detail: 'Dismissed tips stay hidden for 7 days. Visit Instagram Notifications anytime for fresh updates.',
+    impact: 'Snoozed 7d',
+    route: '#/dashboard',
+    tab: 'prAudit',
+    ctaLabel: 'Open Dashboard →',
+  }];
+  const finalGrowthSuggestions = filteredGrowth.length > 0 ? filteredGrowth : [{
+    id: 'growth_snoozed',
+    category: 'growth',
+    priority: 'Tip',
+    title: 'Active growth suggestions snoozed',
+    detail: 'Dismissed tips stay hidden for 7 days. Keep shipping consistently!',
+    impact: 'Snoozed 7d',
+    route: '#/toolkit',
+    ctaLabel: 'Open Toolkit →',
+  }];
+
+  const hr = new Date(now).getHours();
+  const greeting = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const topPr = finalPrSuggestions[0];
+  const topGrowth = finalGrowthSuggestions[0];
+
+  return {
+    greeting,
+    platform,
+    prScore,
+    popularityScore,
+    followersCount,
+    followingCount,
+    curRatio: Number(curRatio.toFixed(2)),
+    projectedRatio,
+    followBackPct,
+    prRiskCount: prRiskSet.size,
+    coldOneWayCount,
+    fansCount: fans.length,
+    peakWindow,
+    ownMonitor,
+    lastMonitoredAt,
+    liveEventsCount: Array.isArray(account?.liveEvents) ? account.liveEvents.length : 0,
+    scannedProfilesCount: Object.keys(mergedHist).length,
+    hasSnapshot: Boolean(current),
+    prSuggestions: finalPrSuggestions,
+    growthSuggestions: finalGrowthSuggestions,
+    headline: `${greeting}: PR ${prScore}/100 · Popularity ${popularityScore}/100. Top PR move: ${topPr?.title || 'PR hygiene clean'}. Top Growth move: ${topGrowth?.title || 'Stay consistent today.'}`,
+  };
+}
+
+export function computeCrossPlatformPaSummary(state = {}, profileCacheByAccount = {}) {
+  const accounts = Array.isArray(state?.accounts) ? state.accounts : [];
+  const items = accounts.map((acc) => {
+    const cache = profileCacheByAccount[acc.id] || profileCacheByAccount || {};
+    const brief = computePersonalPaBrief(acc, state, cache);
+    return {
+      id: acc.id,
+      name: acc.name,
+      platform: brief.platform,
+      prScore: brief.prScore,
+      popularityScore: brief.popularityScore,
+      followersCount: brief.followersCount,
+      followingCount: brief.followingCount,
+      curRatio: brief.curRatio,
+      lastMonitoredAt: brief.lastMonitoredAt,
+    };
+  });
+  const count = Math.max(1, items.length);
+  return {
+    accounts: items,
+    avgPrScore: Math.round(items.reduce((s, a) => s + a.prScore, 0) / count),
+    avgPopularityScore: Math.round(items.reduce((s, a) => s + a.popularityScore, 0) / count),
+    totalReach: items.reduce((s, a) => s + (a.followersCount || 0), 0),
+    platformsCovered: Array.from(new Set(items.map((a) => a.platform))),
+  };
+}

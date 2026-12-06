@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown } from '../src/pa.js';
+import { generatePaStrategy, generateCrossPlatformPack } from '../src/ai.js';
+import { parseInstagramExportFiles } from '../src/parser.js';
+
+test('computePersonalPaBrief calculates PR score, popularity score, and actionable suggestions', () => {
+  const now = Date.now();
+  const account = {
+    id: 'default',
+    name: 'Creator Main',
+    snapshots: [
+      {
+        id: 's1',
+        createdAt: now,
+        followers: [
+          { username: 'fan_one', timestamp: Math.floor(now / 1000) },
+          { username: 'mutual_peer', timestamp: Math.floor(now / 1000) },
+        ],
+        following: [
+          { username: 'mutual_peer', timestamp: Math.floor(now / 1000) },
+          { username: 'silent_one', timestamp: Math.floor(now / 1000) },
+          { username: 'risky_acct', timestamp: Math.floor(now / 1000) },
+        ],
+      },
+    ],
+    whitelist: [],
+    tags: { risky_acct: 'PR Risk' },
+    prFlags: { risky_acct: now },
+    followedAt: { silent_one: now - 10 * 86400000 },
+    recentFollowBacks: [{ username: 'fan_one', at: now }],
+    deals: [{ id: 'd1', brand: 'Acme', status: 'Lead', rate: 500 }],
+    ownMonitor: { followers: 2, following: 3, posts: 12, ratio: 0.67, engagementRate: 3.2, reelsPct: 10, pinnedCount: 1, updatedAt: now },
+  };
+  const state = {
+    captionDraft: 'Great post #reels #reels',
+    weeklyPlan: [{ id: 'w1', day: 'Mon', topic: 'Hook Reel', done: false }],
+    activityLog: {},
+  };
+
+  const brief = computePersonalPaBrief(account, state, {});
+  assert.ok(brief.prScore >= 5 && brief.prScore <= 99);
+  assert.ok(brief.popularityScore >= 5 && brief.popularityScore <= 99);
+  assert.equal(brief.prRiskCount, 1);
+  assert.ok(brief.prSuggestions.some((s) => s.id === 'pr_risk_cleanup'));
+  assert.ok(brief.prSuggestions.some((s) => s.id === 'caption_hygiene'));
+  assert.ok(brief.prSuggestions.some((s) => s.id === 'pin_pillars'));
+  assert.ok(brief.growthSuggestions.some((s) => s.id === 'reels_mix'));
+  assert.ok(brief.growthSuggestions.some((s) => s.id === 'inbound_fans'));
+});
+
+test('analyzeCaptionForPa detects duplicate hashtags and length limits', () => {
+  const dupeRes = analyzeCaptionForPa('Hello #fitness #reels #Fitness');
+  assert.equal(dupeRes.clean, false);
+  assert.match(dupeRes.issues[0], /Duplicate hashtags/i);
+
+  const cleanRes = analyzeCaptionForPa('Clean caption #fitness #reels');
+  assert.equal(cleanRes.clean, true);
+});
+
+test('computePeakAudienceWindow returns top interaction window', () => {
+  const ts = new Date('2026-12-05T19:00:00').getTime();
+  const peak = computePeakAudienceWindow({ lastInteractionAt: { a: ts, b: ts } }, null);
+  assert.ok(peak);
+  assert.match(peak.window, /Evening/);
+});
+
+test('generatePaStrategy and generateCrossPlatformPack work offline', async () => {
+  const brief = computePersonalPaBrief({ name: 'Test', platform: 'x', snapshots: [] }, { weeklyPlan: [] }, {});
+  const res = await generatePaStrategy(brief, '', { bioDraft: 'Medical & tech creator' });
+  assert.equal(res.source, 'Offline PA Strategist');
+  assert.match(res.text, /MAINTAIN PR/);
+  assert.match(res.text, /INCREASE POPULARITY/);
+
+  const pack = await generateCrossPlatformPack('Deep Work', '', {});
+  assert.equal(pack.source, 'Offline Cross-Platform Pack');
+  assert.match(pack.text, /\[INSTAGRAM REEL\]/);
+  assert.match(pack.text, /\[X \/ TWITTER THREAD/);
+  assert.match(pack.text, /\[LINKEDIN POST\]/);
+  assert.match(pack.text, /\[YOUTUBE SHORTS/);
+});
+
+test('computeCrossPlatformPaSummary aggregates multi-platform workspaces', () => {
+  const summary = computeCrossPlatformPaSummary({
+    accounts: [
+      { id: 'ig', name: 'Main IG', platform: 'instagram', ownMonitor: { followers: 1200, following: 400 }, snapshots: [] },
+      { id: 'x1', name: 'X Handle', platform: 'x', ownMonitor: { followers: 800, following: 200 }, snapshots: [] },
+    ],
+    weeklyPlan: [],
+  });
+  assert.equal(summary.accounts.length, 2);
+  assert.equal(summary.totalReach, 2000);
+  assert.deepEqual(summary.platformsCovered, ['instagram', 'x']);
+});
+
+test('computePeakAudienceWindow applies recency weighting and confidence tiers', () => {
+  const now = new Date('2026-12-06T12:00:00Z').getTime();
+  const recentEvening = new Date('2026-12-05T19:00:00').getTime();
+  const oldMorning = new Date('2026-08-01T09:00:00').getTime();
+  const peak = computePeakAudienceWindow(
+    { lastInteractionAt: { a: recentEvening, b: recentEvening } },
+    { followers: [{ username: 'old', timestamp: Math.floor(oldMorning / 1000) }] },
+    now
+  );
+  assert.ok(peak);
+  assert.match(peak.window, /Evening/);
+  assert.equal(peak.confidence, 'Low');
+});
+
+test('computeDeadWeightBreakdown scales by age, dampens verified authority, and boosts serial churners', () => {
+  const now = Date.now();
+  const ctx = {
+    account: { whitelist: [], followedAt: { fresh_acct: now - 86400000, old_acct: now - 20 * 86400000 } },
+    followerSet: new Set(),
+    engagedSet: new Set(),
+    prSet: new Set(),
+    profileHistory: { verified_creator: { isVerified: true, followers: 500000, following: 200 } },
+  };
+  const fresh = computeDeadWeightBreakdown('fresh_acct', ctx, now);
+  const old = computeDeadWeightBreakdown('old_acct', ctx, now);
+  const verified = computeDeadWeightBreakdown('verified_creator', ctx, now);
+  assert.ok(old.score > fresh.score);
+  assert.ok(verified.score < old.score);
+  assert.ok(old.reasons.length > 0);
+});
+
+test('computePersonalPaBrief honors 7-day dismissedPaTips cooldown', () => {
+  const now = Date.now();
+  const brief = computePersonalPaBrief(
+    { id: 'default', name: 'Main', snapshots: [], tags: { bad: 'PR Risk' }, prFlags: { bad: now } },
+    { dismissedPaTips: { pr_risk_cleanup: now - 86400000 }, weeklyPlan: [] },
+    {},
+    now
+  );
+  assert.ok(!brief.prSuggestions.some((s) => s.id === 'pr_risk_cleanup'));
+});

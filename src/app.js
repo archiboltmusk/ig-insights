@@ -1,8 +1,87 @@
 import { extractZipTextFiles } from './zip.js';
 import { parseInstagramExportFiles, computeAnalysis, toCsv } from './parser.js';
-import { loadState, saveState, clearAllState } from './storage.js';
+import { loadState, saveState, updateState, normalizeState, sanitizeBackupState, clearAllState, loadProfileCache, saveProfileCache, PERSONA_MODES, SOCIAL_PLATFORMS, PLATFORM_LABELS } from './storage.js';
 import { FREE_LIMITS, BILLING_CONFIG, validateLicenseKey } from './licensing.js';
-import { generateCreatorCopy } from './ai.js';
+import { generateCreatorCopy, generatePaStrategy, generateCrossPlatformPack } from './ai.js';
+import { escapeHtml, sanitizeUrl, formatDate, formatDateTime, copyToClipboard } from './utils/dom.js';
+import { openFormModal, openConfirmModal } from './components/modal.js';
+import { renderPolicy } from './views/policy.js';
+import { renderPro, attachProListeners } from './views/pro.js';
+import { renderDeals, attachDealsListeners } from './views/deals.js';
+import { renderPa, attachPaListeners } from './views/pa.js';
+import { computePersonalPaBrief, computePeakAudienceWindow, computeDeadWeightBreakdown, computeDeadWeightScore } from './pa.js';
+import { computeDynamicRateCard } from './jarvis.js';
+
+const PERSONA_CONFIG = {
+  all: { label: 'All Tools', defaultTab: 'notFollowingBack', tabs: null },
+  creator: {
+    label: 'Creator / Brand',
+    defaultTab: 'topEngaged',
+    tabs: ['topEngaged', 'warmCollabs', 'loyalFans', 'newFollowersSinceLast', 'mutuals', 'fans', 'savedProfiles', 'notFollowingBack'],
+  },
+  hygiene: {
+    label: 'Audience Hygiene',
+    defaultTab: 'cleanupQueue',
+    tabs: ['cleanupQueue', 'prAudit', 'notFollowingBack', 'notFollowingBackPublic', 'notFollowingBackPrivate', 'notFollowingBackUnscanned', 'pending7d', 'offHoursReview', 'unfollowedSinceLast', 'serialChurners', 'whitelisted', 'stalePendingRequests'],
+  },
+  scout: {
+    label: 'Talent Scout',
+    defaultTab: 'savedProfiles',
+    tabs: ['savedProfiles', 'warmCollabs', 'topEngaged', 'mutuals', 'fans', 'pendingRequests', 'newFollowersSinceLast'],
+  },
+};
+
+let activeProfileCache = { avatars: {}, profileHistory: {}, lastPostInfo: {} };
+
+function getMergedProfileHistory(account) {
+  return { ...(activeProfileCache?.profileHistory || {}), ...(account?.profileHistory || {}) };
+}
+
+function getMergedAvatarUrl(username, account) {
+  const lower = String(username || '').toLowerCase();
+  return account?.avatars?.[lower]?.url
+    || account?.avatars?.[username]?.url
+    || activeProfileCache?.avatars?.[lower]?.url
+    || activeProfileCache?.avatars?.[username]?.url
+    || '';
+}
+
+async function syncProfileCacheForActiveAccount() {
+  const account = getActiveAccount();
+  if (!account) return;
+  activeProfileCache = await loadProfileCache(account.id);
+  const hasAccountCache = Object.keys(account.avatars || {}).length > 0
+    || Object.keys(account.profileHistory || {}).length > 0
+    || Object.keys(account.lastPostInfo || {}).length > 0;
+  if (hasAccountCache) {
+    activeProfileCache = await saveProfileCache(account.id, (cur) => ({
+      avatars: { ...(cur.avatars || {}), ...(account.avatars || {}) },
+      profileHistory: { ...(cur.profileHistory || {}), ...(account.profileHistory || {}) },
+      lastPostInfo: { ...(cur.lastPostInfo || {}), ...(account.lastPostInfo || {}) },
+    }));
+  }
+}
+
+function analyzeCaptionHygiene(text = '') {
+  const str = String(text || '');
+  if (!str.trim()) return '<span class="user-meta">Pre-publish check ready</span>';
+  const tags = str.match(/#[\w\u00C0-\u024F]+/g) || [];
+  const seen = new Set();
+  const dupes = new Set();
+  for (const t of tags) {
+    const low = t.toLowerCase();
+    if (seen.has(low)) dupes.add(low);
+    else seen.add(low);
+  }
+  const warnings = [];
+  if (str.length > 2200) warnings.push(`Over 2,200 char limit (+${str.length - 2200})`);
+  if (tags.length > 30) warnings.push(`Too many hashtags (${tags.length}/30)`);
+  if (dupes.size > 0) warnings.push(`Duplicate hashtag${dupes.size > 1 ? 's' : ''}: ${Array.from(dupes).slice(0, 4).join(', ')}`);
+  if (warnings.length === 0) {
+    return '<span style="color:var(--success);">✓ Caption hygiene clean (no duplicate hashtags, within limits)</span>';
+  }
+  return `<span style="color:var(--warning);">⚠ ${escapeHtml(warnings.join(' · '))}</span>`;
+}
 
 let state = {
   accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [] }],
@@ -18,7 +97,7 @@ const ACCOUNT_TAGS = [
 
 function renderAvatarMarkup(username, account) {
   const letter = escapeHtml(String(username || '?').charAt(0).toUpperCase());
-  const avatarUrl = account?.avatars?.[String(username || '').toLowerCase()]?.url || account?.avatars?.[username]?.url || '';
+  const avatarUrl = getMergedAvatarUrl(username, account);
   if (!avatarUrl || !/^https?:\/\//i.test(avatarUrl)) {
     return `<div class="avatar">${letter}</div>`;
   }
@@ -37,7 +116,7 @@ document.addEventListener('error', (e) => {
 function openShortlistCompareModal(account) {
   document.querySelectorAll('.cmd-palette-overlay').forEach((el) => el.remove());
   const saved = Array.isArray(account?.savedProfiles) ? account.savedProfiles : [];
-  const hist = account?.profileHistory || {};
+  const hist = getMergedProfileHistory(account);
   const rows = saved.slice(0, 15).map((u) => {
     const h = hist[u.username] || {};
     const followers = u.followers ?? h.followers ?? null;
@@ -366,9 +445,10 @@ function buildFollowQueues(account, current) {
       timestamp: Math.floor(ts / 1000),
     });
   }
+  const mergedHist = getMergedProfileHistory(account);
   for (const u of (current?.following || [])) {
     if (prSet.has(u.username) || wlSet.has(u.username) || doneSet.has(u.username)) continue;
-    const histEntry = account?.profileHistory?.[u.username];
+    const histEntry = mergedHist[u.username];
     if (histEntry?.isPrRisk || /(onlyfans|nsfw|xxx|porn|erotic|lingerie|18plus|brazzers|pornhub|chaturbate|forex|casino|betting|1xbet|shitpost|gossip|_backup|_pvt)/i.test(u.username)) {
       prSet.add(u.username);
       prAudit.push(u);
@@ -413,16 +493,9 @@ function buildFollowQueues(account, current) {
     }
   }
 
-  const priorityScore = (uname) => {
-    let s = 0;
-    const hist = account?.profileHistory?.[uname];
-    if (prSet.has(uname) || hist?.isPrRisk) s += 40;
-    if (!followerSet.has(uname)) s += 20;
-    if (!account?.lastDmAt?.[uname] && !account?.followReasons?.[uname]) s += 20;
-    if (hist?.followers && hist?.following && (hist.followers / Math.max(1, hist.following)) >= 3) s += 15;
-    return s;
-  };
-  cleanupQueue.sort((a, b) => priorityScore(b.username) - priorityScore(a.username));
+  const verifiedKeepCount = (account.whitelist || []).filter((u) => mergedHist[u]?.isVerified).length;
+  const queueCtx = { account, followerSet, engagedSet: new Set(), prSet, profileHistory: mergedHist, verifiedKeepCount };
+  cleanupQueue.sort((a, b) => computeDeadWeightScore(b.username, queueCtx) - computeDeadWeightScore(a.username, queueCtx));
 
   return { cleanupQueue, pending7d, offHoursReview, prAudit, prSet, followerSet };
 }
@@ -494,16 +567,7 @@ async function performTriageUndo(activeAccount) {
   render();
 }
 
-function computeDeadWeightScore(username, ctx) {
-  if (ctx.account?.whitelist?.includes(username)) return 0;
-  let score = 0;
-  if (!ctx.followerSet.has(username)) score += 35;
-  if (!ctx.engagedSet.has(username)) score += 20;
-  const hasAnyInteraction = Boolean(ctx.account?.lastDmAt?.[username] || ctx.account?.lastInteractionAt?.[username] || ctx.account?.followReasons?.[username]);
-  if (!hasAnyInteraction) score += 20;
-  if (ctx.prSet.has(username) || ctx.account?.profileHistory?.[username]?.isPrRisk) score += 25;
-  return Math.min(100, score);
-}
+
 
 function computeRelationshipTier(username, ctx) {
   const isF = ctx.followerSet.has(username);
@@ -526,7 +590,7 @@ function computeDashboardVerdict(username, ctx) {
   if (ctx.account?.whitelist?.includes(username)) {
     return { key: 'keep', label: '🛡 Keep', tone: 'good' };
   }
-  if (ctx.prSet.has(username) || ctx.account?.profileHistory?.[username]?.isPrRisk) {
+  if (ctx.prSet.has(username) || ctx.profileHistory?.[username]?.isPrRisk) {
     return { key: 'cut', label: '✂ Cut (PR Risk)', tone: 'warn' };
   }
   const fAt = ctx.account?.followedAt?.[username];
@@ -547,8 +611,13 @@ function computeDashboardVerdict(username, ctx) {
 let statusBanner = null;
 let gridPreviewImages = [];
 let showGridSafeZones = true;
+let gridAspectRatio = '1:1';
 let aiLastOutput = '';
 let aiLastSource = '';
+let paAiStrategy = '';
+let paAiSource = '';
+let paCrossPack = '';
+let paCrossPackSource = '';
 let compareOlderId = '';
 let compareNewerId = '';
 
@@ -576,31 +645,7 @@ function computeStreakAndToday(activityLog = {}) {
   return { streak, todayCount };
 }
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
-function formatDate(msOrSec, isSeconds = false) {
-  if (!msOrSec) return '—';
-  const date = new Date(isSeconds ? msOrSec * 1000 : msOrSec);
-  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-}
-
-function formatDateTime(ms) {
-  if (!ms) return '—';
-  return new Date(ms).toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 const DEAL_STATUSES = ['Lead', 'Pitched', 'Negotiating', 'Contracted', 'Delivered', 'Paid'];
 
@@ -617,7 +662,7 @@ const VIRAL_HOOKS = [
 function getCurrentRoute() {
   const hash = window.location.hash || '#/dashboard';
   const clean = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase();
-  return ['dashboard', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
+  return ['dashboard', 'pa', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
 }
 
 function getActiveAccount() {
@@ -750,10 +795,18 @@ function renderSidebarChrome() {
   if (select) {
     select.innerHTML = state.accounts
       .map(
-        (acc) =>
-          `<option value="${escapeHtml(acc.id)}" ${acc.id === state.activeAccountId ? 'selected' : ''}>${escapeHtml(acc.name)}</option>`
+        (acc) => {
+          const pTag = (acc.platform || 'instagram').toUpperCase();
+          return `<option value="${escapeHtml(acc.id)}" ${acc.id === state.activeAccountId ? 'selected' : ''}>[${escapeHtml(pTag)}] ${escapeHtml(acc.name)}</option>`;
+        }
       )
       .join('');
+  }
+  const personaSelect = document.getElementById('persona-select');
+  if (personaSelect) {
+    const activeAcc = getActiveAccount();
+    const curPersona = PERSONA_MODES.includes(activeAcc?.persona) ? activeAcc.persona : 'all';
+    personaSelect.value = curPersona;
   }
   const badge = document.getElementById('pro-nav-badge');
   if (badge) {
@@ -805,7 +858,7 @@ function renderDashboard() {
                 </div>
                 <div class="user-actions">
                   <button type="button" class="btn btn-sm btn-danger remove-saved-btn" data-username="${escapeHtml(u.username)}">Remove</button>
-                  <a href="${escapeHtml(u.href)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open Profile ↗</a>
+                  <a href="${escapeHtml(sanitizeUrl(u.href))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open Profile ↗</a>
                 </div>
               </div>
             `).join('')}
@@ -874,11 +927,12 @@ function renderDashboard() {
   const pendingNotFollowingBack = analysis.notFollowingBack.filter((u) => !doneSet.has(u.username));
   const { cleanupQueue, pending7d, offHoursReview, prAudit, prSet, followerSet } = buildFollowQueues(account, current);
 
-  const notFollowingBackPublic = pendingNotFollowingBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === false);
-  const notFollowingBackPrivate = pendingNotFollowingBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === true);
-  const notFollowingBackUnscanned = pendingNotFollowingBack.filter((u) => typeof account.profileHistory?.[u.username]?.isPrivate !== 'boolean');
+  const mergedProfileHistory = getMergedProfileHistory(account);
+  const notFollowingBackPublic = pendingNotFollowingBack.filter((u) => mergedProfileHistory[u.username]?.isPrivate === false);
+  const notFollowingBackPrivate = pendingNotFollowingBack.filter((u) => mergedProfileHistory[u.username]?.isPrivate === true);
+  const notFollowingBackUnscanned = pendingNotFollowingBack.filter((u) => typeof mergedProfileHistory[u.username]?.isPrivate !== 'boolean');
 
-  const tabConfig = [
+  const allTabConfig = [
     { key: 'notFollowingBack', label: 'Not Following Back', list: pendingNotFollowingBack },
     { key: 'notFollowingBackPublic', label: 'Not Back · Public', list: notFollowingBackPublic },
     { key: 'notFollowingBackPrivate', label: 'Not Back · Private', list: notFollowingBackPrivate },
@@ -901,19 +955,27 @@ function renderDashboard() {
     { key: 'savedProfiles', label: 'Saved Watchlist', list: account.savedProfiles || [] },
   ];
 
+  const personaKey = PERSONA_MODES.includes(account.persona) ? account.persona : 'all';
+  const personaCfg = PERSONA_CONFIG[personaKey] || PERSONA_CONFIG.all;
+  const tabConfig = personaCfg.tabs
+    ? allTabConfig.filter((t) => personaCfg.tabs.includes(t.key))
+    : allTabConfig;
+
   const tagsMap = account.tags || {};
   const activeTabObj = tabConfig.find((t) => t.key === activeTab) || tabConfig[0];
   const engagedSet = new Set((analysis.topEngaged || []).map((u) => u.username));
-  const dwCtx = { followerSet, engagedSet, prSet, account };
+  const verifiedKeepCount = (account.whitelist || []).filter((u) => mergedProfileHistory[u]?.isVerified).length;
+  const dwCtx = { followerSet, engagedSet, prSet, account, profileHistory: mergedProfileHistory, verifiedKeepCount };
   const deadWeightMap = {};
   const relationMap = {};
   const verdictMap = {};
   for (const u of activeTabObj.list) {
-    deadWeightMap[u.username] = computeDeadWeightScore(u.username, dwCtx);
+    const rowCtx = { ...dwCtx, churnCount: churnMap?.get(u.username) || 0 };
+    deadWeightMap[u.username] = computeDeadWeightScore(u.username, rowCtx);
     relationMap[u.username] = computeRelationshipTier(u.username, dwCtx);
     verdictMap[u.username] = computeDashboardVerdict(u.username, dwCtx);
   }
-  const visibleUsers = filterAndSortUsers(activeTabObj.list, tagsMap, account.creatorDeals || {}, account.profileHistory || {}, deadWeightMap, relationMap, verdictMap);
+  const visibleUsers = filterAndSortUsers(activeTabObj.list, tagsMap, account.creatorDeals || {}, mergedProfileHistory, deadWeightMap, relationMap, verdictMap);
   currentVisibleTriageList = visibleUsers;
   if (triageIndex >= visibleUsers.length) triageIndex = Math.max(0, visibleUsers.length - 1);
 
@@ -941,7 +1003,7 @@ function renderDashboard() {
   return `
     <div class="page-header">
       <div>
-        <h1 class="page-title">${escapeHtml(account.name)} — Dashboard</h1>
+        <h1 class="page-title">${escapeHtml(account.name)} — Dashboard <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(personaCfg.label)}</span></h1>
         <p class="page-subtitle">Full snapshot: ${fullAgeDays === 0 ? 'Today' : `${fullAgeDays}d ago`} (${escapeHtml(formatDateTime(lastFullSnap.createdAt))})${account.liveSyncChanges ? ` · <span style="color:#30d158;">● ${account.liveSyncChanges} live updates</span>` : ''}${(() => {
           const { streak, todayCount } = computeStreakAndToday(state.activityLog);
           return ` · 🔥 ${streak}d streak · Today: ${todayCount}/20`;
@@ -956,20 +1018,20 @@ function renderDashboard() {
 
     ${renderBanner()}
     ${(() => {
-      const hr = new Date().getHours();
-      const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-      const nowMs = Date.now();
-      const recentBacks = (account.recentFollowBacks || []).filter((r) => nowMs - r.at <= 14 * 86400000);
-      const dueFollowUps = Object.entries(account.followUps || {}).filter(([, ts]) => ts && ts <= nowMs);
-      const cutCount = cleanupQueue.length || Math.min(25, pendingNotFollowingBack.length);
-      const curRatio = (current.followers.length / Math.max(1, current.following.length)).toFixed(2);
-      const nextRatio = (current.followers.length / Math.max(1, current.following.length - cutCount)).toFixed(2);
-      const bits = [`<strong>${greet}:</strong>`];
-      if (recentBacks.length > 0) bits.push(`${recentBacks.length} followed back`);
-      if (prAudit.length > 0) bits.push(`${prAudit.length} PR risk${prAudit.length > 1 ? 's' : ''}`);
-      if (dueFollowUps.length > 0) bits.push(`${dueFollowUps.length} due follow-up${dueFollowUps.length > 1 ? 's' : ''}`);
-      if (cutCount > 0) bits.push(`cutting ${cutCount} lifts ratio ${curRatio}x → ${nextRatio}x`);
-      return `<div class="alert alert-info" style="margin-bottom:14px;">${bits.join(' · ')}</div>`;
+      const brief = computePersonalPaBrief(account, state, activeProfileCache);
+      const topPr = brief.prSuggestions[0];
+      const topGrowth = brief.growthSuggestions[0];
+      return `
+        <div class="alert alert-info" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <strong>🎩 Personal PA (${escapeHtml(brief.greeting)}):</strong>
+            PR <strong>${brief.prScore}/100</strong> · Popularity <strong>${brief.popularityScore}/100</strong>
+            ${topPr ? ` · 🛡 ${escapeHtml(topPr.title)}` : ''}
+            ${topGrowth ? ` · 🚀 ${escapeHtml(topGrowth.title)}` : ''}
+          </div>
+          <a href="#/pa" class="btn btn-sm btn-primary">Open PA Briefing →</a>
+        </div>
+      `;
     })()}
     ${liveEventsSinceFull.length > 0 ? (() => {
       const fBacks = liveEventsSinceFull.filter((e) => e.type === 'follow_back').length;
@@ -1052,13 +1114,7 @@ function renderDashboard() {
       </div>
       <div class="stat-card">
         <div class="stat-label">PR Reputation</div>
-        <div class="stat-value">${(() => {
-          const docBoost = Object.keys(account.verifiedDocs || {}).length * 2 + doneSet.size * 0.5;
-          const ratioPts = (current.followers.length / Math.max(1, current.following.length)) * 12;
-          const fbPts = (analysis.followBackRatio || 0) * 0.25;
-          const prPenalty = Math.min(35, prAudit.length * 4) + Math.min(10, offHoursReview.length * 1.5);
-          return Math.max(5, Math.min(99, Math.round(60 + Math.min(20, fbPts) + Math.min(15, ratioPts) + Math.min(10, docBoost) - prPenalty)));
-        })()}/100</div>
+        <div class="stat-value">${computePersonalPaBrief(account, state, activeProfileCache).prScore}/100</div>
         <div class="stat-delta">${prAudit.length} PR flagged · ${doneSet.size} cleaned up</div>
       </div>
     </div>
@@ -1066,23 +1122,14 @@ function renderDashboard() {
     ${renderGrowthChart(account.snapshots)}
 
     ${(() => {
-      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const buckets = new Map();
-      const addTs = (ms) => {
-        if (!ms || !Number.isFinite(ms)) return;
-        const d = new Date(ms);
-        const h = d.getHours();
-        const slot = h < 6 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
-        const key = `${days[d.getDay()]} ${slot}`;
-        buckets.set(key, (buckets.get(key) || 0) + 1);
-      };
-      (current.followers || []).forEach((u) => { if (u.timestamp > 0) addTs(u.timestamp * 1000); });
-      Object.values(account.lastInteractionAt || {}).forEach((ts) => addTs(ts));
-      const topWindows = Array.from(buckets.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3);
-      const bestTimeHtml = topWindows.length > 0
+      const peak = computePeakAudienceWindow(account, current);
+      const bestTimeHtml = peak && peak.top3?.length > 0
         ? `<div class="card" style="padding:12px 14px; margin-bottom:14px;">
-            <strong style="font-size:13px;">🕒 Best Time to Post (From Export &amp; Interactions)</strong>
-            <div class="user-meta" style="margin-top:4px;">Peak audience windows: ${topWindows.map(([w, c]) => `<strong>${escapeHtml(w)}</strong> (${c})`).join(' · ')}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:13px;">🕒 Best Time to Post (Recency-Weighted)</strong>
+              <span class="policy-pill">${escapeHtml(peak.confidence)} confidence (${peak.rawCount} signals)</span>
+            </div>
+            <div class="user-meta" style="margin-top:4px;">Peak audience windows: ${peak.top3.map(([w, c]) => `<strong>${escapeHtml(w)}</strong> (${c})`).join(' · ')}</div>
           </div>`
         : '';
       const rosterHtml = state.accounts.length > 1
@@ -1126,7 +1173,7 @@ function renderDashboard() {
           <div class="card" style="padding:12px 14px;">
             <strong style="font-size:13px;">💎 Top True Supporters</strong>
             <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px; font-size:12px;">
-              ${topTrue.map(({ u, s }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span class="user-meta">(score ${s})</span></span><a href="${escapeHtml(u.href)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">No mutuals yet</span>'}
+              ${topTrue.map(({ u, s }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span class="user-meta">(score ${s})</span></span><a href="${escapeHtml(sanitizeUrl(u.href))}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">No mutuals yet</span>'}
             </div>
           </div>
           <div class="card" style="padding:12px 14px;">
@@ -1135,7 +1182,7 @@ function renderDashboard() {
               ${topDead.length > 0 ? `<button id="queue-top-deadweight-btn" class="btn btn-sm btn-danger" type="button" data-users="${escapeHtml(topDead.map((x) => x.u.username).join(','))}">✂ Queue All ${topDead.length}</button>` : ''}
             </div>
             <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px; font-size:12px;">
-              ${topDead.map(({ u, dw }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span style="color:var(--warning);">(💀 ${dw})</span></span><a href="${escapeHtml(u.href)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">Zero dead-weight accounts</span>'}
+              ${topDead.map(({ u, dw }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span style="color:var(--warning);">(💀 ${dw})</span></span><a href="${escapeHtml(sanitizeUrl(u.href))}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">Zero dead-weight accounts</span>'}
             </div>
           </div>
         </div>
@@ -1143,7 +1190,7 @@ function renderDashboard() {
     })()}
 
     ${(() => {
-      const hist = account.profileHistory || {};
+      const hist = mergedProfileHistory;
       let backSum = 0;
       let backCnt = 0;
       let cutSum = 0;
@@ -1325,7 +1372,7 @@ function renderDashboard() {
                   ${renderAvatarMarkup(u.username, account)}
                   <div>
                     <div class="username">@${escapeHtml(u.username)}${(() => {
-                      const histU = account.profileHistory?.[u.username];
+                      const histU = mergedProfileHistory[u.username];
                       const vis = histU?.isPrivate;
                       const visBadge = vis === true
                         ? ' <span class="policy-pill" style="margin-left:6px;">🔒 Private</span>'
@@ -1357,7 +1404,7 @@ function renderDashboard() {
                       return `${verBadge}${visBadge}${primaryPill}${tlBadge}`;
                     })()}</div>
                     <div class="user-meta">${escapeHtml(metaText)}${(() => {
-                      const histU = account.profileHistory?.[u.username];
+                      const histU = mergedProfileHistory[u.username];
                       const subParts = [];
                       if (histU?.hasMutuals === true) subParts.push('Has Mutuals');
                       else if (histU?.hasMutuals === false) subParts.push('0 Mutuals');
@@ -1396,7 +1443,7 @@ function renderDashboard() {
                     ${isWhitelisted ? 'Remove Whitelist' : 'Whitelist'}
                   </button>
                   <a
-                    href="${escapeHtml(u.href)}"
+                    href="${escapeHtml(sanitizeUrl(u.href))}"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="btn btn-sm"
@@ -1437,6 +1484,7 @@ function renderImport() {
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Request Meta Export ↗</a>
+        <button id="remind-export-btn" class="btn" type="button" title="Set a 15-minute desktop reminder to download your Meta export">⏰ Remind in 15m</button>
         <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
         <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">💾 Export Backup</button>
         <input id="restore-backup-input" type="file" accept=".json" hidden>
@@ -1455,11 +1503,11 @@ function renderImport() {
 
     <div class="card">
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload official social export files">
-        <h3 style="margin:0 0 8px;">Drop your official <code>.zip</code>, <code>.json</code>, or <code>.js</code> export here</h3>
+        <h3 style="margin:0 0 8px;">Drop your official <code>.zip</code>, <code>.json</code>, <code>.js</code>, or <code>.csv</code> export here</h3>
         <p style="color:var(--text-muted); margin:0 0 16px;">
-          Supports <strong>Instagram</strong> (<code>followers_1.json</code>, <code>following.json</code>, <code>.zip</code>), <strong>TikTok</strong> (<code>user_data_tiktok.json</code>), and <strong>X / Twitter</strong> (<code>follower.js</code>, <code>following.js</code>).
+          Supports <strong>Instagram</strong>, <strong>Threads</strong>, <strong>TikTok</strong> (<code>user_data_tiktok.json</code>), <strong>X / Twitter</strong> (<code>follower.js</code>, <code>following.js</code>), <strong>LinkedIn</strong> (<code>Connections.csv</code>), and <strong>YouTube</strong> (<code>subscriptions.csv</code>).
         </p>
-        <input id="file-input" type="file" accept=".zip,.json,.js,.html" multiple hidden>
+        <input id="file-input" type="file" accept=".zip,.json,.js,.html,.csv" multiple hidden>
         <button id="pick-files-btn" class="btn btn-primary" type="button">Choose Files</button>
       </div>
 
@@ -1560,6 +1608,10 @@ function renderToolkit() {
           <p class="user-meta" style="margin:2px 0 0;">Preview up to 9 upcoming posts or Reel covers in a 3-column Instagram grid locally.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <select id="grid-aspect-select" class="select btn-sm" aria-label="Grid crop aspect ratio">
+            <option value="1:1" ${gridAspectRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
+            <option value="4:5" ${gridAspectRatio === '4:5' ? 'selected' : ''}>4:5 Portrait</option>
+          </select>
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
             <input type="checkbox" id="grid-safe-zone-toggle" ${showGridSafeZones ? 'checked' : ''}> Safe-Zone Guides
           </label>
@@ -1568,9 +1620,29 @@ function renderToolkit() {
           ${gridPreviewImages.length > 0 ? `<button id="grid-preview-clear-btn" class="btn btn-sm btn-danger" type="button">Clear</button>` : ''}
         </div>
       </div>
+      ${(() => {
+        const activeAcc = getActiveAccount();
+        const bioPreview = (state.bioDraft || '').trim() || 'Your Instagram bio preview will appear here...';
+        return `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; margin-bottom:12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,0.02); flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
+              <div class="avatar" style="width:44px; height:44px; font-size:16px;">${escapeHtml(String(activeAcc?.name || 'I').charAt(0).toUpperCase())}</div>
+              <div style="min-width:0;">
+                <div style="font-weight:700; font-size:14px;">@${escapeHtml(activeAcc?.name || 'creator')}</div>
+                <div class="user-meta" style="white-space:pre-wrap; margin-top:2px;">${escapeHtml(bioPreview)}</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <span class="policy-pill">📌 Pin 1</span>
+              <span class="policy-pill">📌 Pin 2</span>
+              <span class="policy-pill">📌 Pin 3</span>
+            </div>
+          </div>
+        `;
+      })()}
       <div class="grid-preview-3col">
         ${Array.from({ length: Math.max(6, Math.min(9, gridPreviewImages.length || 6)) }).map((_, i) => `
-          <div class="grid-preview-cell">
+          <div class="grid-preview-cell" draggable="true" data-grid-idx="${i}" style="aspect-ratio:${gridAspectRatio === '4:5' ? '4 / 5' : '1 / 1'}; cursor:${gridPreviewImages[i] ? 'grab' : 'default'};" title="${gridPreviewImages[i] ? 'Drag to reorder grid slot' : `Slot ${i + 1}`}">
             ${gridPreviewImages[i] ? `<img src="${escapeHtml(gridPreviewImages[i])}" alt="Grid item ${i + 1}">` : `Slot ${i + 1}`}
             ${showGridSafeZones && gridPreviewImages[i] ? '<div class="grid-safe-zone" title="4:5 / 9:16 Safe Zone"></div>' : ''}
           </div>
@@ -1611,6 +1683,7 @@ function renderToolkit() {
           <span id="caption-char-count">${draft.length} / 2,200 chars</span>
           <span id="caption-hash-count">${hashtagCount} / 30 hashtags</span>
         </div>
+        <div id="caption-hygiene-output" style="margin-top:6px; font-size:12px;">${analyzeCaptionHygiene(draft)}</div>
       </div>
 
       <div class="card">
@@ -1762,89 +1835,7 @@ function renderToolkit() {
   `;
 }
 
-function renderDeals() {
-  const account = getActiveAccount();
-  const deals = account.deals || [];
-  const activeDeals = deals.filter((d) => d.status !== 'Paid');
-  const paidDeals = deals.filter((d) => d.status === 'Paid');
-  const pipelineValue = activeDeals.reduce((sum, d) => sum + (Number(d.rate) || 0), 0);
-  const earnedValue = paidDeals.reduce((sum, d) => sum + (Number(d.rate) || 0), 0);
 
-  return `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Brand Deal Pipeline (${escapeHtml(account.name)})</h1>
-        <p class="page-subtitle">Track sponsorships, deliverables, rates, and payments locally.</p>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button id="compare-shortlist-btn" class="btn" type="button">⚖️ Shortlist Compare</button>
-        <button id="export-deals-csv-btn" class="btn" type="button">Export Deals CSV</button>
-        <button id="add-deal-btn" class="btn btn-primary" type="button">+ Add Deal</button>
-      </div>
-    </div>
-
-    ${renderBanner()}
-
-    <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Active Deals</div>
-        <div class="stat-value">${activeDeals.length}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Pipeline Value</div>
-        <div class="stat-value">\$${pipelineValue.toLocaleString()}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Total Earned (Paid)</div>
-        <div class="stat-value" style="color:var(--success);">\$${earnedValue.toLocaleString()}</div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <strong style="font-size:13px;">📊 Campaign ROI &amp; CPM Calculator</strong>
-      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:8px;">
-        <label class="user-meta">Spend (\$)<input id="roi-spend" type="number" min="0" class="input" style="width:110px; display:block; margin-top:4px;" value="${pipelineValue || earnedValue || 250}"></label>
-        <label class="user-meta">Views<input id="roi-views" type="number" min="0" class="input" style="width:120px; display:block; margin-top:4px;" value="25000"></label>
-        <label class="user-meta">Revenue (\$)<input id="roi-rev" type="number" min="0" class="input" style="width:120px; display:block; margin-top:4px;" value="900"></label>
-        <div id="roi-output" style="font-size:13px; font-weight:600; padding:8px 0;">CPM: \$10.00 · ROAS: 3.60x · Net: +\$650</div>
-      </div>
-    </div>
-
-    <div class="card">
-      ${deals.length === 0 ? `
-        <div class="empty-state">
-          <p>No brand deals tracked yet. Click <strong>+ Add Deal</strong> to log your first sponsorship or outreach.</p>
-        </div>
-      ` : `
-        <div class="user-list">
-          ${deals.map((d) => `
-            <div class="user-row">
-              <div style="min-width:0;">
-                <div class="username">${escapeHtml(d.brand)} ${d.handle ? `<span class="user-meta">(@${escapeHtml(d.handle)})</span>` : ''}</div>
-                <div class="user-meta">
-                  <strong>\$${Number(d.rate || 0).toLocaleString()}</strong> · ${escapeHtml(d.deliverable || 'Reel / Story')} ${d.dueDate ? `· Due ${escapeHtml(d.dueDate)}` : ''}
-                </div>
-                <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
-                  ${['script', 'draft', 'live', 'invoice'].map((cp) => {
-                    const done = Boolean(d.checkpoints?.[cp]);
-                    return `<button type="button" class="btn btn-sm deal-cp-btn${done ? ' btn-primary' : ''}" data-id="${escapeHtml(d.id)}" data-cp="${cp}" style="padding:2px 8px; font-size:11px;">${done ? '✓ ' : ''}${cp.charAt(0).toUpperCase() + cp.slice(1)}</button>`;
-                  }).join('')}
-                </div>
-              </div>
-              <div class="user-actions">
-                <button type="button" class="btn btn-sm deal-brief-btn" data-id="${escapeHtml(d.id)}" title="Copy creator brief">📋 Brief</button>
-                <select class="select btn-sm deal-status-select" data-id="${escapeHtml(d.id)}" aria-label="Deal status">
-                  ${DEAL_STATUSES.map((st) => `<option value="${escapeHtml(st)}" ${d.status === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}
-                </select>
-                <button type="button" class="btn btn-sm btn-danger delete-deal-btn" data-id="${escapeHtml(d.id)}">×</button>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      `}
-    </div>
-  `;
-}
 
 function renderHistory() {
   const account = getActiveAccount();
@@ -1928,103 +1919,7 @@ function renderHistory() {
   `;
 }
 
-function renderPro() {
-  return `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">IG Insights Pro</h1>
-        <p class="page-subtitle">Unlock multi-account workspaces, unlimited history, and CSV exports.</p>
-      </div>
-    </div>
 
-    ${renderBanner()}
-
-    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
-      <div class="card">
-        <h3 style="margin-top:0;">Free Plan</h3>
-        <p class="user-meta">Everything needed for personal checks.</p>
-        <ul style="padding-left:18px; color:var(--text-muted);">
-          <li>1 Instagram profile</li>
-          <li>Up to ${FREE_LIMITS.maxSnapshotsPerAccount} rolling snapshots (unfollower diff included)</li>
-          <li>All relationship tabs &amp; whitelist</li>
-          <li>100% local &amp; policy-safe</li>
-        </ul>
-      </div>
-
-      <div class="card" style="border-color: rgba(236, 72, 153, 0.5);">
-        <h3 style="margin-top:0;">Lifetime Pro — \$19 One-Time ${isPro() ? '<span style="color:var(--success); font-size:13px;">(Active)</span>' : ''}</h3>
-        <p class="user-meta">Built for small creators &amp; freelancers — zero \$49/mo subscriptions.</p>
-        <ul style="padding-left:18px;">
-          <li><strong>Unlimited</strong> Instagram profiles</li>
-          <li><strong>Unlimited</strong> historical snapshots</li>
-          <li><strong>CSV Export</strong> for any tab or filtered list</li>
-          <li>Priority updates for Meta export schema changes</li>
-        </ul>
-        <div style="margin-top:16px;">
-          <a href="${escapeHtml(BILLING_CONFIG.checkoutUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-            Get Pro License ↗
-          </a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:16px;">
-      <h3 style="margin-top:0;">Activate License Key</h3>
-      ${isPro() ? `
-        <p class="user-meta">Active key: <code>${escapeHtml(state.pro.licenseKey)}</code> (activated ${escapeHtml(formatDateTime(state.pro.activatedAt))})</p>
-        <button id="deactivate-pro-btn" class="btn btn-danger btn-sm" type="button">Deactivate License</button>
-      ` : `
-        <p class="user-meta">
-          Enter your Pro license key below. For local testing before connecting Lemon Squeezy / Gumroad, you can use demo key <code>${escapeHtml(BILLING_CONFIG.demoKey)}</code>.
-        </p>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
-          <input id="license-key-input" type="text" class="input" style="min-width:260px;" placeholder="IGPRO-XXXX-XXXX-XXXX">
-          <button id="activate-pro-btn" class="btn btn-primary" type="button">Activate</button>
-        </div>
-      `}
-    </div>
-  `;
-}
-
-function renderPolicy() {
-  return `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Instagram &amp; Privacy Policy Compliance</h1>
-        <p class="page-subtitle">How this extension protects your Instagram account and your data.</p>
-      </div>
-    </div>
-
-    <div class="card" style="display:flex; flex-direction:column; gap:16px;">
-      <div class="alert alert-info">
-        <strong>Zero-Risk Account Guarantee:</strong> This extension never accesses <code>instagram.com</code> cookies, never calls private/undocumented Instagram APIs, and never performs automated unfollowing.
-      </div>
-
-      <div>
-        <h3 style="margin:0 0 6px;">1. Instagram Terms of Use Compliance</h3>
-        <p style="color:var(--text-muted); margin:0;">
-          Instagram's Terms of Use prohibit automated scraping, unauthorized API access, and bot-driven mass unfollowing.
-          Instead, this extension uses Meta's official <strong>Download Your Information (JSON)</strong> workflow and opens standard profile links so you stay in full manual control.
-        </p>
-      </div>
-
-      <div>
-        <h3 style="margin:0 0 6px;">2. Minimal Chrome Extension Permissions</h3>
-        <p style="color:var(--text-muted); margin:0;">
-          This extension requests only the <code>storage</code> permission to save your snapshots and whitelist locally in <code>chrome.storage.local</code>.
-          It does not request <code>cookies</code>, <code>tabs</code>, <code>webRequest</code>, or host access to any website.
-        </p>
-      </div>
-
-      <div>
-        <h3 style="margin:0 0 6px;">3. 100% Local Processing &amp; Zero Telemetry</h3>
-        <p style="color:var(--text-muted); margin:0;">
-          All ZIP extraction and JSON parsing happen strictly inside your browser. No usernames, follower lists, or analytics ever leave your device.
-        </p>
-      </div>
-    </div>
-  `;
-}
 
 function reconcileAccountOnSnapshot(account, snapshot) {
   const followerSet = new Set((snapshot.followers || []).map((u) => u.username));
@@ -2118,7 +2013,7 @@ async function handleFiles(fileList) {
     }
 
     const account = getActiveAccount();
-    pushSnapshotToAccount(account, {
+    const nextSnap = {
       id: `snap_${Date.now()}`,
       createdAt: Date.now(),
       platform: parsed.platform || 'instagram',
@@ -2128,18 +2023,38 @@ async function handleFiles(fileList) {
       recentlyUnfollowed: parsed.recentlyUnfollowed,
       pendingRequests: parsed.pendingRequests,
       topEngaged: parsed.topEngaged || [],
-    });
+    };
 
-    await saveState(state);
-    if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
-      chrome.action.setBadgeText({ text: '' });
+    const commitImport = async () => {
+      state = await updateState((draft) => {
+        const target = (draft.accounts || []).find((a) => a.id === account.id) || draft.accounts?.[0];
+        if (target) pushSnapshotToAccount(target, nextSnap);
+        return true;
+      });
+      if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
+        chrome.action.setBadgeText({ text: '' });
+      }
+      setBanner(
+        'success',
+        `Imported ${parsed.followers.length} followers and ${parsed.following.length} following (${(parsed.platform || 'instagram').toUpperCase()}) into ${account.name}.`
+      );
+      window.location.hash = '#/dashboard';
+      render();
+    };
+
+    if ((account.snapshots || []).length > 0) {
+      const latestExisting = [...account.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+      const diff = computeAnalysis(nextSnap, latestExisting, account.whitelist, account.tags || {});
+      openConfirmModal({
+        title: `Confirm Snapshot Import (${account.name})`,
+        message: `Preview diff vs latest snapshot: +${diff.newFollowersSinceLast.length} new followers, -${diff.unfollowedSinceLast.length} unfollowers, and ${diff.pendingRequests.length} pending requests.`,
+        confirmLabel: 'Commit Snapshot',
+        onConfirm: commitImport,
+      });
+      return;
     }
 
-    setBanner(
-      'success',
-      `Imported ${parsed.followers.length} followers and ${parsed.following.length} following (${(parsed.platform || 'instagram').toUpperCase()}) into ${account.name}.`
-    );
-    window.location.hash = '#/dashboard';
+    await commitImport();
   } catch (err) {
     setBanner('error', err?.message || 'Failed to parse the selected files.');
     render();
@@ -2519,12 +2434,8 @@ function attachListeners(route) {
         if (!current) return;
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const doneSet = new Set(account.doneUnfollowed || []);
-        const { prAudit, offHoursReview } = buildFollowQueues(account, current);
-        const docBoost = Object.keys(account.verifiedDocs || {}).length * 2 + doneSet.size * 0.5;
-        const ratioPts = (current.followers.length / Math.max(1, current.following.length)) * 12;
-        const fbPts = (analysis.followBackRatio || 0) * 0.25;
-        const prPenalty = Math.min(35, prAudit.length * 4) + Math.min(10, offHoursReview.length * 1.5);
-        const prScore = Math.max(5, Math.min(99, Math.round(60 + Math.min(20, fbPts) + Math.min(15, ratioPts) + Math.min(10, docBoost) - prPenalty)));
+        const { prAudit } = buildFollowQueues(account, current);
+        const prScore = computePersonalPaBrief(account, state, activeProfileCache).prScore;
 
         const c = document.createElement('canvas');
         c.width = 800;
@@ -2649,19 +2560,34 @@ function attachListeners(route) {
     });
 
     document.querySelectorAll('.row-note-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const username = btn.dataset.username;
         if (!username) return;
         account.notes = account.notes || {};
-        const next = window.prompt(`Private local note for @${username}:`, account.notes[username] || '');
-        if (next === null) return;
-        if (next.trim()) {
-          account.notes[username] = next.trim();
-        } else {
-          delete account.notes[username];
-        }
-        await saveState(state);
-        render();
+        openFormModal({
+          title: `Private Note for @${username}`,
+          subtitle: 'Stored locally on your device only.',
+          fields: [
+            {
+              key: 'note',
+              label: 'Note',
+              type: 'textarea',
+              rows: 3,
+              value: account.notes[username] || '',
+              placeholder: 'e.g., Met at creator meetup, follow up next month…',
+            },
+          ],
+          submitLabel: 'Save Note',
+          onSubmit: async ({ note }) => {
+            if (note.trim()) {
+              account.notes[username] = note.trim();
+            } else {
+              delete account.notes[username];
+            }
+            await saveState(state);
+            render();
+          },
+        });
       });
     });
 
@@ -2831,13 +2757,24 @@ function attachListeners(route) {
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('file-input');
     const pickBtn = document.getElementById('pick-files-btn');
+    const remindExportBtn = document.getElementById('remind-export-btn');
     const exportBackupBtn = document.getElementById('export-backup-btn');
     const restoreBackupBtn = document.getElementById('restore-backup-btn');
     const restoreBackupInput = document.getElementById('restore-backup-input');
 
+    if (remindExportBtn) {
+      remindExportBtn.addEventListener('click', () => {
+        if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+          chrome.runtime.sendMessage({ type: 'SCHEDULE_EXPORT_REMINDER', minutes: 15 });
+        }
+        setBanner('success', 'Reminder set: Jarvis will notify you in 15 minutes to download your Meta export.');
+        render();
+      });
+    }
+
     if (exportBackupBtn) {
       exportBackupBtn.addEventListener('click', () => {
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const blob = new Blob([JSON.stringify(sanitizeBackupState(state), null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -2854,18 +2791,27 @@ function attachListeners(route) {
         try {
           const parsed = JSON.parse(await file.text());
           if (!parsed || !Array.isArray(parsed.accounts) || parsed.accounts.length === 0) {
-            setBanner('danger', 'Invalid backup JSON file.');
+            setBanner('error', 'Invalid backup JSON file.');
             render();
             return;
           }
-          state = parsed;
-          await saveState(state);
+          const normalized = normalizeState(parsed);
+          if (!normalized.pro?.active) {
+            normalized.accounts = normalized.accounts.slice(0, FREE_LIMITS.maxAccounts).map((acc) => ({
+              ...acc,
+              snapshots: [...(acc.snapshots || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, FREE_LIMITS.maxSnapshotsPerAccount),
+            }));
+            if (!normalized.accounts.some((a) => a.id === normalized.activeAccountId)) {
+              normalized.activeAccountId = normalized.accounts[0]?.id || 'default';
+            }
+          }
+          state = await saveState(normalized);
           dashboardAnalysisCache = null;
-          setBanner('success', `Restored ${parsed.accounts.length} workspace(s) from backup.`);
+          setBanner('success', `Restored ${state.accounts.length} workspace(s) from backup.`);
           window.location.hash = '#/dashboard';
           render();
         } catch {
-          setBanner('danger', 'Could not parse backup JSON file.');
+          setBanner('error', 'Could not parse backup JSON file.');
           render();
         }
       });
@@ -2922,17 +2868,26 @@ function attachListeners(route) {
 
     const clearBtn = document.getElementById('clear-all-btn');
     if (clearBtn) {
-      clearBtn.addEventListener('click', async () => {
-        await clearAllState();
-        state = {
-          accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [] }],
-          activeAccountId: 'default',
-          theme: state.theme,
-          pro: state.pro,
-        };
-        await saveState(state);
-        setBanner('info', 'All local snapshots and whitelist data cleared.');
-        render();
+      clearBtn.addEventListener('click', () => {
+        openConfirmModal({
+          title: 'Clear All Local Data?',
+          message: 'This permanently deletes all saved snapshots, whitelists, notes, and caches from local storage on this browser.',
+          confirmLabel: 'Clear Everything',
+          danger: true,
+          onConfirm: async () => {
+            await clearAllState();
+            state = {
+              accounts: [{ id: 'default', name: 'Main Account', persona: 'all', snapshots: [], whitelist: [] }],
+              activeAccountId: 'default',
+              theme: state.theme,
+              pro: state.pro,
+            };
+            dashboardAnalysisCache = null;
+            await saveState(state);
+            setBanner('info', 'All local snapshots and whitelist data cleared.');
+            render();
+          },
+        });
       });
     }
     const olderSel = document.getElementById('compare-older-select');
@@ -3000,23 +2955,62 @@ function attachListeners(route) {
         render();
       });
     }
+    let dragGridIdx = null;
+    document.querySelectorAll('.grid-preview-cell[data-grid-idx]').forEach((cell) => {
+      cell.addEventListener('dragstart', (e) => {
+        const idx = Number(cell.dataset.gridIdx);
+        if (!gridPreviewImages[idx]) {
+          e.preventDefault();
+          return;
+        }
+        dragGridIdx = idx;
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      });
+      cell.addEventListener('dragover', (e) => {
+        if (dragGridIdx === null) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      });
+      cell.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const targetIdx = Number(cell.dataset.gridIdx);
+        if (dragGridIdx === null || Number.isNaN(targetIdx) || dragGridIdx === targetIdx) {
+          dragGridIdx = null;
+          return;
+        }
+        if (targetIdx < gridPreviewImages.length) {
+          const moved = gridPreviewImages.splice(dragGridIdx, 1)[0];
+          gridPreviewImages.splice(targetIdx, 0, moved);
+          dragGridIdx = null;
+          render();
+        }
+        dragGridIdx = null;
+      });
+    });
 
     const addSnipBtn = document.getElementById('add-snippet-btn');
     if (addSnipBtn) {
-      addSnipBtn.addEventListener('click', async () => {
+      addSnipBtn.addEventListener('click', () => {
         if (!isPro() && (state.dmSnippets || []).length >= 3) {
           setBanner('info', 'Free plan supports up to 3 DM snippets. Upgrade to Pro for unlimited snippets.');
           window.location.hash = '#/pro';
           return;
         }
-        const title = window.prompt('Snippet title (e.g., Media Kit Reply):');
-        if (!title || !title.trim()) return;
-        const body = window.prompt('Snippet message text:');
-        if (!body || !body.trim()) return;
-        state.dmSnippets = [...(state.dmSnippets || []), { id: `snip_${Date.now()}`, title: title.trim(), body: body.trim() }];
-        await saveState(state);
-        setBanner('success', 'DM snippet saved.');
-        render();
+        openFormModal({
+          title: 'Add DM Quick-Reply Snippet',
+          fields: [
+            { key: 'title', label: 'Snippet Title', placeholder: 'e.g., Media Kit Reply', required: true },
+            { key: 'body', label: 'Message Text', type: 'textarea', rows: 4, placeholder: 'Write your quick reply…', required: true },
+          ],
+          submitLabel: 'Save Snippet',
+          onSubmit: async ({ title, body }) => {
+            if (!title.trim() || !body.trim()) return;
+            state.dmSnippets = [...(state.dmSnippets || []), { id: `snip_${Date.now()}`, title: title.trim(), body: body.trim() }];
+            await saveState(state);
+            setBanner('success', 'DM snippet saved.');
+            render();
+          },
+        });
       });
     }
 
@@ -3047,9 +3041,11 @@ function attachListeners(route) {
         state.captionDraft = captionInput.value;
         const charEl = document.getElementById('caption-char-count');
         const hashEl = document.getElementById('caption-hash-count');
+        const hygieneEl = document.getElementById('caption-hygiene-output');
         const tags = (captionInput.value.match(/#[\w\u00C0-\u024F]+/g) || []).length;
         if (charEl) charEl.textContent = `${captionInput.value.length} / 2,200 chars`;
         if (hashEl) hashEl.textContent = `${tags} / 30 hashtags`;
+        if (hygieneEl) hygieneEl.innerHTML = analyzeCaptionHygiene(captionInput.value);
         await saveState(state);
       });
     }
@@ -3123,15 +3119,22 @@ function attachListeners(route) {
 
     const addHashBtn = document.getElementById('add-hashtag-set-btn');
     if (addHashBtn) {
-      addHashBtn.addEventListener('click', async () => {
-        const name = window.prompt('Hashtag set name (e.g., Fitness Reels):');
-        if (!name || !name.trim()) return;
-        const tags = window.prompt('Hashtags (space-separated, e.g., #fitness #gym #reels):');
-        if (!tags || !tags.trim()) return;
-        state.hashtagSets = [...(state.hashtagSets || []), { id: `ht_${Date.now()}`, name: name.trim(), tags: tags.trim() }];
-        await saveState(state);
-        setBanner('success', 'Hashtag set saved.');
-        render();
+      addHashBtn.addEventListener('click', () => {
+        openFormModal({
+          title: 'Add Hashtag Set',
+          fields: [
+            { key: 'name', label: 'Set Name', placeholder: 'e.g., Fitness Reels', required: true },
+            { key: 'tags', label: 'Hashtags (space-separated)', type: 'textarea', rows: 3, placeholder: '#fitness #gym #reels', required: true },
+          ],
+          submitLabel: 'Save Set',
+          onSubmit: async ({ name, tags }) => {
+            if (!name.trim() || !tags.trim()) return;
+            state.hashtagSets = [...(state.hashtagSets || []), { id: `ht_${Date.now()}`, name: name.trim(), tags: tags.trim() }];
+            await saveState(state);
+            setBanner('success', 'Hashtag set saved.');
+            render();
+          },
+        });
       });
     }
 
@@ -3177,14 +3180,13 @@ function attachListeners(route) {
     const rateOut = document.getElementById('rate-estimate-output');
     const updateRateEstimate = () => {
       if (!rateFollowers || !rateViews || !rateUsage || !rateOut) return;
-      const followers = Math.max(0, Number(rateFollowers.value) || 0);
-      const views = Math.max(0, Number(rateViews.value) || 0);
-      const base = Math.max(50, Math.round((followers * 0.012 + views * 0.025) / 10) * 10);
-      const mult = rateUsage.checked ? 1.4 : 1;
-      const reelMin = Math.round((base * mult) / 10) * 10;
-      const reelMax = Math.round((base * 1.6 * mult) / 10) * 10;
-      const storyRate = Math.round((reelMin * 0.4) / 10) * 10;
-      rateOut.innerHTML = `Suggested Reel Rate: <strong>\$${reelMin.toLocaleString()} – \$${reelMax.toLocaleString()}</strong> · Story Set: <strong>~\$${storyRate.toLocaleString()}</strong>`;
+      const brief = computePersonalPaBrief(account, state, activeProfileCache);
+      const card = computeDynamicRateCard(account, brief, {
+        followers: Math.max(0, Number(rateFollowers.value) || 0),
+        avgViews: Math.max(0, Number(rateViews.value) || 0),
+        usageRights: rateUsage.checked,
+      });
+      rateOut.innerHTML = `Suggested Reel Rate: <strong>\$${card.reelRate.toLocaleString()} – \$${card.reelMaxRate.toLocaleString()}</strong> · Story Set: <strong>~\$${card.storySetRate.toLocaleString()}</strong> <span class="user-meta">(PR-calibrated ${card.tierLabel})</span>`;
     };
     if (rateFollowers && rateViews && rateUsage) {
       updateRateEstimate();
@@ -3195,14 +3197,21 @@ function attachListeners(route) {
 
     const addWeeklyBtn = document.getElementById('add-weekly-slot-btn');
     if (addWeeklyBtn) {
-      addWeeklyBtn.addEventListener('click', async () => {
-        const day = window.prompt('Day (e.g., Sat):');
-        if (!day || !day.trim()) return;
-        const topic = window.prompt('Post idea / format (e.g., 3-Second Hook Reel):');
-        if (!topic || !topic.trim()) return;
-        state.weeklyPlan = [...(state.weeklyPlan || []), { id: `wp_${Date.now()}`, day: day.trim(), topic: topic.trim(), done: false }];
-        await saveState(state);
-        render();
+      addWeeklyBtn.addEventListener('click', () => {
+        openFormModal({
+          title: 'Add Weekly Posting Slot',
+          fields: [
+            { key: 'day', label: 'Day', placeholder: 'e.g., Sat', required: true },
+            { key: 'topic', label: 'Post Idea / Format', placeholder: 'e.g., 3-Second Hook Reel', required: true },
+          ],
+          submitLabel: 'Add Slot',
+          onSubmit: async ({ day, topic }) => {
+            if (!day.trim() || !topic.trim()) return;
+            state.weeklyPlan = [...(state.weeklyPlan || []), { id: `wp_${Date.now()}`, day: day.trim(), topic: topic.trim(), done: false }];
+            await saveState(state);
+            render();
+          },
+        });
       });
     }
 
@@ -3229,6 +3238,14 @@ function attachListeners(route) {
     if (safeZoneToggle) {
       safeZoneToggle.addEventListener('change', () => {
         showGridSafeZones = safeZoneToggle.checked;
+        render();
+      });
+    }
+
+    const gridAspectSelect = document.getElementById('grid-aspect-select');
+    if (gridAspectSelect) {
+      gridAspectSelect.addEventListener('change', () => {
+        gridAspectRatio = gridAspectSelect.value === '4:5' ? '4:5' : '1:1';
         render();
       });
     }
@@ -3276,7 +3293,11 @@ function attachListeners(route) {
         aiGenBtn.disabled = true;
         aiGenBtn.textContent = 'Generating…';
         try {
-          const res = await generateCreatorCopy(aiTopicInput.value, state.aiApiKey);
+          const res = await generateCreatorCopy(aiTopicInput.value, state.aiApiKey, {
+            bioDraft: state.bioDraft,
+            hashtagSets: state.hashtagSets,
+            accountName: account?.name,
+          });
           aiLastOutput = res.text;
           aiLastSource = res.source;
           logTodayActivity(1);
@@ -3309,151 +3330,28 @@ function attachListeners(route) {
     }
   }
 
+  if (route === 'pa') {
+    attachPaListeners({
+      account,
+      state,
+      profileCache: activeProfileCache,
+      saveState,
+      setBanner,
+      render,
+      generatePaStrategy,
+      generateCrossPlatformPack,
+      onApplyTab: (tab) => { activeTab = tab; displayLimit = 100; },
+      onStrategyGenerated: (text, source) => { paAiStrategy = text; paAiSource = source; },
+      onCrossPackGenerated: (text, source) => { paCrossPack = text; paCrossPackSource = source; },
+    });
+  }
+
   if (route === 'deals') {
-    const compareSlBtn = document.getElementById('compare-shortlist-btn');
-    if (compareSlBtn) {
-      compareSlBtn.addEventListener('click', () => openShortlistCompareModal(account));
-    }
-
-    const roiSpend = document.getElementById('roi-spend');
-    const roiViews = document.getElementById('roi-views');
-    const roiRev = document.getElementById('roi-rev');
-    const roiOut = document.getElementById('roi-output');
-    const updateRoi = () => {
-      if (!roiSpend || !roiViews || !roiRev || !roiOut) return;
-      const sp = Math.max(0, Number(roiSpend.value) || 0);
-      const vw = Math.max(0, Number(roiViews.value) || 0);
-      const rv = Math.max(0, Number(roiRev.value) || 0);
-      const cpm = vw > 0 ? ((sp / vw) * 1000).toFixed(2) : '—';
-      const roas = sp > 0 ? (rv / sp).toFixed(2) : '—';
-      const net = Math.round(rv - sp);
-      roiOut.textContent = `CPM: $${cpm} · ROAS: ${roas}x · Net: ${net >= 0 ? `+$${net}` : `-$${Math.abs(net)}`}`;
-    };
-    [roiSpend, roiViews, roiRev].forEach((el) => el?.addEventListener('input', updateRoi));
-    updateRoi();
-
-    document.querySelectorAll('.deal-cp-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const deal = (account.deals || []).find((d) => d.id === btn.dataset.id);
-        if (!deal) return;
-        deal.checkpoints = deal.checkpoints || {};
-        deal.checkpoints[btn.dataset.cp] = !deal.checkpoints[btn.dataset.cp];
-        await saveState(state);
-        render();
-      });
-    });
-
-    document.querySelectorAll('.deal-brief-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const deal = (account.deals || []).find((d) => d.id === btn.dataset.id);
-        if (!deal) return;
-        const cps = ['script', 'draft', 'live', 'invoice'].map((c) => `${deal.checkpoints?.[c] ? '[x]' : '[ ]'} ${c}`).join(' · ');
-        const text = `Brand: ${deal.brand}${deal.handle ? ` (@${deal.handle})` : ''}\nDeliverable: ${deal.deliverable || 'Reel / Story'}\nRate: $${deal.rate || 0}\nDue: ${deal.dueDate || 'TBD'}\nStatus: ${deal.status}\nCheckpoints: ${cps}`;
-        try {
-          await navigator.clipboard.writeText(text);
-          btn.textContent = '✓ Copied';
-          setTimeout(() => { btn.textContent = '📋 Brief'; }, 1200);
-        } catch {}
-      });
-    });
-
-    const addDealBtn = document.getElementById('add-deal-btn');
-    if (addDealBtn) {
-      addDealBtn.addEventListener('click', async () => {
-        const brand = window.prompt('Brand name (e.g., Nike, Notion):');
-        if (!brand || !brand.trim()) return;
-        const handle = (window.prompt('Brand Instagram @handle (optional):') || '').replace(/^@/, '').trim();
-        const rateStr = window.prompt('Deal rate in USD (numbers only, e.g., 250):') || '0';
-        const rate = Math.max(0, Number(rateStr.replace(/[^0-9.]/g, '')) || 0);
-        const deliverable = window.prompt('Deliverable (e.g., 1 Reel + 2 Stories):') || '1 Reel';
-        const dueDate = window.prompt('Due date (optional, e.g., Dec 10):') || '';
-
-        account.deals = Array.isArray(account.deals) ? account.deals : [];
-        account.deals.unshift({
-          id: `deal_${Date.now()}`,
-          brand: brand.trim(),
-          handle,
-          status: 'Lead',
-          rate,
-          deliverable: deliverable.trim(),
-          dueDate: dueDate.trim(),
-          createdAt: Date.now(),
-        });
-        await saveState(state);
-        setBanner('success', `Added ${brand.trim()} to Brand Deal Pipeline.`);
-        render();
-      });
-    }
-
-    document.querySelectorAll('.deal-status-select').forEach((sel) => {
-      sel.addEventListener('change', async () => {
-        const deal = (account.deals || []).find((d) => d.id === sel.dataset.id);
-        if (!deal) return;
-        deal.status = sel.value;
-        await saveState(state);
-        render();
-      });
-    });
-
-    document.querySelectorAll('.delete-deal-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        account.deals = (account.deals || []).filter((d) => d.id !== btn.dataset.id);
-        await saveState(state);
-        render();
-      });
-    });
-
-    const exportDealsBtn = document.getElementById('export-deals-csv-btn');
-    if (exportDealsBtn) {
-      exportDealsBtn.addEventListener('click', () => {
-        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-        const header = ['brand', 'handle', 'status', 'rate_usd', 'deliverable', 'due_date'].join(',');
-        const lines = (account.deals || []).map((d) =>
-          [esc(d.brand), esc(d.handle), esc(d.status), esc(d.rate), esc(d.deliverable), esc(d.dueDate)].join(',')
-        );
-        const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `ig-brand-deals-${new Date().toISOString().slice(0, 10)}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
-      });
-    }
+    attachDealsListeners({ account, state, saveState, setBanner, render, openFormModal, openShortlistCompareModal });
   }
 
   if (route === 'pro') {
-    const activateBtn = document.getElementById('activate-pro-btn');
-    const keyInput = document.getElementById('license-key-input');
-    if (activateBtn && keyInput) {
-      activateBtn.addEventListener('click', async () => {
-        const res = await validateLicenseKey(keyInput.value);
-        if (!res.valid) {
-          setBanner('error', res.reason || 'Invalid license key.');
-          render();
-          return;
-        }
-        state.pro = {
-          active: true,
-          licenseKey: keyInput.value.trim().toUpperCase(),
-          activatedAt: Date.now(),
-          lastVerifiedAt: Date.now(),
-        };
-        await saveState(state);
-        setBanner('success', 'IG Insights Pro activated! Unlimited profiles, history, and CSV exports unlocked.');
-        render();
-      });
-    }
-
-    const deactivateBtn = document.getElementById('deactivate-pro-btn');
-    if (deactivateBtn) {
-      deactivateBtn.addEventListener('click', async () => {
-        state.pro = { active: false, licenseKey: '', activatedAt: null };
-        await saveState(state);
-        setBanner('info', 'Pro license deactivated on this device.');
-        render();
-      });
-    }
+    attachProListeners({ state, saveState, validateLicenseKey, setBanner, render });
   }
 }
 
@@ -3465,16 +3363,27 @@ function render() {
   });
 
   const main = document.getElementById('app-main');
-  if (route === 'toolkit') {
+  if (route === 'pa') {
+    main.innerHTML = renderPa({
+      account: getActiveAccount(),
+      state,
+      profileCache: activeProfileCache,
+      aiStrategy: paAiStrategy,
+      aiSource: paAiSource,
+      crossPack: paCrossPack,
+      crossPackSource: paCrossPackSource,
+      renderBanner,
+    });
+  } else if (route === 'toolkit') {
     main.innerHTML = renderToolkit();
   } else if (route === 'deals') {
-    main.innerHTML = renderDeals();
+    main.innerHTML = renderDeals({ account: getActiveAccount(), dealStatuses: DEAL_STATUSES, renderBanner });
   } else if (route === 'import') {
     main.innerHTML = renderImport();
   } else if (route === 'history') {
     main.innerHTML = renderHistory();
   } else if (route === 'pro') {
-    main.innerHTML = renderPro();
+    main.innerHTML = renderPro({ state, isPro, freeLimits: FREE_LIMITS, billingConfig: BILLING_CONFIG, renderBanner });
   } else if (route === 'policy') {
     main.innerHTML = renderPolicy();
   } else {
@@ -3487,6 +3396,7 @@ function render() {
 
 async function init() {
   state = await loadState();
+  await syncProfileCacheForActiveAccount();
   applyTheme();
 
   // Periodic 7-day license re-verification when a live billing provider is configured
@@ -3522,29 +3432,63 @@ async function init() {
   document.getElementById('account-select').addEventListener('change', async (e) => {
     state.activeAccountId = e.target.value;
     await saveState(state);
+    await syncProfileCacheForActiveAccount();
     render();
   });
 
-  document.getElementById('add-account-btn').addEventListener('click', async () => {
+  const personaSelect = document.getElementById('persona-select');
+  if (personaSelect) {
+    personaSelect.addEventListener('change', async (e) => {
+      const acc = getActiveAccount();
+      if (!acc) return;
+      acc.persona = PERSONA_MODES.includes(e.target.value) ? e.target.value : 'all';
+      activeTab = PERSONA_CONFIG[acc.persona]?.defaultTab || 'notFollowingBack';
+      displayLimit = 100;
+      await saveState(state);
+      setBanner('info', `Switched workspace persona to "${PERSONA_CONFIG[acc.persona]?.label || acc.persona}".`);
+      render();
+    });
+  }
+
+  document.getElementById('add-account-btn').addEventListener('click', () => {
     if (!isPro() && state.accounts.length >= FREE_LIMITS.maxAccounts) {
       setBanner('info', 'Multi-account workspaces require Pro. Activate a license key below to add more profiles.');
       window.location.hash = '#/pro';
       return;
     }
-    const name = window.prompt('Enter a label for this Instagram profile (e.g., @brand_account):');
-    if (!name || !name.trim()) return;
-    const id = `acc_${Date.now()}`;
-    state.accounts.push({ id, name: name.trim(), snapshots: [], whitelist: [] });
-    state.activeAccountId = id;
-    await saveState(state);
-    render();
+    openFormModal({
+      title: 'Add Social Profile',
+      subtitle: 'Create a separate local workspace for any social platform.',
+      fields: [
+        { key: 'name', label: 'Profile Label', placeholder: 'e.g., @brand_account', required: true },
+        { key: 'platform', label: 'Platform (instagram, x, linkedin, youtube, tiktok, threads)', value: 'instagram', placeholder: 'instagram' },
+      ],
+      submitLabel: 'Create Profile',
+      onSubmit: async ({ name, platform }) => {
+        if (!name.trim()) return;
+        const cleanPlat = String(platform || 'instagram').trim().toLowerCase();
+        const id = `acc_${Date.now()}`;
+        state.accounts.push({
+          id,
+          name: name.trim(),
+          platform: SOCIAL_PLATFORMS.includes(cleanPlat) ? cleanPlat : 'instagram',
+          persona: 'all',
+          snapshots: [],
+          whitelist: [],
+        });
+        state.activeAccountId = id;
+        await saveState(state);
+        await syncProfileCacheForActiveAccount();
+        render();
+      },
+    });
   });
 
   window.addEventListener('hashchange', render);
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
     let liveReloadTimer = null;
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes.ig_insights_state_v2) return;
+      if (area !== 'local' || (!changes.ig_insights_state_v2 && !changes.ig_insights_cache_v1)) return;
       if (liveReloadTimer) clearTimeout(liveReloadTimer);
       liveReloadTimer = setTimeout(async () => {
         liveReloadTimer = null;
@@ -3552,6 +3496,7 @@ async function init() {
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) return;
         const y = window.scrollY;
         state = await loadState();
+        await syncProfileCacheForActiveAccount();
         applyTheme();
         dashboardAnalysisCache = null;
         render();

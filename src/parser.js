@@ -125,8 +125,83 @@ function parseInstagramHtmlEntries(htmlText) {
   return entries;
 }
 
+function splitCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function parseLinkedInConnectionsCsv(csvText) {
+  const lines = String(csvText || '').split(/\r?\n/).filter((l) => l.trim());
+  const headerIdx = lines.findIndex((l) => /first name/i.test(l) && /last name/i.test(l));
+  if (headerIdx === -1) return [];
+  const headers = splitCsvLine(lines[headerIdx]).map((h) => h.toLowerCase());
+  const fnIdx = headers.findIndex((h) => h.includes('first name'));
+  const lnIdx = headers.findIndex((h) => h.includes('last name'));
+  const urlIdx = headers.findIndex((h) => h === 'url' || h.includes('profile'));
+  const dateIdx = headers.findIndex((h) => h.includes('connected on'));
+  const out = [];
+  for (let i = headerIdx + 1; i < lines.length; i += 1) {
+    const cols = splitCsvLine(lines[i]);
+    const url = urlIdx >= 0 ? cols[urlIdx] || '' : '';
+    const fullName = [fnIdx >= 0 ? cols[fnIdx] : '', lnIdx >= 0 ? cols[lnIdx] : ''].filter(Boolean).join(' ').trim();
+    const slugMatch = url.match(/linkedin\.com\/in\/([^/?#]+)/i);
+    const username = (slugMatch ? slugMatch[1] : fullName.toLowerCase().replace(/[^a-z0-9]+/g, '_')).replace(/^_+|_+$/g, '');
+    if (!username) continue;
+    const ms = dateIdx >= 0 && cols[dateIdx] ? Date.parse(cols[dateIdx]) : NaN;
+    out.push({
+      username,
+      href: url.startsWith('http') ? url : `https://www.linkedin.com/in/${encodeURIComponent(username)}/`,
+      timestamp: Number.isFinite(ms) ? Math.floor(ms / 1000) : 0,
+    });
+  }
+  return out;
+}
+
+function parseYouTubeSubscriptionsCsv(csvText) {
+  const lines = String(csvText || '').split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return [];
+  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const urlIdx = headers.findIndex((h) => h.includes('channel url') || h === 'url');
+  const titleIdx = headers.findIndex((h) => h.includes('channel title') || h.includes('title'));
+  const idIdx = headers.findIndex((h) => h.includes('channel id'));
+  if (urlIdx === -1 && titleIdx === -1 && idIdx === -1) return [];
+  const out = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const cols = splitCsvLine(lines[i]);
+    const rawTitle = (titleIdx >= 0 ? cols[titleIdx] : '') || (idIdx >= 0 ? cols[idIdx] : '');
+    const rawUrl = urlIdx >= 0 ? cols[urlIdx] : '';
+    const username = String(rawTitle || '').trim().toLowerCase().replace(/\s+/g, '_').replace(/^@/, '');
+    if (!username) continue;
+    out.push({
+      username,
+      href: rawUrl.startsWith('http') ? rawUrl : `https://www.youtube.com/channel/${encodeURIComponent(cols[idIdx] || username)}`,
+      timestamp: 0,
+    });
+  }
+  return out;
+}
+
 /**
- * Parse official export files from Instagram (JSON or HTML), TikTok, or X (Twitter).
+ * Parse official export files from Instagram (JSON/HTML), TikTok, X, LinkedIn CSV, YouTube Takeout CSV, or Threads.
  * @param {Array<{ name: string, text: string }>} files
  */
 export function parseInstagramExportFiles(files) {
@@ -138,11 +213,34 @@ export function parseInstagramExportFiles(files) {
   const tiktokFollowing = [];
   const xFollowers = [];
   const xFollowing = [];
+  const linkedinConnections = [];
+  const youtubeSubscriptions = [];
   const likedMap = new Map();
   const matchedFiles = [];
+  let isThreadsExport = false;
 
   for (const file of files) {
-    const baseName = file.name.split('/').pop().toLowerCase();
+    const lowerFull = file.name.toLowerCase();
+    const baseName = lowerFull.split('/').pop();
+    if (lowerFull.includes('threads')) isThreadsExport = true;
+
+    // LinkedIn & YouTube CSV exports
+    if (baseName.endsWith('.csv')) {
+      if (baseName === 'connections.csv' || (/first name/i.test(file.text.slice(0, 300)) && /connected on/i.test(file.text.slice(0, 300)))) {
+        const parsedLi = parseLinkedInConnectionsCsv(file.text);
+        if (parsedLi.length > 0) {
+          linkedinConnections.push(...parsedLi);
+          matchedFiles.push(file.name);
+        }
+      } else if (baseName === 'subscriptions.csv' || /channel id/i.test(file.text.slice(0, 200))) {
+        const parsedYt = parseYouTubeSubscriptionsCsv(file.text);
+        if (parsedYt.length > 0) {
+          youtubeSubscriptions.push(...parsedYt);
+          matchedFiles.push(file.name);
+        }
+      }
+      continue;
+    }
 
     // X (Twitter) JS/JSON archive
     if (/^follower(_part\d+)?\.js(on)?$/.test(baseName)) {
@@ -246,6 +344,28 @@ export function parseInstagramExportFiles(files) {
     }
   }
 
+  if (linkedinConnections.length > 0) {
+    return {
+      platform: 'linkedin',
+      followers: linkedinConnections,
+      following: linkedinConnections,
+      recentlyUnfollowed: [],
+      pendingRequests: [],
+      matchedFiles,
+    };
+  }
+
+  if (youtubeSubscriptions.length > 0) {
+    return {
+      platform: 'youtube',
+      followers: [],
+      following: youtubeSubscriptions,
+      recentlyUnfollowed: [],
+      pendingRequests: [],
+      matchedFiles,
+    };
+  }
+
   if (tiktokFollowers.length > 0 || tiktokFollowing.length > 0) {
     return {
       platform: 'tiktok',
@@ -273,12 +393,12 @@ export function parseInstagramExportFiles(files) {
     .slice(0, 100)
     .map(([username, likes]) => ({
       username,
-      href: `https://www.instagram.com/${encodeURIComponent(username)}/`,
+      href: `https://www.${isThreadsExport ? 'threads.net/@' : 'instagram.com/'}${encodeURIComponent(username)}${isThreadsExport ? '' : '/'}`,
       timestamp: likes,
     }));
 
   return {
-    platform: 'instagram',
+    platform: isThreadsExport ? 'threads' : 'instagram',
     followers: parseEntryList(followerEntries),
     following: parseEntryList(followingEntries),
     recentlyUnfollowed: parseEntryList(unfollowedEntries),
@@ -370,7 +490,11 @@ export function computeAnalysis(currentSnapshot, previousSnapshot = null, whitel
 }
 
 export function toCsv(rows) {
-  const escape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const escape = (val) => {
+    const str = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const hasMeta = rows.some((r) => r.tag || r.followReason || r.lastDmAt || r.note);
   const header = (hasMeta
     ? ['username', 'profile_url', 'timestamp_iso', 'tag', 'follow_reason', 'last_dm_iso', 'note']

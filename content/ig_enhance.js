@@ -1771,6 +1771,41 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     const prSelfScore = Math.max(5, Math.min(99, Math.round(75 + Math.min(15, (stats.ratio || 1) * 10) + Math.min(5, whitelistCnt) - Math.min(35, followingPrCount * 8 + prCnt * 2) - Math.min(15, unfollowTaggedCnt))));
     verdictTone = followingPrCount > 0 || prCnt > 0 ? 'warn' : 'good';
     verdictText = `👑 Authority & PR Audit: ${prSelfScore}/100 · ${followingPrCount} PR in Following · ${inboundFanCount} Inbound Fans · ${stats.ratio !== null ? `${stats.ratio.toFixed(1)}x` : ''}`;
+
+    // Continuous passive own-profile monitoring
+    const pinnedOwn = grid.tileEntries.filter((e) => e.isPinned).length;
+    const reelsOwnPct = grid.totalTiles > 0 ? Math.round((grid.reels / grid.totalTiles) * 100) : null;
+    const prevOwn = activeAcc?.ownMonitor || null;
+    const ownChanged = !prevOwn
+      || prevOwn.followers !== stats.followers
+      || prevOwn.following !== stats.following
+      || prevOwn.posts !== stats.posts
+      || (Date.now() - (prevOwn.updatedAt || 0) > 10 * 60 * 1000);
+    if (ownChanged && stats.followers !== null) {
+      chrome.storage.local.get(STORAGE_KEY).then((res) => {
+        const cur = res[STORAGE_KEY];
+        const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
+        if (!acc) return;
+        const oldM = acc.ownMonitor;
+        acc.ownMonitor = {
+          followers: stats.followers,
+          following: stats.following,
+          posts: stats.posts,
+          ratio: stats.ratio,
+          engagementRate: grid.engagementRate,
+          medianER: grid.medianER,
+          reelsPct: reelsOwnPct,
+          pinnedCount: pinnedOwn,
+          updatedAt: Date.now(),
+        };
+        acc.lastMonitoredAt = Date.now();
+        if (oldM && oldM.followers !== null && stats.followers !== oldM.followers) {
+          const diff = stats.followers - oldM.followers;
+          acc.liveEvents = [{ type: diff > 0 ? 'own_follower_gain' : 'own_follower_drop', username: `${diff > 0 ? '+' : ''}${diff} followers`, at: Date.now() }, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
+        }
+        return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      }).catch(() => {});
+    }
   } else if (isLockedPrivate) {
     verdictTone = intel.rec?.tone || '';
     verdictText = `🔒 Private profile · ${intel.rec?.reason || intel.archetype}`;
@@ -2186,6 +2221,14 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     addMetric('Circle Hygiene', `${whitelistCnt} Safe · ${mutedCnt} Muted · ${unfollowTaggedCnt} Cut`, prCnt > 0 ? 'warn' : 'good', 'overview', 'Your local Following-list hygiene');
     if (ownCohort) {
       addMetric('Follower DNA', `Back ${ownCohort.avgRatioBack}x vs Cut ${ownCohort.avgRatioNotBack}x (${ownCohort.followBackRate}%)`, ownCohort.followBackRate >= 50 ? 'good' : '', 'overview', `Based on ${ownCohort.totalSampled} visited profiles in your Following/Followers`);
+    }
+    if (cachedState?.paPrefs?.autoShowOwnProfilePa !== false) {
+      const paTip = prCnt > 0 || unfollowTaggedCnt > 0
+        ? `🛡 Clean ${prCnt + unfollowTaggedCnt} flagged/PR follow(s) to lift ratio`
+        : grid.totalTiles > 0 && (grid.reels / grid.totalTiles) < 0.25
+          ? '🚀 Ship a 3-sec hook Reel to boost non-follower reach'
+          : '🚀 Reply to early comments & new followers within 24h';
+      addMetric('🎩 Personal PA', paTip, prCnt > 0 ? 'warn' : 'good', 'overview', 'Open Personal PA Briefing in Dashboard for full PR & Growth plan');
     }
   }
 

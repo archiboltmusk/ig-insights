@@ -1,16 +1,30 @@
 /**
- * MV3 Service Worker: opens the onboarding welcome page on first install
- * and manages optional weekly snapshot reminder badges via chrome.alarms.
+ * MV3 Service Worker:
+ *  - Opens onboarding welcome page on first install
+ *  - Runs continuous local PA & hygiene sweeps
+ *  - Runs Jarvis Autopilot (overnight draft queue, morning desktop notifications, webhook bridge, idle-return briefs)
+ *  - Handles Cmd+Shift+J global command palette shortcut
  */
+
+import { loadState, updateState, STORAGE_KEY } from './src/storage.js';
+import { computePersonalPaBrief } from './src/pa.js';
+import { generateCrossPlatformPack } from './src/ai.js';
+import { buildMorningJarvisBrief, formatWebhookPayload } from './src/jarvis.js';
 
 const REMINDER_ALARM = 'ig_insights_weekly_reminder';
 const DAILY_SWEEP_ALARM = 'ig_insights_daily_sweep';
-const STORAGE_KEY = 'ig_insights_state_v2';
+const PA_MONITOR_ALARM = 'ig_insights_pa_monitor';
+const JARVIS_BRIEF_ALARM = 'ig_insights_jarvis_brief';
+const JARVIS_SNOOZE_ALARM = 'ig_insights_jarvis_snooze';
+const EXPORT_READY_ALARM = 'ig_insights_export_ready';
 
 async function syncReminderBadge() {
   try {
-    const res = await chrome.storage.local.get(STORAGE_KEY);
-    const state = res[STORAGE_KEY];
+    const state = await loadState();
+    if (state?.paPrefs?.badgeAlerts === false) {
+      await chrome.action.setBadgeText({ text: '' });
+      return;
+    }
     const accs = Array.isArray(state?.accounts) ? state.accounts : [];
     const activeAcc = accs.find((a) => a.id === state?.activeAccountId) || accs[0];
     if (!activeAcc) return;
@@ -35,53 +49,156 @@ async function syncReminderBadge() {
 
 async function runDailyLocalSweep() {
   try {
-    const res = await chrome.storage.local.get(STORAGE_KEY);
-    const state = res[STORAGE_KEY];
-    const accs = Array.isArray(state?.accounts) ? state.accounts : [];
-    if (accs.length === 0) return;
+    await updateState((state) => {
+      const accs = Array.isArray(state?.accounts) ? state.accounts : [];
+      if (accs.length === 0) return false;
 
-    const now = Date.now();
-    const sevenDaysMs = 7 * 86400000;
-    const thirtyDaysMs = 30 * 86400000;
-    let changed = false;
+      const now = Date.now();
+      const sevenDaysMs = 7 * 86400000;
+      const thirtyDaysMs = 30 * 86400000;
+      let changed = false;
 
-    for (const acc of accs) {
-      const snaps = Array.isArray(acc.snapshots) ? acc.snapshots : [];
-      const latestSnap = snaps.length ? [...snaps].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] : null;
-      const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
-      const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
-      const wlSet = new Set(acc.whitelist || []);
-      acc.tags = acc.tags || {};
+      for (const acc of accs) {
+        const snaps = Array.isArray(acc.snapshots) ? acc.snapshots : [];
+        const latestSnap = snaps.length ? [...snaps].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] : null;
+        const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
+        const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
+        const wlSet = new Set(acc.whitelist || []);
+        acc.tags = acc.tags || {};
 
-      for (const [uname, ts] of Object.entries(acc.followedAt || {})) {
-        if (!ts || followerSet.has(uname) || wlSet.has(uname)) continue;
-        if (now - ts >= sevenDaysMs && !acc.tags[uname]) {
-          acc.tags[uname] = 'Unfollow';
-          changed = true;
+        for (const [uname, ts] of Object.entries(acc.followedAt || {})) {
+          if (!ts || followerSet.has(uname) || wlSet.has(uname)) continue;
+          if (now - ts >= sevenDaysMs && !acc.tags[uname]) {
+            acc.tags[uname] = 'Unfollow';
+            changed = true;
+          }
         }
+
+        for (const [uname, ts] of Object.entries(acc.requestedProfiles || {})) {
+          if (!ts) continue;
+          if (followingSet.has(uname) || followerSet.has(uname) || (now - ts >= thirtyDaysMs)) {
+            delete acc.requestedProfiles[uname];
+            changed = true;
+          }
+        }
+
+        const brief = computePersonalPaBrief(acc, state);
+        acc.paDigest = {
+          updatedAt: now,
+          prScore: brief.prScore,
+          popularityScore: brief.popularityScore,
+          topPr: brief.prSuggestions?.[0]?.title || '',
+          topGrowth: brief.growthSuggestions?.[0]?.title || '',
+        };
+        changed = true;
       }
 
-      for (const [uname, ts] of Object.entries(acc.requestedProfiles || {})) {
-        if (!ts) continue;
-        if (followingSet.has(uname) || followerSet.has(uname) || (now - ts >= thirtyDaysMs)) {
-          delete acc.requestedProfiles[uname];
-          changed = true;
-        }
-      }
-    }
-
-    if (changed) {
-      await chrome.storage.local.set({ [STORAGE_KEY]: state });
-    }
+      return changed;
+    });
     await syncReminderBadge();
   } catch {
     // ignore
   }
 }
 
-function ensureDailySweepAlarm() {
+async function runJarvisAutopilot(forceNotify = false) {
+  try {
+    const state = await loadState();
+    const accs = Array.isArray(state?.accounts) ? state.accounts : [];
+    const activeAcc = accs.find((a) => a.id === state?.activeAccountId) || accs[0];
+    if (!activeAcc) return;
+
+    // 1. Refill overnight 4-platform draft queue up to 3 unused items
+    const topics = Array.isArray(state.jarvisPrefs?.autoDraftTopics) && state.jarvisPrefs.autoDraftTopics.length > 0
+      ? state.jarvisPrefs.autoDraftTopics
+      : ['Creator growth workflow', 'Behind-the-scenes lessons', 'Quick actionable tip'];
+    const existingUnused = (activeAcc.jarvisQueue || []).filter((q) => !q.used);
+    const needed = Math.max(0, 3 - existingUnused.length);
+    const newDrafts = [];
+    for (let i = 0; i < needed; i += 1) {
+      const topic = topics[(existingUnused.length + i) % topics.length];
+      try {
+        const res = await generateCrossPlatformPack(topic, state.aiApiKey, { bioDraft: state.bioDraft });
+        newDrafts.push({
+          id: `jq_${Date.now()}_${i}`,
+          topic,
+          pack: res.text,
+          source: res.source,
+          createdAt: Date.now(),
+          used: false,
+        });
+      } catch {
+        // ignore single draft error
+      }
+    }
+
+    const now = Date.now();
+    const todayStr = new Date(now).toISOString().slice(0, 10);
+    const curHour = new Date(now).getHours();
+    const briefHour = Number.isFinite(Number(state.jarvisPrefs?.morningBriefHour)) ? Number(state.jarvisPrefs.morningBriefHour) : 9;
+    const shouldNotify = Boolean(
+      forceNotify ||
+      (state.jarvisPrefs?.morningBriefEnabled !== false &&
+        curHour >= briefHour &&
+        state.jarvisPrefs?.lastBriefDate !== todayStr)
+    );
+
+    const jb = buildMorningJarvisBrief(activeAcc, state, {}, now);
+
+    if (shouldNotify && chrome.notifications?.create) {
+      chrome.notifications.create('jarvis_morning_brief', {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: jb.notificationTitle,
+        message: jb.notificationBody,
+        buttons: [{ title: 'Open Jarvis Brief' }, { title: 'Snooze 2h' }],
+        priority: 1,
+      });
+    }
+
+    const webhookUrl = String(state.jarvisPrefs?.webhookUrl || '').trim();
+    const shouldWebhook = Boolean(
+      webhookUrl &&
+      /^https:\/\//i.test(webhookUrl) &&
+      (forceNotify || (now - (state.jarvisPrefs?.lastWebhookAt || 0) >= 20 * 3600000))
+    );
+    if (shouldWebhook) {
+      try {
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(formatWebhookPayload(jb, activeAcc)),
+        });
+      } catch {
+        // ignore network errors
+      }
+    }
+
+    if (newDrafts.length > 0 || shouldNotify || shouldWebhook) {
+      await updateState((draft) => {
+        const target = (draft.accounts || []).find((a) => a.id === activeAcc.id) || draft.accounts?.[0];
+        if (target && newDrafts.length > 0) {
+          target.jarvisQueue = [...(target.jarvisQueue || []).filter((q) => !q.used), ...newDrafts].slice(0, 6);
+        }
+        if (shouldNotify) {
+          draft.jarvisPrefs.lastBriefDate = todayStr;
+        }
+        if (shouldWebhook) {
+          draft.jarvisPrefs.lastWebhookAt = now;
+        }
+        return true;
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function ensureMonitorAlarms() {
   try {
     chrome.alarms.create(DAILY_SWEEP_ALARM, { periodInMinutes: 720 });
+    chrome.alarms.create(PA_MONITOR_ALARM, { periodInMinutes: 360 });
+    chrome.alarms.create(JARVIS_BRIEF_ALARM, { periodInMinutes: 60 });
   } catch {
     // ignore
   }
@@ -92,14 +209,25 @@ chrome.runtime.onInstalled.addListener((details) => {
     const url = chrome.runtime.getURL('pages/welcome.html?reason=install');
     chrome.tabs.create({ url });
   }
-  ensureDailySweepAlarm();
+  ensureMonitorAlarms();
   runDailyLocalSweep();
+  runJarvisAutopilot(false);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  ensureDailySweepAlarm();
+  ensureMonitorAlarms();
   runDailyLocalSweep();
+  runJarvisAutopilot(false);
 });
+
+if (chrome.idle?.onStateChanged) {
+  chrome.idle.setDetectionInterval?.(300);
+  chrome.idle.onStateChanged.addListener((newState) => {
+    if (newState === 'active') {
+      runJarvisAutopilot(false);
+    }
+  });
+}
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEY]) {
@@ -111,15 +239,77 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === REMINDER_ALARM) {
     chrome.action.setBadgeText({ text: '!' });
     chrome.action.setBadgeBackgroundColor({ color: '#ec4899' });
-  } else if (alarm.name === DAILY_SWEEP_ALARM) {
+  } else if (alarm.name === DAILY_SWEEP_ALARM || alarm.name === PA_MONITOR_ALARM) {
     runDailyLocalSweep();
+  } else if (alarm.name === JARVIS_BRIEF_ALARM) {
+    runJarvisAutopilot(false);
+  } else if (alarm.name === JARVIS_SNOOZE_ALARM) {
+    runJarvisAutopilot(true);
+  } else if (alarm.name === EXPORT_READY_ALARM) {
+    if (chrome.notifications?.create) {
+      chrome.notifications.create('jarvis_export_ready', {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: '📦 Meta Export Ready to Import',
+        message: 'Check your email for Meta’s ZIP download link, then drop it into IG Insights.',
+        priority: 1,
+      });
+    }
   } else {
     syncReminderBadge();
   }
 });
 
+if (chrome.notifications?.onClicked) {
+  chrome.notifications.onClicked.addListener((notifId) => {
+    if (notifId === 'jarvis_morning_brief') {
+      chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/pa') });
+      chrome.notifications.clear(notifId);
+    } else if (notifId === 'jarvis_export_ready') {
+      chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/import') });
+      chrome.notifications.clear(notifId);
+    }
+  });
+}
+
+if (chrome.notifications?.onButtonClicked) {
+  chrome.notifications.onButtonClicked.addListener((notifId, btnIdx) => {
+    if (notifId !== 'jarvis_morning_brief') return;
+    chrome.notifications.clear(notifId);
+    if (btnIdx === 0) {
+      chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/pa') });
+    } else if (btnIdx === 1) {
+      chrome.alarms.create(JARVIS_SNOOZE_ALARM, { delayInMinutes: 120 });
+    }
+  });
+}
+
+if (chrome.commands?.onCommand) {
+  chrome.commands.onCommand.addListener(async (command) => {
+    if (command !== 'toggle-jarvis-palette') return;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id) {
+        chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_JARVIS_PALETTE' }, () => {
+          if (chrome.runtime.lastError) {
+            chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/pa') });
+          }
+        });
+      } else {
+        chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/pa') });
+      }
+    } catch {
+      chrome.tabs.create({ url: chrome.runtime.getURL('index.html#/pa') });
+    }
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type === 'OPEN_ROUTE' && msg.path) {
     chrome.tabs.create({ url: chrome.runtime.getURL(msg.path) });
+  } else if (msg?.type === 'JARVIS_BRIEF_NOW') {
+    runJarvisAutopilot(true);
+  } else if (msg?.type === 'SCHEDULE_EXPORT_REMINDER') {
+    chrome.alarms.create(EXPORT_READY_ALARM, { delayInMinutes: Number(msg.minutes) || 15 });
   }
 });
