@@ -64,6 +64,9 @@ let currentPrefs = {
   offHoursGuard: true,
   ignorePinned: false,
   customFiltersText: '',
+  uiMode: 'studio',
+  currency: 'USD',
+  nichePreset: 'creator',
 };
 
 let sessionShieldCount = 0;
@@ -2079,15 +2082,20 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       const lowRate = Math.max(15, Math.round(rateBaseLikes * 0.08 * nicheMult));
       const highRate = Math.max(lowRate + 20, Math.round(rateBaseLikes * 0.18 * nicheMult));
       const typNote = grid.spikeDriven && grid.medianLikes !== null ? 'typical · ' : '';
-      addMetric('Est. Post Value', `$${formatCompactCount(lowRate)}–$${formatCompactCount(highRate)}${(typNote || nicheMult > 1) ? ` (${typNote}${nicheMult}x)` : ''}`, '', 'brand');
+      const curCode = ['USD', 'INR', 'EUR', 'GBP'].includes(currentPrefs.currency) ? currentPrefs.currency : 'USD';
+      const curSym = curCode === 'EUR' ? '€' : curCode === 'GBP' ? '£' : curCode === 'INR' ? '₹' : '$';
+      const curMult = curCode === 'INR' ? 84 : curCode === 'EUR' ? 0.92 : curCode === 'GBP' ? 0.79 : 1;
+      addMetric('Est. Post Value', `${curSym}${formatCompactCount(Math.round(lowRate * curMult))}–${curSym}${formatCompactCount(Math.round(highRate * curMult))}${(typNote || nicheMult > 1) ? ` (${typNote}${nicheMult}x)` : ''}`, '', 'brand');
 
-      const inrLow = Math.max(1500, Math.round((rateBaseLikes * 6.5 * nicheMult) / 500) * 500);
-      const inrHigh = Math.max(inrLow + 1500, Math.round((rateBaseLikes * 14 * nicheMult) / 500) * 500);
-      const adRights = Math.round(inrHigh * 1.5);
-      const rateLabel = grid.reels === 0
-        ? (grid.carousels > grid.photos ? 'INR Carousel Rate' : 'INR Post Rate')
-        : 'INR Reel Rate';
-      addMetric(rateLabel, `₹${formatCompactCount(inrLow)}–₹${formatCompactCount(inrHigh)} (Ad: ₹${formatCompactCount(adRights)})`, '', 'brand');
+      if (curCode === 'INR') {
+        const inrLow = Math.max(1500, Math.round((rateBaseLikes * 6.5 * nicheMult) / 500) * 500);
+        const inrHigh = Math.max(inrLow + 1500, Math.round((rateBaseLikes * 14 * nicheMult) / 500) * 500);
+        const adRights = Math.round(inrHigh * 1.5);
+        const rateLabel = grid.reels === 0
+          ? (grid.carousels > grid.photos ? 'INR Carousel Rate' : 'INR Post Rate')
+          : 'INR Reel Rate';
+        addMetric(rateLabel, `₹${formatCompactCount(inrLow)}–₹${formatCompactCount(inrHigh)} (Ad: ₹${formatCompactCount(adRights)})`, '', 'brand');
+      }
     }
 
     if (grid.engagementRate !== null && grid.engagementRate >= 10 && !stats.email && stats.externalLinks.length === 0 && grid.reels === 0) {
@@ -4502,7 +4510,8 @@ function enhanceProfilePage() {
     openIntelCard();
   });
   bar.appendChild(recBtn);
-  if (!(stats.isPrivate && grid.totalTiles === 0) && grid.totalTiles > 0) {
+  const isSimpleMode = currentPrefs.uiMode === 'simple';
+  if (!isSimpleMode && !(stats.isPrivate && grid.totalTiles === 0) && grid.totalTiles > 0) {
     const quickScanBtn = document.createElement('button');
     quickScanBtn.type = 'button';
     quickScanBtn.className = 'ig-insights-seg-item';
@@ -4519,7 +4528,7 @@ function enhanceProfilePage() {
     bar.appendChild(quickScanBtn);
   }
   const pinnedBarCount = grid.tileEntries.filter((e) => e.isPinned).length;
-  if (pinnedBarCount > 0) {
+  if (!isSimpleMode && pinnedBarCount > 0) {
     const pinChip = document.createElement('span');
     pinChip.className = 'ig-insights-seg-item';
     pinChip.style.cursor = 'default';
@@ -4527,7 +4536,7 @@ function enhanceProfilePage() {
     pinChip.title = `${pinnedBarCount} pinned post${pinnedBarCount === 1 ? '' : 's'} at top of grid`;
     bar.appendChild(pinChip);
   }
-  if (stats.collabSignals || stats.email) {
+  if (!isSimpleMode && (stats.collabSignals || stats.email)) {
     const collabChip = document.createElement('span');
     collabChip.className = 'ig-insights-seg-item active';
     collabChip.style.cursor = 'default';

@@ -34,8 +34,10 @@ const defaultZip = path.join(distDir, `ig-insights-v${version}.zip`);
 const chromiumZip = path.join(distDir, `ig-insights-v${version}-chromium.zip`);
 const firefoxZip = path.join(distDir, `ig-insights-v${version}-firefox.zip`);
 
-for (const z of [defaultZip, chromiumZip, firefoxZip]) {
-  if (fs.existsSync(z)) fs.unlinkSync(z);
+for (const entry of fs.readdirSync(distDir)) {
+  if (/^ig-insights-v.*\.zip$/i.test(entry)) {
+    fs.unlinkSync(path.join(distDir, entry));
+  }
 }
 
 // 1. Build Chromium (Chrome Web Store / Edge / Opera / Brave)

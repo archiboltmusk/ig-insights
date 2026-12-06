@@ -194,6 +194,26 @@ async function initPopup() {
     });
   }
 
+  const uiModeSel = document.getElementById('popup-ui-mode');
+  if (uiModeSel) {
+    uiModeSel.value = prefs.uiMode === 'simple' ? 'simple' : 'studio';
+    uiModeSel.addEventListener('change', async () => {
+      await updateState((latest) => {
+        latest.desktopPrefs = { ...(latest.desktopPrefs || {}), uiMode: uiModeSel.value };
+      });
+    });
+  }
+
+  const currencySel = document.getElementById('popup-currency');
+  if (currencySel) {
+    currencySel.value = ['USD', 'INR', 'EUR', 'GBP'].includes(prefs.currency) ? prefs.currency : 'USD';
+    currencySel.addEventListener('change', async () => {
+      await updateState((latest) => {
+        latest.desktopPrefs = { ...(latest.desktopPrefs || {}), currency: currencySel.value };
+      });
+    });
+  }
+
   document.getElementById('open-settings').addEventListener('click', () => openExtensionPath('index.html#/toolkit'));
   const bugBtn = document.getElementById('popup-bug-report');
   if (bugBtn) {
