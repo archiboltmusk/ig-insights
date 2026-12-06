@@ -2993,12 +2993,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       ['Last Post', lastPost?.dateStr || '—'],
       ['Curation / Safety', curation?.label || 'Clean'],
     ].map(([k, v]) => `<tr><th>${escHtml(k)}</th><td>${escHtml(v)}</td></tr>`).join('');
-    const w = window.open('', '_blank', 'width=760,height=840');
-    if (!w) {
-      showInsightsToast('Allow popups to print PDF report');
-      return;
-    }
-    w.document.write(`<!doctype html><html><head><title>@${escHtml(username)} — Brand Audit</title><style>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>@${escHtml(username)} — Brand Audit</title><style>
       body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:32px;color:#111827}
       h1{font-size:20px;margin:0 0 4px}p{color:#6b7280;margin:0 0 18px;font-size:13px}
       table{width:100%;border-collapse:collapse;font-size:13px}
@@ -3008,9 +3003,16 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       <h1>@${escHtml(username)} ${stats.displayName ? `(${escHtml(stats.displayName)})` : ''}</h1>
       <p>IG Insights Brand &amp; Creator Audit · Generated ${new Date().toLocaleDateString()}</p>
       <table>${rowsHtml}</table>
-      <script>setTimeout(()=>window.print(),250);<\/script>
-    </body></html>`);
-    w.document.close();
+    </body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    const w = window.open(blobUrl, '_blank', 'width=760,height=840');
+    if (!w) {
+      URL.revokeObjectURL(blobUrl);
+      showInsightsToast('Allow popups to open printable PDF report');
+      return;
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
   });
   chipsRow.appendChild(exportPdfBtn);
 

@@ -64,10 +64,13 @@ ffManifest.background = {
 ffManifest.browser_specific_settings = {
   gecko: {
     id: 'ig-insights@archiboltmusk.github.io',
-    strict_min_version: '121.0',
+    strict_min_version: '140.0',
     data_collection_permissions: {
       required: ['none']
     }
+  },
+  gecko_android: {
+    strict_min_version: '142.0'
   }
 };
 fs.writeFileSync(path.join(tmpFirefoxDir, 'manifest.json'), JSON.stringify(ffManifest, null, 2) + '\n');
