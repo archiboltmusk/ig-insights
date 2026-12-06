@@ -6500,7 +6500,7 @@ function enhanceFeedAndSuggestedTags() {
     article.dataset.igInsightsFeedTagged = '1';
 
     const u = (authorLink.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0].toLowerCase();
-    const rowNativeBtnTxt = (Array.from(row.querySelectorAll('button')).find((b) => !b.closest('.ig-insights-modal-act'))?.textContent || '').trim();
+    const rowNativeBtnTxt = (Array.from(article.querySelectorAll('button')).find((b) => !b.closest('.ig-insights-modal-act'))?.textContent || '').trim();
     const isF = followerSet.has(u) || /^Follow\s+Back$/i.test(rowNativeBtnTxt);
     const isFg = followingSet.has(u) || /^Following\b/i.test(rowNativeBtnTxt);
     const isTaggedUnf = tagsObj[u] === 'Unfollow';
@@ -6540,7 +6540,7 @@ function enhanceFeedAndSuggestedTags() {
     }
     if (isPrFeed) { parts.push('⚠ PR'); tone = 'warn'; }
     const isPeerFeed = /\b(dr[._]|phd|md\b|founder|engineer|writer|author|artist|educator)\b/i.test(`${u} ${headerText}`);
-    if (verifiedDocs[u] === 'verified' || /\bdr[._]/i.test(u)) parts.push('🩺 Doc');
+    if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u)) parts.push('⚕ Doc');
     else if (isPeerFeed && !isPrFeed) { parts.push('★ Peer'); if (!tone) tone = 'good'; }
     if (tagsObj[u]) parts.push(tagsObj[u]);
     if (wlSet.has(u)) parts.push('🛡');
@@ -6594,7 +6594,7 @@ function enhanceFeedAndSuggestedTags() {
       const u = parts[0].toLowerCase();
       const rowText = row.innerText || '';
       if (/\b(Switch|See all)\b/i.test(rowText)) return;
-      const isDoc = verifiedDocs[u] === 'verified' || /\b(dr\.?\s*[a-z]|mbbs|md\b)/i.test(rowText);
+      const isDoc = verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b)\b/i.test(rowText);
       const isPeerSug = !isDoc && /\b(phd|iit|iim|scientist|founder|engineer|writer|author|artist|educator|professor)\b/i.test(rowText);
       const hasMut = /followed by/i.test(rowText);
       const isF = followerSet.has(u);
@@ -6603,7 +6603,7 @@ function enhanceFeedAndSuggestedTags() {
       let tone = '';
       if (isF && isFg) { badges.push('Mutual'); tone = 'good'; }
       else if (isF) { badges.push('Follows you'); tone = 'good'; }
-      if (isDoc) { badges.push('🩺 Doc'); tone = 'good'; }
+      if (isDoc) { badges.push('⚕ Doc'); tone = 'good'; }
       else if (isPeerSug) { badges.push('★ Peer'); tone = 'good'; }
       else if (hasMut) { badges.push('Mutuals'); tone = 'good'; }
       if (badges.length === 0) return;
@@ -7714,7 +7714,7 @@ async function toggleCreatorDrawer() {
     try {
       const res = await chrome.storage.local.get(STORAGE_KEY);
       const cur = res[STORAGE_KEY] || {};
-      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, prefs: { ...(cur.prefs || {}), customFiltersText: filterInput.value } } });
+      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, desktopPrefs: { ...(cur.desktopPrefs || {}), customFiltersText: filterInput.value } } });
       showInsightsToast('🛡 My Filters saved — applied to Feed & Suggestions');
     } catch {}
   });
