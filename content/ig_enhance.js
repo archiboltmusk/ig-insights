@@ -3326,7 +3326,7 @@ function enhanceNotificationsFollowSync() {
     const rowText = row?.innerText || '';
     if (rowText.length < 300 && /started following you/i.test(rowText)) {
       notifFollowersCount += 1;
-      const isDoc = verifiedDocs[u] === 'verified' || /\b(dr\.?\s+[a-z]|mbbs|md\b|pgimer|aiims)\b/i.test(rowText);
+      const isDoc = verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b|pgimer|aiims)\b/i.test(rowText);
       const isPr = !wlSet.has(u) && Boolean(prFlagsMap[u] || knownPrRiskUsers.has(u));
       if (isDoc) notifDocsCount += 1;
       if (isPr) notifPrCount += 1;
@@ -6280,7 +6280,7 @@ function enhanceFollowListModal() {
 
     const u = (link.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0].toLowerCase();
     const rowText = row.innerText || '';
-    const isDoc = verifiedDocs[u] === 'verified' || /\b(dr\.?\s+[a-z]|mbbs|md\b|pgimer|aiims)\b/i.test(rowText);
+    const isDoc = verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b|pgimer|aiims)\b/i.test(rowText);
     const rowNativeBtnTxt = (Array.from(row.querySelectorAll('button')).find((b) => !b.closest('.ig-insights-modal-act'))?.textContent || '').trim();
     const isF = followerSet.has(u) || /^Follow\s+Back$/i.test(rowNativeBtnTxt);
     const isFg = followingSet.has(u) || /^Following\b/i.test(rowNativeBtnTxt);
