@@ -7,12 +7,14 @@ IG Insights does **not** collect, transmit, sell, or share your Instagram, TikTo
 
 ## 2. 100% Local Processing
 - Official Data Export files (`.zip`, `.json`, `.js`) are parsed strictly inside your browser.
-- Snapshots, CRM watchlists, tags, DM snippets, and caption/bio drafts are stored locally on your device using `chrome.storage.local`.
-- Visual desktop enhancements on `https://www.instagram.com/*` (Focus Mode, Video Player, Photo Viewer, Zen Mode, DM Privacy Blur, Creator Drawer) run strictly client-side on already-rendered elements.
+- Snapshots, CRM watchlists, tags, DM snippets, Swipe File hooks, planned grid drafts, and Jarvis PA queues are stored locally on your device using `chrome.storage.local`.
+- Client-side DOM enhancements and read-only creator monitoring run strictly on already-rendered elements on `instagram.com`, `x.com`, `twitter.com`, `linkedin.com`, `youtube.com`, `studio.youtube.com`, `tiktok.com`, and `threads.net`.
 
 ## 3. Extension Permissions
-- `storage` & `unlimitedStorage`: Persist local snapshots, CRM watchlists, and preferences even for large accounts.
-- `alarms`: Powers the optional 7-day export reminder badge.
+- `storage` & `unlimitedStorage`: Persist local snapshots, CRM watchlists, grid drafts, and preferences even for large accounts.
+- `alarms`: Powers optional export reminders, morning briefings, and overnight draft queue scheduling.
+- `notifications`: Displays local desktop alerts for Jarvis briefings, PR sentinel warnings, or reminder triggers.
+- `idle`: Detects user idle state to avoid interrupting active sessions and to surface morning briefings when you return.
 - The extension does **not** request `cookies`, `tabs`, or `webRequest`.
 
 ## 4. Optional Pro License Verification

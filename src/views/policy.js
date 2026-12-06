@@ -25,10 +25,11 @@ export function renderPolicy() {
       </div>
 
       <div>
-        <h3 style="margin:0 0 6px;">2. Minimal Chrome Extension Permissions</h3>
+        <h3 style="margin:0 0 6px;">2. Minimal, Transparent Extension Permissions</h3>
         <p style="color:var(--text-muted); margin:0;">
-          This extension requests only the <code>storage</code> and <code>alarms</code> permissions to save your snapshots and reminders locally in <code>chrome.storage.local</code>.
-          It does not request <code>cookies</code>, <code>tabs</code>, <code>webRequest</code>, or host access to any website.
+          This extension requests only <code>storage</code>, <code>unlimitedStorage</code>, <code>alarms</code>, <code>notifications</code>, and <code>idle</code> to store snapshots locally, schedule optional reminders/morning briefings, and alert you when idle.
+          Content scripts run strictly on already-rendered DOM elements on Instagram and supported creator platforms (X, LinkedIn, YouTube, TikTok, Threads).
+          It never requests <code>cookies</code>, <code>tabs</code>, or <code>webRequest</code>.
         </p>
       </div>
 

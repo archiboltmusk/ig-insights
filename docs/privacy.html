@@ -26,7 +26,8 @@
     <p><strong>Social PA &amp; IG Insights</strong> is designed for 100% local privacy:</p>
     <ul>
       <li><strong>No external servers or analytics:</strong> All follower snapshots, profile audits, CRM notes, Swipe File hooks, and planned grid drafts are stored exclusively in your browser's local <code>chrome.storage.local</code>.</li>
-      <li><strong>No session cookies or private APIs:</strong> The extension only reads already-rendered DOM elements and user-imported Meta Data Export ZIP/JSON files.</li>
+      <li><strong>No session cookies or private APIs:</strong> Content scripts on Instagram, X, LinkedIn, YouTube, TikTok, and Threads only inspect already-rendered DOM elements and user-imported Meta Data Export ZIP/JSON files.</li>
+      <li><strong>Minimal, transparent permissions:</strong> Uses <code>storage</code> &amp; <code>unlimitedStorage</code> (local data), <code>alarms</code> (reminders/briefings), <code>notifications</code> (local alerts), and <code>idle</code> (session-aware briefings). Never requests <code>cookies</code>, <code>tabs</code>, or <code>webRequest</code>.</li>
       <li><strong>No automated actions:</strong> Never automatically follows, unfollows, likes, or sends DMs on your behalf.</li>
       <li><strong>Optional user-configured webhooks/AI keys:</strong> Only used if you explicitly enter your own endpoint/API key in settings; redacted automatically from exported backups.</li>
     </ul>

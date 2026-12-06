@@ -33,6 +33,9 @@ test('renderPolicy outputs zero-risk compliance sections', () => {
   const html = renderPolicy();
   assert.match(html, /Zero-Risk Account Guarantee/);
   assert.match(html, /Instagram Terms of Use Compliance/);
-  assert.match(html, /Minimal Chrome Extension Permissions/);
+  assert.match(html, /Minimal, Transparent Extension Permissions/);
+  assert.match(html, /unlimitedStorage/);
+  assert.match(html, /notifications/);
+  assert.match(html, /idle/);
   assert.match(html, /100% Local Processing/);
 });
