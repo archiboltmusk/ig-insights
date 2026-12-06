@@ -4,6 +4,7 @@ import { loadState, saveState, updateState, normalizeState, sanitizeBackupState,
 import { FREE_LIMITS, BILLING_CONFIG, validateLicenseKey } from './licensing.js';
 import { generateCreatorCopy, generatePaStrategy, generateCrossPlatformPack } from './ai.js';
 import { escapeHtml, sanitizeUrl, formatDate, formatDateTime, copyToClipboard } from './utils/dom.js';
+import { encryptVault, decryptVault } from './utils/vault.js';
 import { openFormModal, openConfirmModal } from './components/modal.js';
 import { renderPolicy } from './views/policy.js';
 import { renderPro, attachProListeners } from './views/pro.js';
@@ -1490,6 +1491,9 @@ function renderImport() {
         <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">💾 Export Backup</button>
         <input id="restore-backup-input" type="file" accept=".json" hidden>
         <button id="restore-backup-btn" class="btn" type="button" title="Restore full workspace backup (.json)">♻ Restore Backup</button>
+        <button id="export-vault-btn" class="btn" type="button" title="Export password-encrypted cross-browser sync file (.igvault)">🔐 Export .igvault</button>
+        <input id="import-vault-input" type="file" accept=".igvault,.json" hidden>
+        <button id="import-vault-btn" class="btn" type="button" title="Import encrypted .igvault from Chrome, Firefox, or Edge">🔓 Import .igvault</button>
       </div>
     </div>
 
@@ -2808,11 +2812,57 @@ function attachListeners(route) {
           }
           state = await saveState(normalized);
           dashboardAnalysisCache = null;
-          setBanner('success', `Restored ${state.accounts.length} workspace(s) from backup.`);
-          window.location.hash = '#/dashboard';
+          setBanner('success', 'Restored workspace backup successfully.');
           render();
         } catch {
-          setBanner('error', 'Could not parse backup JSON file.');
+          setBanner('error', 'Failed to parse backup file.');
+          render();
+        }
+      });
+    }
+
+    const exportVaultBtn = document.getElementById('export-vault-btn');
+    const importVaultBtn = document.getElementById('import-vault-btn');
+    const importVaultInput = document.getElementById('import-vault-input');
+    if (exportVaultBtn) {
+      exportVaultBtn.addEventListener('click', async () => {
+        const pass = window.prompt('Set a passphrase (4+ chars) to encrypt your .igvault sync file:');
+        if (!pass) return;
+        try {
+          const payload = await encryptVault(sanitizeBackupState(state), pass);
+          const blob = new Blob([payload], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `ig-insights-sync-${new Date().toISOString().slice(0, 10)}.igvault`;
+          a.click();
+          URL.revokeObjectURL(url);
+          setBanner('success', 'Exported encrypted .igvault for Chrome/Firefox/Edge sync.');
+          render();
+        } catch (err) {
+          setBanner('error', err?.message || 'Vault encryption failed.');
+          render();
+        }
+      });
+    }
+    if (importVaultBtn && importVaultInput) {
+      importVaultBtn.addEventListener('click', () => importVaultInput.click());
+      importVaultInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const pass = window.prompt('Enter your .igvault passphrase to decrypt:');
+        if (!pass) return;
+        try {
+          const parsed = await decryptVault(await file.text(), pass);
+          if (!parsed || !Array.isArray(parsed.accounts) || parsed.accounts.length === 0) {
+            throw new Error('Invalid vault contents.');
+          }
+          state = await saveState(normalizeState(parsed));
+          dashboardAnalysisCache = null;
+          setBanner('success', 'Imported encrypted .igvault workspace successfully.');
+          render();
+        } catch {
+          setBanner('error', 'Incorrect passphrase or corrupted .igvault file.');
           render();
         }
       });

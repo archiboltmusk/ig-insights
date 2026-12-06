@@ -64,6 +64,7 @@ let currentPrefs = {
   offHoursGuard: true,
   ignorePinned: false,
   customFiltersText: '',
+  zappedSelectors: [],
   uiMode: 'studio',
   currency: 'USD',
   nichePreset: 'creator',
@@ -5204,6 +5205,32 @@ function attachPhotoControls(img) {
     });
     bar.appendChild(zoomBtn);
   }
+  if (currentPrefs.saveMedia) {
+    const galAll = resolveCarouselGallery(bar, img);
+    if (galAll.list.length > 1) {
+      const saveAllBtn = document.createElement('button');
+      saveAllBtn.type = 'button';
+      saveAllBtn.className = 'ig-insights-pill-btn';
+      saveAllBtn.textContent = `⬇ All (${galAll.list.length})`;
+      saveAllBtn.title = 'Download all loaded slides in this carousel';
+      saveAllBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        galAll.list.forEach((src, idx) => {
+          setTimeout(() => {
+            const a = document.createElement('a');
+            a.href = src;
+            a.download = `ig-slide-${idx + 1}.jpg`;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.click();
+          }, idx * 180);
+        });
+        showInsightsToast(`⬇ Saving ${galAll.list.length} carousel slides`);
+      });
+      bar.appendChild(saveAllBtn);
+    }
+  }
 
   container.addEventListener('mouseenter', () => {
     lastHoveredMediaBar = bar;
@@ -5833,6 +5860,28 @@ function enhancePostComments() {
     hookPill.textContent = `✍️ Hook: ${hType} (${hScore}/10)`;
     hookPill.title = hook125;
     bar.appendChild(hookPill);
+
+    const saveHookBtn = document.createElement('button');
+    saveHookBtn.type = 'button';
+    saveHookBtn.className = 'ig-insights-intel-chip';
+    saveHookBtn.textContent = '🎵 Save Hook';
+    saveHookBtn.title = 'Save this post/Reel audio & opening hook to your Swipe Vault';
+    saveHookBtn.addEventListener('click', async () => {
+      const audioName = (root.querySelector('a[href*="/reels/audio/"], a[href*="/audio/"]')?.innerText || '').replace(/\s+/g, ' ').trim();
+      try {
+        const res = await chrome.storage.local.get(STORAGE_KEY);
+        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [] }], activeAccountId: 'default' };
+        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
+        if (!acc) return;
+        acc.swipeVault = Array.isArray(acc.swipeVault) ? acc.swipeVault : [];
+        acc.swipeVault.unshift({ handle: postAuthor || 'creator', hook: hook125, audio: audioName || 'Original Audio', savedAt: Date.now() });
+        acc.swipeVault = acc.swipeVault.slice(0, 60);
+        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        saveHookBtn.textContent = '✓ Saved';
+        showInsightsToast('🎵 Saved hook & audio to Swipe Vault');
+      } catch {}
+    });
+    bar.appendChild(saveHookBtn);
   }
 
   if (leadCount > 0) {
@@ -5858,6 +5907,29 @@ function enhancePostComments() {
       } catch {}
     });
     bar.appendChild(copyLeadsBtn);
+
+    const addLeadDealBtn = document.createElement('button');
+    addLeadDealBtn.type = 'button';
+    addLeadDealBtn.className = 'ig-insights-intel-chip good';
+    addLeadDealBtn.textContent = '💼 + Deal';
+    addLeadDealBtn.title = 'Add first lead commenter to Brand Deal CRM';
+    addLeadDealBtn.addEventListener('click', async () => {
+      const firstLead = leadItems[0];
+      const leadLink = firstLead?.querySelector('a[href^="/"]');
+      const leadHandle = (leadLink?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0]?.toLowerCase() || 'lead_inquiry';
+      try {
+        const res = await chrome.storage.local.get(STORAGE_KEY);
+        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], deals: [] }], activeAccountId: 'default' };
+        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
+        if (!acc) return;
+        acc.deals = Array.isArray(acc.deals) ? acc.deals : [];
+        acc.deals.unshift({ id: `deal_${Date.now()}`, brand: `@${leadHandle}`, handle: leadHandle, status: 'Lead', rate: 250, deliverable: '1 Reel + 2 Stories', dueDate: '' });
+        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        addLeadDealBtn.textContent = '✓ Added';
+        showInsightsToast(`💼 Added @${leadHandle} to Brand Deals`);
+      } catch {}
+    });
+    bar.appendChild(addLeadDealBtn);
   }
 
   const filterModes = [['all', 'All'], ['questions', '❓ Questions'], ['mutuals', 'Mutuals']];
@@ -6928,6 +7000,15 @@ function applyZenModeTargets() {
 
 function scanMediaElements() {
   applyZenModeTargets();
+  if (Array.isArray(currentPrefs.zappedSelectors) && currentPrefs.zappedSelectors.length) {
+    for (const sel of currentPrefs.zappedSelectors) {
+      try {
+        document.querySelectorAll(sel).forEach((el) => {
+          if (!el.closest('.ig-insights-drawer, .ig-insights-profile-bar, .ig-insights-toast')) el.style.display = 'none';
+        });
+      } catch {}
+    }
+  }
   document.querySelectorAll('main article').forEach((art) => {
     const a = art.querySelector('header a[href^="/"], a[href^="/"]');
     const author = (a?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0]?.toLowerCase() || '';
@@ -7953,6 +8034,35 @@ async function toggleCreatorDrawer() {
   });
   controlsCard.appendChild(filterInput);
 
+  const zapRow = document.createElement('div');
+  zapRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;';
+  const zapBtn = document.createElement('button');
+  zapBtn.type = 'button';
+  zapBtn.className = 'ig-insights-pill-btn';
+  zapBtn.textContent = '⚡ Zap Element (Alt+Z)';
+  zapBtn.addEventListener('click', () => {
+    drawer.remove();
+    drawerOpen = false;
+    startElementZapper();
+  });
+  const resetZapBtn = document.createElement('button');
+  resetZapBtn.type = 'button';
+  resetZapBtn.className = 'ig-insights-pill-btn';
+  const zapCount = Array.isArray(currentPrefs.zappedSelectors) ? currentPrefs.zappedSelectors.length : 0;
+  resetZapBtn.textContent = `↺ Reset Zapped (${zapCount})`;
+  resetZapBtn.addEventListener('click', async () => {
+    currentPrefs.zappedSelectors = [];
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY] || {};
+      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, desktopPrefs: { ...(cur.desktopPrefs || {}), zappedSelectors: [] } } });
+      resetZapBtn.textContent = '↺ Reset Zapped (0)';
+      showInsightsToast('↺ Cleared zapped elements — refresh to restore');
+    } catch {}
+  });
+  zapRow.append(zapBtn, resetZapBtn);
+  controlsCard.appendChild(zapRow);
+
   drawer.appendChild(controlsCard);
 
   if (getProfileUsernameFromPath()) {
@@ -8738,6 +8848,81 @@ document.addEventListener('dblclick', (e) => {
     }
   }
 }, true);
+
+function startElementZapper() {
+  if (window.__igInsightsZapperActive) return;
+  window.__igInsightsZapperActive = true;
+  let hovered = null;
+  let prevOutline = '';
+  showInsightsToast('⚡ Zapper Active: Click any IG block to hide permanently (Esc to cancel)');
+  const clearHover = () => {
+    if (hovered) {
+      hovered.style.outline = prevOutline;
+      hovered = null;
+    }
+  };
+  const onMove = (e) => {
+    const t = e.target;
+    if (!t || t.closest?.('.ig-insights-drawer, .ig-insights-profile-bar, .ig-insights-toast')) return;
+    if (t !== hovered) {
+      clearHover();
+      hovered = t;
+      prevOutline = t.style.outline || '';
+      t.style.outline = '2px dashed #ef4444';
+    }
+  };
+  const stop = () => {
+    window.__igInsightsZapperActive = false;
+    clearHover();
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      stop();
+      showInsightsToast('Zapper cancelled');
+    }
+  };
+  const onClick = async (e) => {
+    const t = e.target;
+    if (!t || t.closest?.('.ig-insights-drawer, .ig-insights-profile-bar, .ig-insights-toast')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const tag = t.tagName.toLowerCase();
+    const aria = t.getAttribute('aria-label');
+    const role = t.getAttribute('role');
+    const sel = aria
+      ? `${tag}[aria-label="${aria.replace(/"/g, '\\"')}"]`
+      : role
+        ? `${tag}[role="${role}"]`
+        : t.id
+          ? `#${CSS.escape(t.id)}`
+          : `${tag}`;
+    t.style.display = 'none';
+    stop();
+    const nextList = [...(Array.isArray(currentPrefs.zappedSelectors) ? currentPrefs.zappedSelectors : [])];
+    if (!nextList.includes(sel)) nextList.push(sel);
+    currentPrefs.zappedSelectors = nextList;
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY] || {};
+      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, desktopPrefs: { ...(cur.desktopPrefs || {}), zappedSelectors: nextList } } });
+      showInsightsToast(`⚡ Zapped (${sel}) — hidden permanently`);
+    } catch {}
+  };
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('keydown', onKey, true);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyZ') {
+    e.preventDefault();
+    startElementZapper();
+  }
+});
 
 document.addEventListener('keydown', (e) => {
   if ((e.key !== 'l' && e.key !== 'L') || e.metaKey || e.ctrlKey || e.altKey) return;

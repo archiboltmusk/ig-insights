@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { escapeHtml, sanitizeUrl, formatDate } from '../src/utils/dom.js';
 import { normalizeState, sanitizeBackupState, PERSONA_MODES } from '../src/storage.js';
 import { toCsv } from '../src/parser.js';
+import { encryptVault, decryptVault } from '../src/utils/vault.js';
 
 test('dom utils: escapeHtml and sanitizeUrl', () => {
   assert.equal(escapeHtml('a & b "c"'), 'a &amp; b &quot;c&quot;');
@@ -56,4 +57,13 @@ test('parser: toCsv neutralizes formula injection prefixes', () => {
   assert.match(csv, /"'=CMD\(\)"/);
   assert.match(csv, /"'\+123"/);
   assert.match(csv, /"'@test"/);
+});
+
+test('vault: encryptVault and decryptVault round-trip state with AES-GCM', async () => {
+  const sample = { accounts: [{ id: 'default', name: 'Main', snapshots: [] }], activeAccountId: 'default' };
+  const encrypted = await encryptVault(sample, 'secret-pass');
+  assert.doesNotMatch(encrypted, /"Main"/);
+  const decrypted = await decryptVault(encrypted, 'secret-pass');
+  assert.deepEqual(decrypted, sample);
+  await assert.rejects(() => decryptVault(encrypted, 'wrong-pass'));
 });
