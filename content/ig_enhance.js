@@ -4051,12 +4051,14 @@ function enhanceProfilePage() {
 
   let isFollower = latestSnap ? (latestSnap.followers || []).some((u) => u.username === username) : false;
   let isFollowing = latestSnap ? (latestSnap.following || []).some((u) => u.username === username) : false;
-  const headerBtnsPre = Array.from(header.querySelectorAll('button')).filter((b) => !b.closest('.ig-insights-profile-bar'));
+  const scopeRoot = document.querySelector('main') || header;
+  const headerBtnsPre = Array.from(scopeRoot.querySelectorAll('button, div[role="button"]')).filter((b) => !b.closest('.ig-insights-profile-bar, .ig-insights-intel-card, article, nav'));
   const hasFollowBackBtnPre = headerBtnsPre.some((b) => /^Follow\s+Back$/i.test((b.textContent || '').trim()));
   const hasFollowOrBackBtnPre = headerBtnsPre.some((b) => /^Follow(\s+Back)?$/i.test((b.textContent || '').trim()));
   const domFollowsYouPre = /\bfollows you\b/i.test(header.innerText || '');
   const domRequestedPre = headerBtnsPre.some((b) => /^Requested$/i.test((b.textContent || '').trim()));
-  const domFollowingPre = headerBtnsPre.some((b) => /^Following$/i.test((b.textContent || '').trim()));
+  const domFollowingPre = headerBtnsPre.some((b) => /^Following\b/i.test((b.textContent || '').trim()));
+  if (domFollowingPre && !isFollowing) isFollowing = true;
 
   if ((hasFollowBackBtnPre || domFollowsYouPre) && !isFollower) {
     isFollower = true;
@@ -6106,34 +6108,6 @@ function enhanceFollowListModal() {
       });
       fBar.appendChild(syncBtn);
 
-      const exportModalCsvBtn = document.createElement('button');
-      exportModalCsvBtn.type = 'button';
-      exportModalCsvBtn.className = 'ig-insights-intel-chip';
-      exportModalCsvBtn.textContent = '⬇ CSV';
-      exportModalCsvBtn.title = 'Export currently visible/filtered accounts to CSV';
-      exportModalCsvBtn.addEventListener('click', () => {
-        const rows = [['username', 'status']];
-        dialog.querySelectorAll('a[href^="/"]').forEach((a) => {
-          if (a.querySelector('img')) return;
-          const rEl = a.closest('div[role="listitem"], li') || a.parentElement?.parentElement?.parentElement;
-          if (!rEl || rEl.style.display === 'none') return;
-          const pts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
-          if (pts.length !== 1) return;
-          const st = rEl.querySelector('.ig-insights-modal-pill')?.textContent || 'Visible';
-          rows.push([pts[0].toLowerCase(), st.replace(/,/g, ' ')]);
-        });
-        const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const dl = document.createElement('a');
-        dl.href = url;
-        dl.download = `ig-modal-${(dialog.dataset.igInsightsModalFilter || 'all')}-${new Date().toISOString().slice(0, 10)}.csv`;
-        dl.click();
-        URL.revokeObjectURL(url);
-        showInsightsToast(`⬇ Exported ${rows.length - 1} accounts`);
-      });
-      fBar.appendChild(exportModalCsvBtn);
-
       if (knownPrRiskUsers.size > 0) {
         dialog.querySelectorAll('button').forEach((rowBtn) => {
           if (rowBtn.closest('.ig-insights-follow-bar') || rowBtn.dataset.igInsightsModalRowGuard) return;
@@ -6208,6 +6182,33 @@ function enhanceFollowListModal() {
         fBar.appendChild(spotUnfBtn);
       }
     }
+    const exportModalCsvBtn = document.createElement('button');
+    exportModalCsvBtn.type = 'button';
+    exportModalCsvBtn.className = 'ig-insights-intel-chip';
+    exportModalCsvBtn.textContent = '⬇ CSV';
+    exportModalCsvBtn.title = 'Export currently visible/filtered accounts to CSV';
+    exportModalCsvBtn.addEventListener('click', () => {
+      const rows = [['username', 'status']];
+      dialog.querySelectorAll('a[href^="/"]').forEach((a) => {
+        if (a.querySelector('img')) return;
+        const rEl = a.closest('div[role="listitem"], li') || a.parentElement?.parentElement?.parentElement;
+        if (!rEl || rEl.style.display === 'none') return;
+        const pts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+        if (pts.length !== 1) return;
+        const st = rEl.querySelector('.ig-insights-modal-pill')?.textContent || 'Visible';
+        rows.push([pts[0].toLowerCase(), st.replace(/,/g, ' ')]);
+      });
+      const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const dl = document.createElement('a');
+      dl.href = url;
+      dl.download = `ig-modal-${(dialog.dataset.igInsightsModalFilter || 'all')}-${new Date().toISOString().slice(0, 10)}.csv`;
+      dl.click();
+      URL.revokeObjectURL(url);
+      showInsightsToast(`⬇ Exported ${rows.length - 1} accounts`);
+    });
+    fBar.appendChild(exportModalCsvBtn);
     const searchInput = dialog.querySelector('input');
     if (searchInput && searchInput.parentElement) {
       searchInput.parentElement.insertAdjacentElement('afterend', fBar);
@@ -6280,8 +6281,9 @@ function enhanceFollowListModal() {
     const u = (link.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0].toLowerCase();
     const rowText = row.innerText || '';
     const isDoc = verifiedDocs[u] === 'verified' || /\b(dr\.?\s+[a-z]|mbbs|md\b|pgimer|aiims)\b/i.test(rowText);
-    const isF = followerSet.has(u);
-    const isFg = followingSet.has(u);
+    const rowNativeBtnTxt = (Array.from(row.querySelectorAll('button')).find((b) => !b.closest('.ig-insights-modal-act'))?.textContent || '').trim();
+    const isF = followerSet.has(u) || /^Follow\s+Back$/i.test(rowNativeBtnTxt);
+    const isFg = followingSet.has(u) || /^Following\b/i.test(rowNativeBtnTxt);
     const isMutual = Boolean(latestSnap && isF && isFg);
     const isNotBack = Boolean(latestSnap && !isF && isFg);
     const isInbound = Boolean((latestSnap && isF && !isFg) || /\bFollows you\b/i.test(rowText));
@@ -6407,7 +6409,11 @@ function enhanceFollowListModal() {
           } catch {}
         });
 
-        actWrap.append(unfChip, saveChip, wlChip);
+        const actsSpan = document.createElement('span');
+        actsSpan.className = 'ig-insights-modal-acts';
+        actsSpan.style.cssText = 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;vertical-align:middle;';
+        actsSpan.append(unfChip, saveChip, wlChip);
+        actWrap.appendChild(actsSpan);
       }
     }
 
@@ -6477,8 +6483,9 @@ function enhanceFeedAndSuggestedTags() {
     article.dataset.igInsightsFeedTagged = '1';
 
     const u = (authorLink.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0].toLowerCase();
-    const isF = followerSet.has(u);
-    const isFg = followingSet.has(u);
+    const rowNativeBtnTxt = (Array.from(row.querySelectorAll('button')).find((b) => !b.closest('.ig-insights-modal-act'))?.textContent || '').trim();
+    const isF = followerSet.has(u) || /^Follow\s+Back$/i.test(rowNativeBtnTxt);
+    const isFg = followingSet.has(u) || /^Following\b/i.test(rowNativeBtnTxt);
     const isTaggedUnf = tagsObj[u] === 'Unfollow';
     const isPrFeed = Boolean(prFlagsFeed[u] && !wlSet.has(u));
     const isMutedFeed = Boolean(mutedFeed[u] || tagsObj[u] === 'Muted');
