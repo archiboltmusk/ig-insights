@@ -3283,21 +3283,64 @@ function enhanceNotificationsFollowSync() {
     : null;
   if (!latestSnap) return;
   const followerSet = new Set((latestSnap.followers || []).map((u) => u.username));
+  const followingSet = new Set((latestSnap.following || []).map((u) => u.username));
+  const verifiedDocs = activeAcc?.verifiedDocs || {};
+  const wlSet = new Set(activeAcc?.whitelist || []);
+  const prFlagsMap = activeAcc?.prFlags || {};
 
   const containers = document.querySelectorAll('main a[href^="/"], div[role="dialog"] a[href^="/"], nav a[href^="/"]');
   const reserved = new Set(['explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications']);
   const newlyFound = [];
+  let notifFollowersCount = 0;
+  let notifDocsCount = 0;
+  let notifPrCount = 0;
+
   for (const a of containers) {
     const m = (a.getAttribute('href') || '').match(/^\/([a-zA-Z0-9._]{1,30})\/?$/);
     if (!m) continue;
     const u = m[1].toLowerCase();
-    if (reserved.has(u) || followerSet.has(u) || liveNotifSyncedCache.has(u)) continue;
-    const rowText = (a.closest('div[role="button"], li') || a.parentElement?.parentElement?.parentElement || a.parentElement)?.innerText || '';
+    if (reserved.has(u)) continue;
+    const row = a.closest('div[role="button"], li') || a.parentElement?.parentElement?.parentElement || a.parentElement;
+    const rowText = row?.innerText || '';
     if (rowText.length < 300 && /started following you/i.test(rowText)) {
-      liveNotifSyncedCache.add(u);
-      newlyFound.push(u);
+      notifFollowersCount += 1;
+      const isDoc = verifiedDocs[u] === 'verified' || /\b(dr\.?\s+[a-z]|mbbs|md\b|pgimer|aiims)\b/i.test(rowText);
+      const isPr = !wlSet.has(u) && Boolean(prFlagsMap[u] || knownPrRiskUsers.has(u));
+      if (isDoc) notifDocsCount += 1;
+      if (isPr) notifPrCount += 1;
+
+      if (row && !row.querySelector('.ig-insights-notif-pill') && !a.querySelector('img')) {
+        const badges = [];
+        if (followingSet.has(u)) badges.push('Mutual');
+        if (isDoc) badges.push('⚕ Doc');
+        if (isPr) badges.push('⚠ PR');
+        if (badges.length) {
+          const pill = document.createElement('span');
+          pill.className = `ig-insights-modal-pill ig-insights-notif-pill ${isPr ? 'warn' : 'good'}`;
+          pill.textContent = badges.join(' · ');
+          a.insertAdjacentElement('afterend', pill);
+        }
+      }
+
+      if (!followerSet.has(u) && !liveNotifSyncedCache.has(u)) {
+        liveNotifSyncedCache.add(u);
+        newlyFound.push(u);
+      }
     }
   }
+
+  const notifHost = document.querySelector('div[role="dialog"], main section');
+  if (notifHost && notifFollowersCount > 0) {
+    let summary = notifHost.querySelector('.ig-insights-notif-summary');
+    if (!summary) {
+      summary = document.createElement('div');
+      summary.className = 'ig-insights-notif-summary';
+      summary.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 12px;margin:4px 12px 8px;border-radius:8px;background:rgba(0,149,246,0.12);border:1px solid rgba(0,149,246,0.3);color:#93c5fd;font-size:11px;font-weight:600;';
+      notifHost.prepend(summary);
+    }
+    summary.textContent = `🔔 Visible: ${notifFollowersCount} new follower${notifFollowersCount === 1 ? '' : 's'} · ${notifDocsCount} Doc${notifDocsCount === 1 ? '' : 's'} · ${notifPrCount} PR`;
+  }
+
   for (const u of newlyFound.slice(0, 5)) {
     syncLatestSnapshotUser(u, { addFollower: true }).then((ok) => {
       if (ok) showInsightsToast(`🎉 @${u} started following you — synced live!`);
@@ -4409,6 +4452,39 @@ function enhanceProfilePage() {
     openIntelCard();
   });
   bar.appendChild(recBtn);
+  if (!isLockedPrivate && grid.totalTiles > 0) {
+    const quickScanBtn = document.createElement('button');
+    quickScanBtn.type = 'button';
+    quickScanBtn.className = 'ig-insights-seg-item';
+    quickScanBtn.textContent = grid.sampledLikesCount > 0 ? `⚡${grid.sampledLikesCount}` : '⚡';
+    quickScanBtn.title = 'Scan visible grid posts for instant ER badges';
+    quickScanBtn.addEventListener('click', () => {
+      quickScanBtn.textContent = '…';
+      quickScanBtn.disabled = true;
+      autoSweepVisibleGrid(username, () => {
+        quickScanBtn.disabled = false;
+        refreshIntelView('refresh');
+      });
+    });
+    bar.appendChild(quickScanBtn);
+  }
+  const pinnedBarCount = grid.tileEntries.filter((e) => e.isPinned).length;
+  if (pinnedBarCount > 0) {
+    const pinChip = document.createElement('span');
+    pinChip.className = 'ig-insights-seg-item';
+    pinChip.style.cursor = 'default';
+    pinChip.textContent = `📌${pinnedBarCount}`;
+    pinChip.title = `${pinnedBarCount} pinned post${pinnedBarCount === 1 ? '' : 's'} at top of grid`;
+    bar.appendChild(pinChip);
+  }
+  if (stats.collabSignals || stats.email) {
+    const collabChip = document.createElement('span');
+    collabChip.className = 'ig-insights-seg-item active';
+    collabChip.style.cursor = 'default';
+    collabChip.textContent = '💼';
+    collabChip.title = 'Bio signals collab / business inquiries open';
+    bar.appendChild(collabChip);
+  }
   if (openIntelForUser === username) {
     queueMicrotask(() => {
       if (bar.isConnected && !intelCardEl) openIntelCard();
@@ -5934,11 +6010,12 @@ function enhanceFollowListModal() {
     for (const [fKey, fLabel] of [
       ['all', 'All'],
       ['notback', 'Not back'],
+      ['inbound', '💚 Inbound'],
       ['mutuals', 'Mutuals'],
       ['unfollow', '✂ Unfollow'],
       ['pr', '⚠ PR'],
       ['verified', '✓ Verified'],
-      ['docs', '🩺 Docs'],
+      ['docs', '⚕ Docs'],
     ]) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -5999,6 +6076,34 @@ function enhanceFollowListModal() {
         } catch {}
       });
       fBar.appendChild(syncBtn);
+
+      const exportModalCsvBtn = document.createElement('button');
+      exportModalCsvBtn.type = 'button';
+      exportModalCsvBtn.className = 'ig-insights-intel-chip';
+      exportModalCsvBtn.textContent = '⬇ CSV';
+      exportModalCsvBtn.title = 'Export currently visible/filtered accounts to CSV';
+      exportModalCsvBtn.addEventListener('click', () => {
+        const rows = [['username', 'status']];
+        dialog.querySelectorAll('a[href^="/"]').forEach((a) => {
+          if (a.querySelector('img')) return;
+          const rEl = a.closest('div[role="listitem"], li') || a.parentElement?.parentElement?.parentElement;
+          if (!rEl || rEl.style.display === 'none') return;
+          const pts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+          if (pts.length !== 1) return;
+          const st = rEl.querySelector('.ig-insights-modal-pill')?.textContent || 'Visible';
+          rows.push([pts[0].toLowerCase(), st.replace(/,/g, ' ')]);
+        });
+        const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const dl = document.createElement('a');
+        dl.href = url;
+        dl.download = `ig-modal-${(dialog.dataset.igInsightsModalFilter || 'all')}-${new Date().toISOString().slice(0, 10)}.csv`;
+        dl.click();
+        URL.revokeObjectURL(url);
+        showInsightsToast(`⬇ Exported ${rows.length - 1} accounts`);
+      });
+      fBar.appendChild(exportModalCsvBtn);
 
       if (knownPrRiskUsers.size > 0) {
         dialog.querySelectorAll('button').forEach((rowBtn) => {
@@ -6102,7 +6207,7 @@ function enhanceFollowListModal() {
     return parts.length === 1 && !reserved.has(parts[0].toLowerCase()) && !a.querySelector('img');
   });
 
-  const counts = { all: 0, notback: 0, mutuals: 0, unfollow: 0, pr: 0, verified: 0, docs: 0 };
+  const counts = { all: 0, notback: 0, inbound: 0, mutuals: 0, unfollow: 0, pr: 0, verified: 0, docs: 0 };
   const profileUser = getProfileUsernameFromPath();
   const ownUser = getOwnInstagramUsername();
 
@@ -6150,6 +6255,7 @@ function enhanceFollowListModal() {
     const isFg = followingSet.has(u);
     const isMutual = Boolean(latestSnap && isF && isFg);
     const isNotBack = Boolean(latestSnap && !isF && isFg);
+    const isInbound = Boolean((latestSnap && isF && !isFg) || /\bFollows you\b/i.test(rowText));
     const isVerifiedRow = Boolean(row.querySelector('svg[aria-label*="Verified" i]'));
     const isTaggedUnf = tagsMap[u] === 'Unfollow';
     const isPrRow = !wlSet.has(u) && Boolean(
@@ -6160,6 +6266,7 @@ function enhanceFollowListModal() {
 
     counts.all += 1;
     if (isNotBack) counts.notback += 1;
+    if (isInbound) counts.inbound += 1;
     if (isMutual) counts.mutuals += 1;
     if (isTaggedUnf) counts.unfollow += 1;
     if (isPrRow) counts.pr += 1;
@@ -6204,7 +6311,7 @@ function enhanceFollowListModal() {
       }
 
       const actWrap = pill.parentElement || link.parentElement;
-      if (actWrap && !row.querySelector('.ig-insights-modal-act')) {
+      if (actWrap && !row.querySelector('.ig-insights-modal-act') && u !== ownUser) {
         const unfChip = document.createElement('button');
         unfChip.type = 'button';
         unfChip.className = `ig-insights-modal-pill ig-insights-modal-act${isTaggedUnf ? ' warn' : ''}`;
@@ -6277,6 +6384,7 @@ function enhanceFollowListModal() {
 
     const showRow = activeModalFilter === 'all'
       || (activeModalFilter === 'notback' && isNotBack)
+      || (activeModalFilter === 'inbound' && isInbound)
       || (activeModalFilter === 'mutuals' && isMutual)
       || (activeModalFilter === 'unfollow' && isTaggedUnf)
       || (activeModalFilter === 'pr' && isPrRow)

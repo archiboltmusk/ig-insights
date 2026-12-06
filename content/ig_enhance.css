@@ -1176,6 +1176,8 @@ html.ig-insights-cinema-mode aside:hover {
 .ig-insights-intel-chip {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  overflow: visible;
   gap: 4px;
   padding: 4px 8px;
   background: #262626;
@@ -1371,6 +1373,19 @@ html.ig-insights-clean-view:not(.ig-insights-on-direct) div[aria-label*="Message
   background: rgba(248, 113, 113, 0.14);
   border-color: rgba(248, 113, 113, 0.35);
   color: #f87171;
+}
+
+.ig-insights-modal-act {
+  opacity: 0.38;
+  transition: opacity 0.12s ease;
+}
+
+div[role="listitem"]:hover .ig-insights-modal-act,
+li:hover .ig-insights-modal-act,
+.ig-insights-modal-act:hover,
+.ig-insights-modal-act.good,
+.ig-insights-modal-act.warn {
+  opacity: 1;
 }
 
 /* Dim Not-Back Posts in Home Feed */
