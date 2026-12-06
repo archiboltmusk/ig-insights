@@ -9,6 +9,17 @@ const PLANNED_GRID_KEY = 'ig_insights_planned_grid';
 let lastRoutePath = window.location.pathname;
 let lastFollowSource = '';
 
+function safeStorageGet(key) {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.id || !chrome.storage?.local) {
+      return new Promise(() => {});
+    }
+    return Promise.resolve(chrome.storage.local.get(key)).catch(() => new Promise(() => {}));
+  } catch {
+    return new Promise(() => {});
+  }
+}
+
 const CLASS_MAP = {
   focusMode: 'ig-insights-focus-mode',
   hideReels: 'ig-insights-hide-reels',
@@ -1194,7 +1205,7 @@ function recordAndDiffProfileHistory(username, stats, activeAcc) {
     || deltas.length > 0;
 
   if (shouldWrite) {
-    chrome.storage.local.get(STORAGE_KEY).then((res) => {
+    safeStorageGet(STORAGE_KEY).then((res) => {
       const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [], profileHistory: {} }], activeAccountId: 'default' };
       const accs = Array.isArray(cur.accounts) ? cur.accounts : [];
       const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
@@ -1771,7 +1782,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
   const hasReasonPre = Boolean(activeAcc?.followReasons?.[username]);
   const curation = computeIntentionalFeedVerdict(stats, isFollower, isFollowing, lastPost, docCheck, isWhitelistedPre, gridAltPre, followedAtTs, grid, hasDmPre, hasReasonPre);
   if ((curation?.label?.startsWith('⚠ PR Risk') || curation?.label === '✂ Unfollow: One-Way Model') && isFollowing && !isWhitelistedPre && !activeAcc?.prFlags?.[username]) {
-    chrome.storage.local.get(STORAGE_KEY).then((res) => {
+    safeStorageGet(STORAGE_KEY).then((res) => {
       const cur = res[STORAGE_KEY];
       const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
       if (!acc) return;
@@ -1817,7 +1828,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       || prevOwn.posts !== stats.posts
       || (Date.now() - (prevOwn.updatedAt || 0) > 10 * 60 * 1000);
     if (ownChanged && stats.followers !== null) {
-      chrome.storage.local.get(STORAGE_KEY).then((res) => {
+      safeStorageGet(STORAGE_KEY).then((res) => {
         const cur = res[STORAGE_KEY];
         const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
         if (!acc) return;
@@ -4181,7 +4192,7 @@ function enhanceProfilePage() {
         } else {
           const ownU = getOwnInstagramUsername();
           navigator.clipboard?.writeText(username).catch(() => {});
-          chrome.storage.local.get(STORAGE_KEY).then((r) => {
+          safeStorageGet(STORAGE_KEY).then((r) => {
             const cur = r[STORAGE_KEY] || {};
             cur.pendingCheckUser = username;
             return chrome.storage.local.set({ [STORAGE_KEY]: cur });
@@ -4314,7 +4325,7 @@ function enhanceProfilePage() {
   }
   const isCraftAutoGuard = /\b(dr\.|mbbs|md|phd|hospital|surgery|intern|artist|painting|sketch|commissions?|photography|writer|author|engineer|developer)\b/i.test(`${stats.displayName || ''}\n${stats.bioText || ''}`);
   if (prPreBar?.isPrRisk && isFollowing && !isFollower && !isCraftAutoGuard && !isWhitelistedBar && (!activeAcc?.prAutoFlags?.[username] || !activeAcc?.tags?.[username])) {
-    chrome.storage.local.get(STORAGE_KEY).then((res) => {
+    safeStorageGet(STORAGE_KEY).then((res) => {
       const cur = res[STORAGE_KEY];
       const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
       if (!acc) return;
@@ -4329,7 +4340,7 @@ function enhanceProfilePage() {
       return chrome.storage.local.set({ [STORAGE_KEY]: cur });
     }).catch(() => {});
   } else if (!prPreBar?.isPrRisk && activeAcc?.prAutoFlags?.[username]) {
-    chrome.storage.local.get(STORAGE_KEY).then((res) => {
+    safeStorageGet(STORAGE_KEY).then((res) => {
       const cur = res[STORAGE_KEY];
       const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
       if (!acc) return;
@@ -4353,7 +4364,7 @@ function enhanceProfilePage() {
         updatedAt: Date.now(),
       };
       knownGridRiskCache.set(username, nextRiskEntry);
-      chrome.storage.local.get(STORAGE_KEY).then((res) => {
+      safeStorageGet(STORAGE_KEY).then((res) => {
         const cur = res[STORAGE_KEY];
         const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
         if (!acc) return;
@@ -5418,7 +5429,7 @@ function enhancePostComments() {
       if (!existingLp || daysSincePost < existingLp.daysSincePost) {
         const nextLp = { daysSincePost, dateStr: timeEl.textContent || '', updatedAt: Date.now() };
         profileLastPostCache.set(pAuthor, nextLp);
-        chrome.storage.local.get(STORAGE_KEY).then((res) => {
+        safeStorageGet(STORAGE_KEY).then((res) => {
           const cur = res[STORAGE_KEY];
           const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
           if (!acc) return;
@@ -5761,7 +5772,7 @@ function enhancePostComments() {
     const nextCq = { realPct, botPct, leadCount, total, updatedAt: Date.now() };
     profileCommentQuality.set(postAuthor, nextCq);
     if (!prevCq || prevCq.total !== total || prevCq.realPct !== realPct || prevCq.leadCount !== leadCount) {
-      chrome.storage.local.get(STORAGE_KEY).then((res) => {
+      safeStorageGet(STORAGE_KEY).then((res) => {
         const cur = res[STORAGE_KEY];
         const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
         if (!acc) return;
@@ -5990,7 +6001,7 @@ function enhanceDirectThread() {
   syncPrRiskCaches(activeAcc);
   const prevDmAt = activeAcc?.lastDmAt?.[username] || 0;
   if (Date.now() - prevDmAt > 6 * 3600 * 1000) {
-    chrome.storage.local.get(STORAGE_KEY).then((res) => {
+    safeStorageGet(STORAGE_KEY).then((res) => {
       const cur = res[STORAGE_KEY];
       const acc = (cur?.accounts || []).find((a) => a.id === cur.activeAccountId) || cur?.accounts?.[0];
       if (!acc) return;
