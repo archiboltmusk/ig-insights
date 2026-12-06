@@ -52,7 +52,10 @@ let currentPrefs = {
   autoScanGrid: true,
   offHoursGuard: true,
   ignorePinned: false,
+  customFiltersText: '',
 };
+
+let sessionShieldCount = 0;
 
 let autoScannedUser = '';
 
@@ -883,6 +886,18 @@ function classifyContentPrRisk(text = '') {
     return { category: 'Fake News / Misinfo', reason: 'Unverified conspiracy, miracle-cure, or fake-news clickbait signals.' };
   }
   return null;
+}
+
+function matchesCustomFilter(text = '') {
+  const raw = String(currentPrefs.customFiltersText || '');
+  if (!raw.trim()) return '';
+  const hay = String(text || '').toLowerCase();
+  const rules = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const r of rules) {
+    const clean = r.replace(/^@/, '').toLowerCase();
+    if (clean.length >= 2 && hay.includes(clean)) return r;
+  }
+  return '';
 }
 
 function detectPrRiskSignals(stats, altTexts = '', grid = null, isFollower = false) {
@@ -6684,6 +6699,14 @@ function scanMediaElements() {
     if (!author) return;
     const artAlt = Array.from(art.querySelectorAll('img[alt]')).map((i) => i.alt || '').join(' ');
     const artTxt = `${(art.innerText || '').slice(0, 900)} ${artAlt}`;
+    if (matchesCustomFilter(`${author} ${artTxt}`)) {
+      if (!art.dataset.igInsightsCustomBlocked) {
+        art.dataset.igInsightsCustomBlocked = '1';
+        sessionShieldCount += 1;
+      }
+      art.style.display = 'none';
+      return;
+    }
     const isSuggested = /\bSuggested for you\b/i.test(artTxt);
     const followBtn = Array.from(art.querySelectorAll('button, div[role="button"]')).find((b) => !b.closest('.ig-insights-feed-pr-btn') && FOLLOW_BTN_RE.test((b.textContent || '').trim()));
 
@@ -6715,6 +6738,7 @@ function scanMediaElements() {
       const contentPrFeed = classifyContentPrRisk(`${author} ${artTxt}`);
       const isStrictReview = currentPrefs.strictPrGuard && knownPrReviewUsers.has(author);
       if (knownPrRiskUsers.has(author) || isStrictReview || (currentPrefs.guardSuggestedLikes && isSuggested && followBtn) || isYogaFitnessBait || isAiBait || isAdultFeedBait || contentPrFeed) {
+        if (!art.dataset.igInsightsPr) sessionShieldCount += 1;
         art.dataset.igInsightsPr = '1';
         const likeBtn = art.querySelector(LIKE_SVG_SEL)?.closest('button, div[role="button"]');
         if (likeBtn && !likeBtn.dataset.igInsightsLikeGuard) {
@@ -6767,6 +6791,47 @@ function scanMediaElements() {
         } catch {}
       });
       followBtn.insertAdjacentElement('afterend', prBtn);
+    }
+  });
+
+  // Scan Home Feed & Right Sidebar "Suggested for you" rows (PR/profanity guard, Doc tag, My Filters)
+  document.querySelectorAll('main button, aside button').forEach((sBtn) => {
+    if (sBtn.closest('header, article, .ig-insights-profile-bar, .ig-insights-intel-card, .ig-insights-drawer') || sBtn.dataset.igInsightsSideSug) return;
+    if (!/^Follow$/i.test((sBtn.textContent || '').trim())) return;
+    sBtn.dataset.igInsightsSideSug = '1';
+    const card = sBtn.closest('li, div[role="listitem"]') || sBtn.parentElement?.parentElement;
+    if (!card) return;
+    const cardLink = card.querySelector('a[href^="/"]');
+    const sugHandle = (cardLink?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0]?.toLowerCase() || '';
+    const cardTxt = (card.innerText || '').slice(0, 240);
+
+    if (matchesCustomFilter(`${sugHandle} ${cardTxt}`)) {
+      sessionShieldCount += 1;
+      card.style.display = 'none';
+      return;
+    }
+
+    const isProfaneOrAdult = /\b(bitch|slut|whore|hoe|nsfw|18\+|onlyfans|fansly|chaturbate|pornhub|xvideos|stripchat|myfreecams)\b/i.test(`${sugHandle} ${cardTxt}`);
+    const contentPrSug = classifyContentPrRisk(`${sugHandle} ${cardTxt}`);
+    if (knownPrRiskUsers.has(sugHandle) || isProfaneOrAdult || contentPrSug) {
+      sessionShieldCount += 1;
+      sBtn.style.border = '2px solid #ef4444';
+      sBtn.title = `⚠ PR Risk suggestion (${contentPrSug?.category || 'Explicit/PR'}) — Follow requires confirmation`;
+      card.style.opacity = '0.68';
+      bindPrRiskClickGuard(sBtn, 'Following suggested account', sugHandle || 'suggested', true);
+      if (cardLink && !card.querySelector('.ig-insights-modal-pill')) {
+        const pill = document.createElement('span');
+        pill.className = 'ig-insights-modal-pill warn';
+        pill.textContent = '⚠ PR';
+        cardLink.insertAdjacentElement('afterend', pill);
+      }
+    } else if (/(?:^|[_.\s])dr[._][a-z]/i.test(sugHandle) || /\bdr\.?\s+[a-z]{2,}/i.test(cardTxt)) {
+      if (cardLink && !card.querySelector('.ig-insights-modal-pill')) {
+        const pill = document.createElement('span');
+        pill.className = 'ig-insights-modal-pill good';
+        pill.textContent = '⚕ Doc';
+        cardLink.insertAdjacentElement('afterend', pill);
+      }
     }
   });
   const curPath = window.location.pathname;
@@ -7630,6 +7695,29 @@ async function toggleCreatorDrawer() {
   addToggleRow(strictGuardBtn, 'Also require confirmation on amber PR Review profiles.');
   addToggleRow(guardSugBtn, 'Block accidental Likes on Suggested for you Reels/posts.');
   addToggleRow(hidePrBtn, 'Collapse flagged PR Risk posts in feed out of view.');
+
+  const shieldHeader = document.createElement('div');
+  shieldHeader.style.cssText = 'margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:600;color:#3dd6b5;';
+  shieldHeader.textContent = `🛡 uOrigin Shield · Guarded This Session: ${sessionShieldCount}`;
+  controlsCard.appendChild(shieldHeader);
+
+  const filterInput = document.createElement('textarea');
+  filterInput.id = 'ig-insights-my-filters';
+  filterInput.rows = 3;
+  filterInput.placeholder = 'My Filters (one keyword or @handle per line, # for comments)...';
+  filterInput.value = currentPrefs.customFiltersText || '';
+  filterInput.style.marginTop = '6px';
+  filterInput.addEventListener('change', async () => {
+    currentPrefs.customFiltersText = filterInput.value;
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY] || {};
+      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, prefs: { ...(cur.prefs || {}), customFiltersText: filterInput.value } } });
+      showInsightsToast('🛡 My Filters saved — applied to Feed & Suggestions');
+    } catch {}
+  });
+  controlsCard.appendChild(filterInput);
+
   drawer.appendChild(controlsCard);
 
   if (getProfileUsernameFromPath()) {
