@@ -6306,7 +6306,9 @@ function enhanceFollowListModal() {
     const isTaggedUnf = tagsMap[u] === 'Unfollow';
     const isPrRow = !wlSet.has(u) && Boolean(
       prFlagsMap[u]
-      || /(onlyfans|nsfw|xxx|porn|erotic|lingerie|18plus|brazzers|pornhub|chaturbate)/i.test(`${u} ${rowText}`)
+      || knownPrRiskUsers.has(u)
+      || /(onlyfans|nsfw|xxx|porn|erotic|lingerie|18plus|brazzers|pornhub|chaturbate|\b(?:bitch|slut|whore|hoe)\b)/i.test(`${u} ${rowText}`)
+      || classifyContentPrRisk(`${u} ${rowText}`)
       || /🔞|🌶️/.test(rowText)
     );
 
@@ -6349,7 +6351,7 @@ function enhanceFollowListModal() {
 
       const parts = [];
       if (label) parts.push(label);
-      if (isDoc) parts.push('🩺 Doc');
+      if (isDoc) parts.push('⚕ Doc');
       if (wlSet.has(u)) parts.push('🛡');
       if (parts.length) {
         pill.textContent = parts.join(' · ');
