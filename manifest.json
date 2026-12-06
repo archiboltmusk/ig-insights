@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Social PA & IG Insights — Jarvis Suite",
-  "version": "16.0.0",
+  "version": "16.1.0",
   "description": "Local Instagram audit, 9-tile grid planner, PR risk guard, unfollower tracker & Jarvis PA (Cmd+Shift+J). Zero cookies or servers.",
   "permissions": [
     "storage",
@@ -27,7 +27,7 @@
     {
       "matches": ["https://www.instagram.com/*"],
       "css": ["content/ig_enhance.css"],
-      "js": ["content/ig_enhance.js", "content/jarvis_command.js"],
+      "js": ["content/selectors.js", "content/ig_enhance.js", "content/jarvis_command.js"],
       "run_at": "document_idle"
     },
     {

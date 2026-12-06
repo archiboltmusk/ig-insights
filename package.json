@@ -1,12 +1,12 @@
 {
   "name": "ig-insights",
-  "version": "16.0.0",
+  "version": "16.1.0",
   "type": "module",
   "private": true,
   "description": "Jarvis-style Social PA & IG Insights Chrome MV3 extension for Instagram PR, growth autopilot, brand deal CRM, and desktop toolkit.",
   "scripts": {
-    "lint": "node --check content/ig_enhance.js && node --check content/jarvis_command.js && node --check content/social_monitor.js && node --check background.js && node --check popup.js && node --check src/app.js && node --check src/jarvis.js && node --check src/pa.js",
-    "test": "npm run lint && node --test tests/core.test.mjs tests/ai-licensing.test.mjs tests/views.test.mjs tests/pa.test.mjs tests/jarvis.test.mjs && node tests/intel.test.cjs",
+    "lint": "for f in background.js popup.js content/*.js src/*.js src/utils/*.js src/components/*.js src/views/*.js scripts/*.mjs tests/*.mjs; do node --check \"$f\" || exit 1; done",
+    "test": "npm run lint && node --test tests/core.test.mjs tests/ai-licensing.test.mjs tests/views.test.mjs tests/pa.test.mjs tests/jarvis.test.mjs tests/dom.test.mjs && node tests/intel.test.cjs",
     "build": "node scripts/build-stores.mjs"
   }
 }

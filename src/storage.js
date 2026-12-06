@@ -89,6 +89,7 @@ const DEFAULT_STATE = {
   aiApiKey: '',
   activityLog: {},
   dismissedPaTips: {},
+  actionHistory: [],
   foodBucketList: [],
   dietaryRules: [],
   weeklyReminder: false,
@@ -186,6 +187,7 @@ export function normalizeState(raw) {
     aiApiKey: typeof raw.aiApiKey === 'string' ? raw.aiApiKey : '',
     activityLog: raw.activityLog && typeof raw.activityLog === 'object' ? raw.activityLog : {},
     dismissedPaTips: raw.dismissedPaTips && typeof raw.dismissedPaTips === 'object' ? raw.dismissedPaTips : {},
+    actionHistory: Array.isArray(raw.actionHistory) ? raw.actionHistory.slice(0, 20) : [],
     foodBucketList: Array.isArray(raw.foodBucketList) ? raw.foodBucketList : [],
     dietaryRules: Array.isArray(raw.dietaryRules) ? raw.dietaryRules : [],
     paceSettings: raw.paceSettings && typeof raw.paceSettings === 'object' ? raw.paceSettings : {
@@ -235,6 +237,19 @@ export async function loadState() {
   } catch {
     return structuredClone(DEFAULT_STATE);
   }
+}
+
+export function recordActionHistory(state, entry = {}) {
+  if (!state || typeof state !== 'object') return;
+  const list = Array.isArray(state.actionHistory) ? state.actionHistory : [];
+  list.unshift({
+    id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+    type: String(entry.type || 'action'),
+    label: String(entry.label || 'Updated setting'),
+    undoData: entry.undoData ?? null,
+  });
+  state.actionHistory = list.slice(0, 20);
 }
 
 export function sanitizeBackupState(state) {

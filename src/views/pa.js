@@ -1,7 +1,7 @@
 import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
 import { computeCrossPlatformPaSummary, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
-import { PLATFORM_LABELS, sanitizeBackupState } from '../storage.js';
+import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 
 function formatRelativeTime(ts) {
   if (!ts) return 'Not yet synced';
@@ -73,6 +73,26 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     </div>
 
     ${renderBanner()}
+
+    ${!brief.hasSnapshot && (state.foodBucketList || []).length === 0 ? `
+      <div class="card" style="margin-bottom:16px; border-color:rgba(56,189,248,0.4);">
+        <h3 style="margin-top:0;">🚀 60-Second Quick-Start Checklist</h3>
+        <div class="user-list">
+          <div class="user-row">
+            <span class="username">1. Import your official Meta JSON Export (or browse Instagram for passive Live Sync)</span>
+            <a href="#/import" class="btn btn-sm btn-primary">Open Import →</a>
+          </div>
+          <div class="user-row">
+            <span class="username">2. Set your Dietary Rules &amp; save dishes with 🍽 Food on any IG post</span>
+            <a href="#/food" class="btn btn-sm">Open Food Map →</a>
+          </div>
+          <div class="user-row">
+            <span class="username">3. Press <code>Cmd+Shift+J</code> anywhere on Instagram for Jarvis Command Palette</span>
+            <span class="policy-pill">Zero-Cookie Local</span>
+          </div>
+        </div>
+      </div>
+    ` : ''}
 
     <div class="stats-grid">
       <div class="stat-card">
@@ -404,6 +424,23 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         </div>
       </div>`;
     })()}
+
+    ${(state.actionHistory || []).length > 0 ? `
+      <div class="card" style="margin-top:16px;">
+        <h3 style="margin-top:0;">↩ Recent Actions &amp; Undo Log (${(state.actionHistory || []).length})</h3>
+        <div class="user-list">
+          ${(state.actionHistory || []).slice(0, 8).map((act) => `
+            <div class="user-row">
+              <div>
+                <div class="username">${escapeHtml(act.label)}</div>
+                <div class="user-meta">${escapeHtml(formatRelativeTime(act.at))}</div>
+              </div>
+              ${act.undoData ? `<button type="button" class="btn btn-sm pa-undo-action-btn" data-id="${escapeHtml(act.id)}">Undo</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -449,8 +486,25 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       const tipId = btn.dataset.tipId;
       if (!tipId) return;
       state.dismissedPaTips = { ...(state.dismissedPaTips || {}), [tipId]: Date.now() };
+      recordActionHistory(state, { type: 'snooze_tip', label: `Snoozed PA tip (${tipId})`, undoData: { tipId } });
       await saveState(state);
       setBanner('info', 'Snoozed PA suggestion for 7 days.');
+      render();
+    });
+  });
+
+  document.querySelectorAll('.pa-undo-action-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      const idx = (state.actionHistory || []).findIndex((a) => a.id === id);
+      if (idx < 0) return;
+      const act = state.actionHistory[idx];
+      if (act.type === 'snooze_tip' && act.undoData?.tipId && state.dismissedPaTips) {
+        delete state.dismissedPaTips[act.undoData.tipId];
+      }
+      state.actionHistory.splice(idx, 1);
+      await saveState(state);
+      setBanner('success', `Undid: ${act.label}`);
       render();
     });
   });
