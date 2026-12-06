@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Welcome to IG Insights — Early Access</title>
+  <link rel="stylesheet" href="../src/styles.css">
+</head>
+<body>
+  <div class="main" style="max-width: 920px; padding-top: 48px;">
+    <div style="display:flex; align-items:center; gap:14px; margin-bottom:20px;">
+      <img src="../icons/icon48.png" alt="IG Insights" style="width:48px; height:48px; border-radius:12px;">
+      <div>
+        <span class="policy-pill">Early Access · 100% Policy-Safe</span>
+        <h1 class="page-title" style="margin-top:6px;">Welcome to IG Insights</h1>
+      </div>
+    </div>
+
+    <p class="page-subtitle" style="font-size:15px; margin-bottom:28px;">
+      Your all-in-one Instagram Desktop Workspace: distraction-free Focus Mode, Creator DM &amp; Caption Toolkit, and zero-ban-risk Follower/Unfollower Analytics.
+    </p>
+
+    <div class="steps-grid" style="margin-bottom:28px;">
+      <div class="card">
+        <h3 style="margin-top:0;">1. Desktop Focus &amp; UI Polish</h3>
+        <p class="user-meta">Hide Reels &amp; Explore distractions, switch to OLED Dark, or press <code>Alt+F</code> anytime on <code>instagram.com</code>.</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">2. Creator DM &amp; Caption Toolkit</h3>
+        <p class="user-meta">Save reusable DM quick-replies and draft captions with live character &amp; hashtag counters.</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">3. Safe Unfollower Analytics</h3>
+        <p class="user-meta">Drop your official Instagram JSON export to track non-followers and unfollowers with zero password or cookie access.</p>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;">
+      <div>
+        <strong>Ready to start?</strong>
+        <div class="user-meta" id="install-note">Installed and ready locally in your browser.</div>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button id="go-dashboard" class="btn btn-primary" type="button">Open Dashboard</button>
+        <button id="go-toolkit" class="btn" type="button">Creator &amp; Desktop Toolkit</button>
+        <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="btn">Open Instagram Desktop ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>

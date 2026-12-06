@@ -1,0 +1,11 @@
+{
+  "name": "ig-insights",
+  "version": "9.9.65",
+  "private": true,
+  "description": "Policy-compliant Instagram Creator Studio, Brand Audit, PR Guard, and Safe Follower Tracker (Manifest V3).",
+  "scripts": {
+    "lint": "node --check content/ig_enhance.js && node --check background.js && node --check src/storage.js && node --check popup.js && node --check src/app.js",
+    "test": "npm run lint && node tests/intel.test.js",
+    "build": "node -e \"const m=require('./manifest.json'), fs=require('fs'), cp=require('child_process'); const out='dist/ig-insights-v'+m.version+'.zip'; fs.mkdirSync('dist',{recursive:true}); cp.execFileSync('zip',['-rq',out,'manifest.json','background.js','popup.html','popup.js','index.html','pages','icons','content','src'],{stdio:'inherit'}); console.log('Built', out);\""
+  }
+}

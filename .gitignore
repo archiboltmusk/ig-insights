@@ -1,0 +1,5 @@
+.DS_Store
+*.log
+dist/*.zip
+!dist/ig-insights-v9.9.65.zip
+
