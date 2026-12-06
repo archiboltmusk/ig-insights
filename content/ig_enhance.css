@@ -819,21 +819,17 @@ html.ig-insights-hide-pr-feed main article[data-ig-insights-pr="1"]:hover {
   cursor: pointer;
 }
 
-/* Zen Mode: blur public like/follower counts (never blur "Followed by..." mutuals) */
-html.ig-insights-zen-mode a[href*="/liked_by/"],
-html.ig-insights-zen-mode a[href*="/followers/"]:not([href*="mutual"]),
-html.ig-insights-zen-mode a[href*="/following/"],
-html.ig-insights-zen-mode main header ul li:nth-child(2),
-html.ig-insights-zen-mode main header ul li:nth-child(3) {
+/* Zen Mode: blur only public like, follower/following, and view counts (never Story Highlights, avatars, or "Followed by" mutuals) */
+html.ig-insights-zen-mode [data-ig-zen-count="1"],
+html.ig-insights-zen-mode a[href*="/liked_by/"]:not(:has(img)):not(:has(canvas)):not([data-ig-zen-scoped="1"]) {
   filter: blur(5px) !important;
   transition: filter 0.15s ease;
 }
 
-html.ig-insights-zen-mode a[href*="/liked_by/"]:hover,
-html.ig-insights-zen-mode a[href*="/followers/"]:not([href*="mutual"]):hover,
-html.ig-insights-zen-mode a[href*="/following/"]:hover,
-html.ig-insights-zen-mode main header ul li:nth-child(2):hover,
-html.ig-insights-zen-mode main header ul li:nth-child(3):hover {
+html.ig-insights-zen-mode [data-ig-zen-count="1"]:hover,
+html.ig-insights-zen-mode a:hover [data-ig-zen-count="1"],
+html.ig-insights-zen-mode li:hover [data-ig-zen-count="1"],
+html.ig-insights-zen-mode a[href*="/liked_by/"]:not(:has(img)):not(:has(canvas)):hover {
   filter: none !important;
 }
 

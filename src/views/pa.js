@@ -1,5 +1,5 @@
-import { escapeHtml, formatDateTime } from '../utils/dom.js';
-import { computeCrossPlatformPaSummary } from '../pa.js';
+import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
+import { computeCrossPlatformPaSummary, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState } from '../storage.js';
 
@@ -742,6 +742,192 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       const idx = Number(btn.dataset.idx);
       if (!Array.isArray(state.swipeFile)) return;
       state.swipeFile.splice(idx, 1);
+      await saveState(state);
+      render();
+    });
+  });
+}
+
+export function renderFood({ state, previewIntel, renderBanner }) {
+  const list = Array.isArray(state.foodBucketList) ? state.foodBucketList : [];
+  const rules = Array.isArray(state.dietaryRules) ? state.dietaryRules : [];
+  const cities = Array.from(new Set(list.map((s) => s.city).filter(Boolean)));
+  const activeCity = state._foodCityFilter || 'All';
+  const visible = activeCity === 'All' ? list : list.filter((s) => s.city === activeCity);
+  const crawl = buildFoodCrawlRoute(visible, activeCity === 'All' ? (visible[0]?.city || '') : activeCity);
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">🍽 City Food Bucket List &amp; Nutrition Intel</h1>
+        <p class="page-subtitle">Save dishes from Instagram posts, check ₹ prices, calories, recipes, and launch multi-stop Food Crawl routes.</p>
+      </div>
+      ${crawl.stops.length > 0 ? `
+        <a href="${escapeHtml(sanitizeUrl(crawl.mapsRouteUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          🗺 Launch ${crawl.stops.length}-Stop Crawl (Est. ₹${crawl.totalBudgetInr.toLocaleString()}) ↗
+        </a>
+      ` : ''}
+    </div>
+
+    ${renderBanner()}
+
+    <div class="card" style="margin-bottom:18px;">
+      <h3 style="margin-top:0;">🥗 Dietary Guardrail Profile</h3>
+      <p class="user-meta" style="margin-top:0;">Toggle your personal rules — every Instagram food post and saved dish is auto-badged 🟢 / 🟡 / 🔴.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${DIETARY_RULES.map((r) => {
+          const active = rules.includes(r);
+          return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : ''} food-rule-toggle" data-rule="${escapeHtml(r)}">${active ? '✓ ' : ''}${escapeHtml(r)}</button>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
+      <h3 style="margin-top:0;">🔎 Instant Dish, Price, Calorie &amp; Recipe Analyzer</h3>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <input id="food-query-input" type="text" class="input" style="flex:2; min-width:220px;" placeholder="e.g. Devilled Crab @ Mocambo" value="${escapeHtml(previewIntel?.rawQuery || '')}">
+        <input id="food-city-input" type="text" class="input" style="flex:1; min-width:140px;" placeholder="City (e.g. Kolkata)" value="${escapeHtml(previewIntel?.city || 'Kolkata')}">
+        <button id="food-analyze-btn" type="button" class="btn btn-primary">Analyze Dish</button>
+      </div>
+      ${previewIntel ? `
+        <div class="alert alert-info" style="margin-bottom:10px;">
+          <strong>${escapeHtml(previewIntel.dish)}</strong> @ <strong>${escapeHtml(previewIntel.venue)}</strong> (${escapeHtml(previewIntel.city)})
+          · <span class="policy-pill">${escapeHtml(previewIntel.guardrail.badge)}</span>
+          <div style="margin-top:6px;">
+            💰 <strong>${escapeHtml(previewIntel.priceRange)}</strong> (For Two: ${escapeHtml(previewIntel.costForTwo)})
+            · 🔥 <strong>${previewIntel.kcal} kcal</strong> (P ${previewIntel.macros.protein}g · C ${previewIntel.macros.carbs}g · F ${previewIntel.macros.fat}g)
+            · 🚶 ${previewIntel.walkMinutes} min walk
+            ${previewIntel.allergens.length ? ` · ⚠ Allergens: ${escapeHtml(previewIntel.allergens.join(', '))}` : ''}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <button id="food-save-preview-btn" type="button" class="btn btn-sm btn-primary">🔖 Save to Bucket List</button>
+          <button id="food-copy-grocery-btn" type="button" class="btn btn-sm">📋 Copy Grocery List</button>
+          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">📍 Maps ↗</a>
+          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.zomatoUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">🍽 Zomato ↗</a>
+          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.swiggyUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">🛵 Swiggy ↗</a>
+        </div>
+        <div class="user-meta"><strong>Healthy Swap:</strong> ${escapeHtml(previewIntel.swap)}</div>
+        <ol style="margin:8px 0 0; padding-left:18px; font-size:12px; color:var(--text-muted);">
+          ${previewIntel.steps.map((st) => `<li>${escapeHtml(st)}</li>`).join('')}
+        </ol>
+      ` : ''}
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <h3 style="margin:0;">📍 Saved Food Spots (${visible.length})</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm ${activeCity === 'All' ? 'btn-primary' : ''} food-city-filter" data-city="All">All (${list.length})</button>
+          ${cities.map((c) => `<button type="button" class="btn btn-sm ${activeCity === c ? 'btn-primary' : ''} food-city-filter" data-city="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
+        </div>
+      </div>
+      ${visible.length === 0 ? '<p class="user-meta">No saved food spots yet. Click <strong>🍽 Food</strong> on any Instagram post or analyze a dish above!</p>' : `
+        <div class="user-list">
+          ${visible.map((s, idx) => {
+            const liveCheck = estimateFoodIntel({ ...s, dietaryRules: rules });
+            return `
+              <div class="user-row" style="align-items:flex-start;">
+                <div style="min-width:0; flex:1;">
+                  <div class="username">${escapeHtml(s.dish)} @ ${escapeHtml(s.venue)} <span class="policy-pill" style="margin-left:6px;">${escapeHtml(s.city || 'City')}</span> <span class="policy-pill" style="margin-left:4px;">${escapeHtml(liveCheck.guardrail.badge)}</span></div>
+                  <div class="user-meta">${escapeHtml(s.priceRange || liveCheck.priceRange)} · ${s.kcal || liveCheck.kcal} kcal · P ${liveCheck.macros.protein}g / C ${liveCheck.macros.carbs}g / F ${liveCheck.macros.fat}g</div>
+                </div>
+                <div class="user-actions">
+                  <a href="${escapeHtml(sanitizeUrl(liveCheck.links.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Maps ↗</a>
+                  <button type="button" class="btn btn-sm btn-danger food-del-btn" data-id="${escapeHtml(s.id || String(idx))}">×</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+export function attachFoodListeners({ state, saveState, setBanner, render, onPreviewUpdate }) {
+  document.querySelectorAll('.food-rule-toggle').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const rule = btn.dataset.rule;
+      state.dietaryRules = Array.isArray(state.dietaryRules) ? state.dietaryRules : [];
+      if (state.dietaryRules.includes(rule)) {
+        state.dietaryRules = state.dietaryRules.filter((r) => r !== rule);
+      } else {
+        state.dietaryRules.push(rule);
+      }
+      await saveState(state);
+      render();
+    });
+  });
+
+  document.querySelectorAll('.food-city-filter').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state._foodCityFilter = btn.dataset.city || 'All';
+      render();
+    });
+  });
+
+  const analyzeBtn = document.getElementById('food-analyze-btn');
+  const queryInput = document.getElementById('food-query-input');
+  const cityInput = document.getElementById('food-city-input');
+  if (analyzeBtn && queryInput) {
+    analyzeBtn.addEventListener('click', () => {
+      const rawQuery = queryInput.value.trim();
+      const city = (cityInput?.value || 'Kolkata').trim();
+      if (!rawQuery) return;
+      const parsed = parseFoodPostContext({ dishOverride: rawQuery, location: city });
+      const intel = estimateFoodIntel({
+        dish: parsed.dish,
+        venue: parsed.venue || rawQuery,
+        city: parsed.city,
+        dietaryRules: state.dietaryRules || [],
+      });
+      onPreviewUpdate({ ...intel, rawQuery });
+      render();
+    });
+  }
+
+  const savePreviewBtn = document.getElementById('food-save-preview-btn');
+  if (savePreviewBtn) {
+    savePreviewBtn.addEventListener('click', async () => {
+      const intel = onPreviewUpdate();
+      if (!intel) return;
+      state.foodBucketList = Array.isArray(state.foodBucketList) ? state.foodBucketList : [];
+      state.foodBucketList.unshift({
+        id: `food_${Date.now()}`,
+        dish: intel.dish,
+        venue: intel.venue,
+        city: intel.city,
+        priceRange: intel.priceRange,
+        priceMid: intel.priceMid,
+        kcal: intel.kcal,
+        savedAt: Date.now(),
+      });
+      await saveState(state);
+      setBanner('success', `Saved ${intel.dish} @ ${intel.venue} to your ${intel.city} Food Bucket List!`);
+      render();
+    });
+  }
+
+  const copyGroceryBtn = document.getElementById('food-copy-grocery-btn');
+  if (copyGroceryBtn) {
+    copyGroceryBtn.addEventListener('click', async () => {
+      const intel = onPreviewUpdate();
+      if (!intel) return;
+      try {
+        await navigator.clipboard.writeText(`${intel.dish} Grocery List:\n- ${intel.groceries.join('\n- ')}`);
+        setBanner('success', 'Copied grocery list to clipboard!');
+      } catch {
+        setBanner('error', 'Clipboard permission denied.');
+      }
+      render();
+    });
+  }
+
+  document.querySelectorAll('.food-del-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      state.foodBucketList = (state.foodBucketList || []).filter((s, idx) => (s.id || String(idx)) !== id);
       await saveState(state);
       render();
     });

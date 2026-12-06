@@ -8,7 +8,8 @@ import { openFormModal, openConfirmModal } from './components/modal.js';
 import { renderPolicy } from './views/policy.js';
 import { renderPro, attachProListeners } from './views/pro.js';
 import { renderDeals, attachDealsListeners } from './views/deals.js';
-import { renderPa, attachPaListeners } from './views/pa.js';
+import { renderPa, attachPaListeners, renderFood, attachFoodListeners } from './views/pa.js';
+let foodPreviewIntel = null;
 import { computePersonalPaBrief, computePeakAudienceWindow, computeDeadWeightBreakdown, computeDeadWeightScore } from './pa.js';
 import { computeDynamicRateCard } from './jarvis.js';
 
@@ -662,7 +663,7 @@ const VIRAL_HOOKS = [
 function getCurrentRoute() {
   const hash = window.location.hash || '#/dashboard';
   const clean = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase();
-  return ['dashboard', 'pa', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
+  return ['dashboard', 'pa', 'food', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
 }
 
 function getActiveAccount() {
@@ -3346,6 +3347,19 @@ function attachListeners(route) {
     });
   }
 
+  if (route === 'food') {
+    attachFoodListeners({
+      state,
+      saveState,
+      setBanner,
+      render,
+      onPreviewUpdate: (next) => {
+        if (next !== undefined) foodPreviewIntel = next;
+        return foodPreviewIntel;
+      },
+    });
+  }
+
   if (route === 'deals') {
     attachDealsListeners({ account, state, saveState, setBanner, render, openFormModal, openShortlistCompareModal });
   }
@@ -3372,6 +3386,12 @@ function render() {
       aiSource: paAiSource,
       crossPack: paCrossPack,
       crossPackSource: paCrossPackSource,
+      renderBanner,
+    });
+  } else if (route === 'food') {
+    main.innerHTML = renderFood({
+      state,
+      previewIntel: foodPreviewIntel,
       renderBanner,
     });
   } else if (route === 'toolkit') {

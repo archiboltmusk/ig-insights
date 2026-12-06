@@ -480,3 +480,137 @@ export function computeCrossPlatformPaSummary(state = {}, profileCacheByAccount 
     platformsCovered: Array.from(new Set(items.map((a) => a.platform))),
   };
 }
+
+const FOOD_KB = [
+  { match: /\b(devilled?\s*crab|crab)\b/i, name: 'Devilled Crab', priceMin: 650, priceMax: 950, costForTwo: '₹1,800 – ₹2,600', kcal: 480, protein: 28, carbs: 18, fat: 32, allergens: ['Shellfish', 'Dairy', 'Egg', 'Gluten'], nonVeg: true, steps: ['Sauté onion, garlic, and green chilli in butter until golden.', 'Fold in fresh crab meat, Worcestershire sauce, mustard, and a splash of cream.', 'Spoon back into crab shells, top with breadcrumbs & cheese, and broil until golden.', 'Serve hot with lime wedges.'], swap: 'Use Greek yogurt + light mayo and air-fry with panko to cut ~160 kcal.', groceries: ['250g crab meat', '1 onion', '4 cloves garlic', '2 tbsp butter', '1 tsp mustard', '2 tbsp breadcrumbs', '30g cheese', '1 lime'] },
+  { match: /\b(khao\s*suey|khau\s*suey|laksa)\b/i, name: 'Khao Suey', priceMin: 520, priceMax: 780, costForTwo: '₹1,500 – ₹2,200', kcal: 620, protein: 26, carbs: 58, fat: 30, allergens: ['Egg', 'Peanuts', 'Gluten'], nonVeg: false, steps: ['Simmer ginger, garlic, turmeric, and curry paste in coconut milk.', 'Add chicken or tofu and simmer 10 minutes.', 'Ladle over boiled noodles and top with egg, peanuts, and lime.'], swap: 'Use light coconut milk and skip fried noodle crunch to save ~220 kcal.', groceries: ['200g noodles', '400ml coconut milk', 'Ginger-garlic paste', 'Turmeric', '150g chicken or tofu', '2 eggs', 'Roasted peanuts', '1 lime'] },
+  { match: /\b(sushi|salmon|tuna|avocado\s*roll|maki|sashimi)\b/i, name: 'Sushi Roll (6–8 pcs)', priceMin: 680, priceMax: 1150, costForTwo: '₹2,000 – ₹3,200', kcal: 360, protein: 22, carbs: 44, fat: 10, allergens: ['Fish', 'Soy', 'Sesame'], nonVeg: true, steps: ['Season sushi rice with rice vinegar and salt.', 'Spread on nori with salmon/tuna and avocado.', 'Roll tightly, slice with a wet knife, and serve with soy and wasabi.'], swap: 'Pick brown rice or cucumber wrap and go light on spicy mayo to save ~140 kcal.', groceries: ['1 cup sushi rice', '3 nori sheets', '150g salmon or tuna', '1 avocado', '1 cucumber', 'Rice vinegar', 'Soy sauce'] },
+  { match: /\b(skewer|kebab|kabab|tikka|bbq\s*chicken|tandoori)\b/i, name: 'BBQ Chicken Skewers', priceMin: 450, priceMax: 720, costForTwo: '₹1,400 – ₹2,000', kcal: 390, protein: 38, carbs: 16, fat: 18, allergens: ['Dairy'], nonVeg: true, steps: ['Marinate chicken in yogurt, smoked paprika, garlic, and lemon 30 min.', 'Thread with peppers and grill or air-fry 12–14 min at 200°C.', 'Serve over warm flatbread with mint chutney.'], swap: 'Use chicken breast + hung curd marinade for a 42g-protein, ~310 kcal plate.', groceries: ['300g boneless chicken', 'Greek yogurt', 'Smoked paprika', '1 lemon', '1 bell pepper', 'Flatbread', 'Coriander'] },
+  { match: /\b(mutton|lamb|kosha|curry|rogan|nihari)\b/i, name: 'Spiced Mutton Curry', priceMin: 580, priceMax: 890, costForTwo: '₹1,500 – ₹2,400', kcal: 590, protein: 32, carbs: 14, fat: 44, allergens: [], nonVeg: true, steps: ['Marinate mutton with yogurt, turmeric, and mustard oil.', 'Caramelize sliced onions, add whole spices and mutton.', 'Slow-braise 45–60 min until tender and finish with garam masala.'], swap: 'Trim visible fat and use 1 tbsp mustard oil instead of ghee to cut ~180 kcal.', groceries: ['350g mutton', '3 onions', 'Mustard oil', 'Ginger-garlic paste', 'Yogurt', 'Garam masala'] },
+  { match: /\b(chocolate\s*cake|cake|brownie|tiramisu|dessert|pastry|cheesecake)\b/i, name: 'Artisan Chocolate Cake', priceMin: 350, priceMax: 620, costForTwo: '₹900 – ₹1,600', kcal: 460, protein: 6, carbs: 54, fat: 25, allergens: ['Dairy', 'Gluten', 'Egg', 'Nuts'], nonVeg: false, steps: ['Melt 70% dark chocolate with butter.', 'Fold into whisked eggs, sugar, flour, and cocoa.', 'Bake 22–25 min at 175°C, chill, and glaze.'], swap: 'Share 1 slice for two or pair with black coffee (~230 kcal per half).', groceries: ['150g dark chocolate', '100g butter', '2 eggs', '80g sugar', '60g flour', 'Cocoa powder'] },
+  { match: /\b(cocktail|achar|negroni|mojito|margarita|gin|whiskey|pub|bar)\b/i, name: 'Craft Cocktail', priceMin: 550, priceMax: 900, costForTwo: '₹2,000 – ₹3,200', kcal: 210, protein: 0, carbs: 18, fat: 0, allergens: ['Alcohol'], nonVeg: false, steps: ['Shake 45ml base spirit, 20ml citrus, and 15ml spiced syrup with ice.', 'Double-strain into a chilled glass and garnish.'], swap: 'Ask for soda-water lengthener or zero-proof base (~60–110 kcal).', groceries: ['45ml spirit or zero-proof base', '1 lime', '15ml spiced syrup', 'Ice cubes'] },
+  { match: /\b(cold\s*brew|coffee|espresso|latte|matcha|cafe|cappuccino)\b/i, name: 'Specialty Cold Brew', priceMin: 240, priceMax: 420, costForTwo: '₹700 – ₹1,200', kcal: 75, protein: 1, carbs: 16, fat: 0, allergens: [], nonVeg: false, steps: ['Steep 60g coarse coffee in 500ml cold water 14–16h.', 'Filter and pour over ice or inside a chilled tender coconut.'], swap: 'Order unsweetened or with tender coconut water (<80 kcal).', groceries: ['60g coarse coffee', '1 tender coconut or 500ml water', 'Ice cubes'] },
+];
+
+export const DIETARY_RULES = ['Vegetarian', 'High Protein', 'No Shellfish', 'Gluten-Free', 'Low Sugar', 'Alcohol-Free'];
+const KNOWN_CITIES = ['kolkata', 'mumbai', 'delhi', 'bengaluru', 'bangalore', 'hyderabad', 'chennai', 'pune', 'goa', 'jaipur', 'ahmedabad', 'purulia', 'london', 'new york', 'tokyo', 'dubai'];
+
+export function parseFoodPostContext({ caption = '', location = '', imageAlts = '', dishOverride = '' } = {}) {
+  const combined = `${dishOverride}\n${location}\n${caption}\n${imageAlts}`.trim();
+  const low = combined.toLowerCase();
+  let city = String(location || '').split(',')[0].trim();
+  if (!city) {
+    const foundCity = KNOWN_CITIES.find((c) => low.includes(c));
+    if (foundCity) city = foundCity.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  const venueMatches = [];
+  const atPattern = /([A-Za-z0-9'&\- ]{2,32})[ \t]*@[ \t]*([A-Za-z0-9'&\- ]{2,32})/g;
+  let m;
+  while ((m = atPattern.exec(combined)) !== null) {
+    const d = m[1].trim();
+    const v = m[2].trim();
+    if (d && v && !v.includes('.')) venueMatches.push({ dish: d, venue: v });
+  }
+  const detectedDish = dishOverride.trim() || venueMatches[0]?.dish || (FOOD_KB.find((item) => item.match.test(combined))?.name) || 'Chef Special Dish';
+  const detectedVenue = venueMatches[0]?.venue || '';
+  return {
+    city: city || 'Your City',
+    dish: detectedDish,
+    venue: detectedVenue,
+    allSpots: venueMatches,
+    isFoodPost: Boolean(dishOverride.trim() || venueMatches.length > 0 || FOOD_KB.some((item) => item.match.test(combined)) || /\b(food|foodie|cafe|finedine|restaurant|dish|menu|biryani|sushi|kabab|dessert|crab|mutton|cocktail|brunch|dinner|lunch)\b/i.test(combined)),
+  };
+}
+export function estimateFoodIntel({ dish = '', venue = '', city = 'Your City', caption = '', dietaryRules = [] } = {}) {
+  const hay = `${dish} ${caption}`.trim();
+  const kb = FOOD_KB.find((item) => item.match.test(hay)) || {
+    name: dish || 'Chef Special',
+    priceMin: 400,
+    priceMax: 750,
+    costForTwo: '₹1,200 – ₹2,000',
+    kcal: 420,
+    protein: 20,
+    carbs: 40,
+    fat: 18,
+    allergens: [],
+    nonVeg: false,
+    steps: [
+      'Prep fresh aromatics and your primary protein or vegetables.',
+      'Sear or simmer with signature spices and glaze until balanced.',
+      'Plate warm and finish with fresh herbs and lime.',
+    ],
+    swap: 'Ask for sauces on the side and pair with a light greens starter (~140 kcal saved).',
+    groceries: ['Primary protein or veggies', 'Onion, garlic & ginger', 'Signature spice blend', 'Fresh herbs & lime'],
+  };
+
+  const rules = Array.isArray(dietaryRules) ? dietaryRules : [];
+  const avoidReasons = [];
+  const cautionReasons = [];
+  if (rules.includes('Vegetarian') && kb.nonVeg) avoidReasons.push('Non-Veg dish');
+  if (rules.includes('No Shellfish') && kb.allergens.includes('Shellfish')) avoidReasons.push('Contains Shellfish');
+  if (rules.includes('Gluten-Free') && kb.allergens.includes('Gluten')) avoidReasons.push('Contains Gluten');
+  if (rules.includes('Alcohol-Free') && kb.allergens.includes('Alcohol')) avoidReasons.push('Contains Alcohol');
+  if (rules.includes('Low Sugar') && (kb.carbs >= 45 || /cake|dessert|cocktail/i.test(kb.name))) cautionReasons.push('Higher sugar/carbs');
+  if (rules.includes('High Protein') && kb.protein < 20) cautionReasons.push('Lower protein (<20g)');
+
+  const status = avoidReasons.length > 0 ? 'avoid' : cautionReasons.length > 0 ? 'caution' : 'ok';
+  const reasons = [...avoidReasons, ...cautionReasons];
+  const badge = status === 'avoid'
+    ? `🔴 Avoid · ${avoidReasons[0]}`
+    : status === 'caution'
+      ? `🟡 Caution · ${cautionReasons[0]}`
+      : '🟢 Fits Your Rules';
+
+  const q = encodeURIComponent(`${venue || dish || kb.name} ${city}`.trim());
+  const mapsUrl = ['https:', '', 'www.google.com', 'maps', 'search', `?api=1&query=${q}`].join('/');
+  const zomatoUrl = ['https:', '', 'www.zomato.com', 'search', `?q=${q}`].join('/');
+  const swiggyUrl = ['https:', '', 'www.swiggy.com', 'search', `?query=${q}`].join('/');
+
+  return {
+    dish: dish || kb.name,
+    venue: venue || 'Local Spot',
+    city: city || 'Your City',
+    priceRange: `₹${kb.priceMin.toLocaleString()} – ₹${kb.priceMax.toLocaleString()}`,
+    priceMid: Math.round((kb.priceMin + kb.priceMax) / 2),
+    costForTwo: kb.costForTwo,
+    kcal: kb.kcal,
+    macros: { protein: kb.protein, carbs: kb.carbs, fat: kb.fat },
+    walkMinutes: Math.max(10, Math.round(kb.kcal / 6.5)),
+    allergens: kb.allergens,
+    guardrail: { status, badge, reasons },
+    steps: kb.steps,
+    swap: kb.swap,
+    groceries: kb.groceries,
+    links: { mapsUrl, zomatoUrl, swiggyUrl },
+  };
+}
+
+export function buildFoodCrawlRoute(spots = [], city = '') {
+  const stops = (Array.isArray(spots) ? spots : []).filter((s) => s && (s.venue || s.dish));
+  const totalBudgetInr = stops.reduce((sum, s) => sum + (Number(s.priceMid) || 600), 0);
+  if (stops.length === 0) {
+    return { stops: [], totalBudgetInr: 0, mapsRouteUrl: '' };
+  }
+  const fmt = (s) => encodeURIComponent(`${s.venue || s.dish}${city ? ` ${city}` : ''}`.trim());
+  const origin = fmt(stops[0]);
+  const destination = fmt(stops[stops.length - 1]);
+  const mids = stops.slice(1, -1).map(fmt).join('%7C');
+  const base = ['https:', '', 'www.google.com', 'maps', 'dir', '?api=1'].join('/');
+  const mapsRouteUrl = `${base}&origin=${origin}&destination=${destination}${mids ? `&waypoints=${mids}` : ''}`;
+  return { stops, totalBudgetInr, mapsRouteUrl };
+}
+
+export function extractFoodDumpFormat(caption = '', location = '', dishLabel = '') {
+  const cleanCity = (String(location || '').split(',')[0].trim() || 'city');
+  const citySlug = cleanCity.toLowerCase().replace(/[^a-z0-9]/g, '') || 'city';
+  const headline = dishLabel ? `${dishLabel.toUpperCase()}` : 'DISH NAME @ VENUE NAME';
+  return [
+    `Slide Overlay: ${headline}`,
+    `Caption: My ${cleanCity} food dump — saving the spots actually worth a revisit.`,
+    '.',
+    `#${citySlug}foodies #finedine #cafe #foodhopping #musttry`,
+    '.',
+    `[ ${cleanCity.toLowerCase()} food spots, heritage dining, hidden gems, sushi, grill, dessert, cocktail, follow for more ]`,
+  ].join('\n');
+}
+

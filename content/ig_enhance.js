@@ -5433,6 +5433,133 @@ function enhancePostComments() {
   const authorElTop = root.querySelector('header a[href^="/"]');
   const postAuthorTop = (authorElTop ? authorElTop.getAttribute('href').split('?')[0].split('/').filter(Boolean)[0] : getProfileUsernameFromPath()).toLowerCase();
 
+  const FOOD_KB_MODAL = [
+    { re: /\b(devilled?\s*crab|crab)\b/i, name: 'Devilled Crab', p1: 650, p2: 950, c2: '₹1,800–₹2,600', k: 480, p: 28, c: 18, f: 32, alg: ['Shellfish', 'Dairy', 'Gluten'], nv: true, swap: 'Greek yogurt + panko air-fry saves ~160 kcal', steps: ['Sauté onion, garlic & chilli in butter.', 'Fold in crab meat, mustard & Worcestershire.', 'Top with crumbs & cheese, broil until golden.'], groc: '250g crab meat, onion, garlic, butter, mustard, breadcrumbs, cheese, lime' },
+    { re: /\b(khao\s*suey|khau\s*suey|laksa)\b/i, name: 'Khao Suey', p1: 520, p2: 780, c2: '₹1,500–₹2,200', k: 620, p: 26, c: 58, f: 30, alg: ['Egg', 'Peanuts', 'Gluten'], nv: false, swap: 'Light coconut milk + skip fried noodle crunch (-220 kcal)', steps: ['Simmer ginger, garlic & turmeric in coconut milk.', 'Add chicken or tofu 10m; pour over noodles.', 'Top with egg, peanuts & lime.'], groc: '200g noodles, 400ml coconut milk, ginger-garlic, turmeric, chicken/tofu, eggs, peanuts, lime' },
+    { re: /\b(sushi|salmon|tuna|avocado\s*roll|maki)\b/i, name: 'Sushi Roll (6–8 pcs)', p1: 680, p2: 1150, c2: '₹2,000–₹3,200', k: 360, p: 22, c: 44, f: 10, alg: ['Fish', 'Soy'], nv: true, swap: 'Light on spicy mayo or cucumber wrap (-140 kcal)', steps: ['Season sushi rice with rice vinegar.', 'Roll with salmon/tuna & avocado in nori.', 'Slice wet, serve with soy & wasabi.'], groc: 'Sushi rice, nori, 150g salmon/tuna, avocado, cucumber, rice vinegar, soy sauce' },
+    { re: /\b(skewer|kebab|kabab|tikka|bbq\s*chicken)\b/i, name: 'BBQ Chicken Skewers', p1: 450, p2: 720, c2: '₹1,400–₹2,000', k: 390, p: 38, c: 16, f: 18, alg: ['Dairy'], nv: true, swap: 'Chicken breast + hung curd marinade = 42g protein (~310 kcal)', steps: ['Marinate chicken in yogurt, paprika, garlic & lemon 30m.', 'Grill or air-fry 12–14m at 200°C with peppers.', 'Serve with warm flatbread & mint chutney.'], groc: '300g chicken, Greek yogurt, smoked paprika, lemon, bell pepper, flatbread' },
+    { re: /\b(mutton|lamb|kosha|curry)\b/i, name: 'Spiced Mutton Curry', p1: 580, p2: 890, c2: '₹1,500–₹2,400', k: 590, p: 32, c: 14, f: 44, alg: [], nv: true, swap: 'Trim fat & use 1 tbsp mustard oil (-180 kcal)', steps: ['Marinate mutton with yogurt, turmeric & mustard oil.', 'Caramelize onions, add spices & mutton.', 'Slow-braise 45–60m until tender.'], groc: '350g mutton, 3 onions, mustard oil, ginger-garlic, yogurt, garam masala' },
+    { re: /\b(chocolate\s*cake|cake|brownie|tiramisu|dessert)\b/i, name: 'Artisan Chocolate Cake', p1: 350, p2: 620, c2: '₹900–₹1,600', k: 460, p: 6, c: 54, f: 25, alg: ['Dairy', 'Gluten', 'Egg'], nv: false, swap: 'Share 1 slice for two + black coffee (~230 kcal/half)', steps: ['Melt 70% dark chocolate + butter.', 'Fold into eggs, sugar, flour & cocoa.', 'Bake 22m at 175°C, chill & glaze.'], groc: '150g dark chocolate, butter, eggs, sugar, flour, cocoa powder' },
+    { re: /\b(cocktail|achar|negroni|mojito|margarita|gin)\b/i, name: 'Craft Cocktail', p1: 550, p2: 900, c2: '₹2,000–₹3,200', k: 210, p: 0, c: 18, f: 0, alg: ['Alcohol'], nv: false, swap: 'Soda lengthener / zero-proof base (~60–110 kcal)', steps: ['Shake 45ml spirit, 20ml citrus & 15ml spiced syrup with ice.', 'Double-strain into chilled glass & garnish.'], groc: '45ml spirit/botanical base, lime, spiced syrup, ice' },
+    { re: /\b(cold\s*brew|coffee|espresso|latte|matcha)\b/i, name: 'Specialty Cold Brew', p1: 240, p2: 420, c2: '₹700–₹1,200', k: 75, p: 1, c: 16, f: 0, alg: [], nv: false, swap: 'Unsweetened or tender coconut water (<80 kcal)', steps: ['Steep 60g coarse coffee in 500ml cold water 14–16h.', 'Filter & pour over ice or inside tender coconut.'], groc: '60g coffee, 1 tender coconut or 500ml water, ice' },
+  ];
+
+  const openFoodIntelCard = (modalDialog, mBar, captionText, postAuthorTop) => {
+    const existingCard = modalDialog.querySelector('.ig-insights-food-card');
+    if (existingCard) { existingCard.remove(); return; }
+    const locEl = modalDialog.querySelector('a[href*="/explore/locations/"]');
+    const locText = (locEl?.textContent || '').trim();
+    const alts = Array.from(modalDialog.querySelectorAll('img[alt]')).map((i) => i.alt || '').join(' ');
+    const rules = Array.isArray(cachedState?.dietaryRules) ? cachedState.dietaryRules : [];
+    const renderFoodCard = (queryStr) => {
+      const atM = queryStr.match(/([A-Za-z0-9'&\-\s]{2,32})\s*@\s*([A-Za-z0-9'&\-\s]{2,32})/);
+      const dishName = atM ? atM[1].trim() : (FOOD_KB_MODAL.find((x) => x.re.test(queryStr))?.name || 'Signature Dish');
+      const venueName = atM ? atM[2].trim() : (locText || postAuthorTop);
+      const item = FOOD_KB_MODAL.find((x) => x.re.test(`${dishName} ${captionText} ${alts}`)) || {
+        name: dishName, p1: 380, p2: 680, c2: '₹1,200–₹1,800', k: 440, p: 18, c: 46, f: 20, alg: ['Dairy'], nv: /\b(chicken|mutton|fish|crab|egg|salmon|tuna)\b/i.test(queryStr),
+        swap: 'Sauce on the side & extra greens (-150 kcal)', steps: ['Prep fresh protein/veg & aromatics.', 'Sear with spices & glaze.', 'Plate warm with citrus & herbs.'], groc: '250g main protein/veg, onion, garlic, herbs, lime, spices',
+      };
+      const fine = /\b(finedine|mocambo|olterra|peter\s*hu|bonne\s*femme|taj|oberoi)\b/i.test(`${venueName} ${captionText}`) ? 1.15 : 1;
+      const pMin = Math.round((item.p1 * fine) / 10) * 10;
+      const pMax = Math.round((item.p2 * fine) / 10) * 10;
+      const avoid = (rules.includes('Vegetarian') && item.nv) || (rules.includes('No Shellfish') && item.alg.includes('Shellfish')) || (rules.includes('Alcohol-Free') && item.alg.includes('Alcohol'));
+      const mod = !avoid && ((rules.includes('Gluten-Free') && item.alg.includes('Gluten')) || (rules.includes('High Protein') && item.p < 20) || (rules.includes('Low Sugar') && item.c >= 45));
+      const guard = avoid ? '🔴 Avoid' : mod ? '🟡 Ask/Modify' : '🟢 Fits Diet';
+      const city = locText.split(',')[0].trim() || (/kolkata/i.test(captionText) ? 'Kolkata' : 'Your City');
+      const card = modalDialog.querySelector('.ig-insights-food-card') || document.createElement('div');
+      card.className = 'ig-insights-food-card';
+      card.style.cssText = 'margin:8px 12px;padding:10px 12px;border-radius:10px;background:#18181b;border:1px solid rgba(255,255,255,0.14);font-size:12px;color:#e4e4e7;display:flex;flex-direction:column;gap:7px;';
+      card.textContent = '';
+      const topRow = document.createElement('div');
+      topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;';
+      const titleEl = document.createElement('strong');
+      titleEl.textContent = `🍽 Food & Place Intel (${city})`;
+      const guardPill = document.createElement('span');
+      guardPill.style.cssText = 'padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.08);font-size:11px;';
+      guardPill.textContent = guard;
+      topRow.append(titleEl, guardPill);
+
+      const qRow = document.createElement('div');
+      qRow.style.cssText = 'display:flex;gap:6px;';
+      const qIn = document.createElement('input');
+      qIn.type = 'text';
+      qIn.value = `${dishName} @ ${venueName}`;
+      qIn.style.cssText = 'flex:1;background:#09090b;color:#fff;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:4px 8px;font-size:12px;';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'ig-insights-modal-btn';
+      upBtn.textContent = 'Update';
+      upBtn.addEventListener('click', () => renderFoodCard(qIn.value));
+      qRow.append(qIn, upBtn);
+
+      const statsEl = document.createElement('div');
+      statsEl.textContent = `💰 ₹${pMin}–₹${pMax} (For 2: ${item.c2}) · 🔥 ${item.k} kcal (P ${item.p}g · C ${item.c}g · F ${item.f}g) · 🚶 ${Math.max(10, Math.round(item.k / 4.5))}m walk`;
+      card.append(topRow, qRow, statsEl);
+
+      if (item.alg.length) {
+        const algEl = document.createElement('div');
+        algEl.style.color = '#fbbf24';
+        algEl.textContent = `⚠ Allergens: ${item.alg.join(', ')}`;
+        card.appendChild(algEl);
+      }
+      const swapEl = document.createElement('div');
+      swapEl.style.color = '#a1a1aa';
+      swapEl.textContent = `Swap: ${item.swap}`;
+      const recEl = document.createElement('div');
+      recEl.style.color = '#a1a1aa';
+      recEl.textContent = `Recipe: ${item.steps.join(' ')}`;
+      card.append(swapEl, recEl);
+      const actRow = document.createElement('div');
+      actRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+      const mapBtn = document.createElement('button');
+      mapBtn.type = 'button';
+      mapBtn.className = 'ig-insights-modal-btn';
+      mapBtn.textContent = '🗺 Open Food Map';
+      mapBtn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/food' });
+      });
+      const grocBtn = document.createElement('button');
+      grocBtn.type = 'button';
+      grocBtn.className = 'ig-insights-modal-btn';
+      grocBtn.textContent = '📋 Groceries';
+      grocBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(`${dishName} Groceries: ${item.groc}`); showInsightsToast('📋 Copied grocery list'); } catch {}
+      });
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'ig-insights-modal-btn';
+      saveBtn.textContent = '🔖 Save Spot';
+      saveBtn.addEventListener('click', async () => {
+        try {
+          const res = await chrome.storage.local.get(STORAGE_KEY);
+          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [] }], activeAccountId: 'default' };
+          cur.foodBucketList = Array.isArray(cur.foodBucketList) ? cur.foodBucketList : [];
+          cur.foodBucketList.unshift({ id: `food_${Date.now()}`, dish: dishName, venue: venueName, city, priceRange: `₹${pMin} – ₹${pMax}`, priceMid: Math.round((pMin + pMax) / 2), kcal: item.k, savedAt: Date.now() });
+          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+          showInsightsToast(`🔖 Saved ${dishName} @ ${venueName} (${city})`);
+        } catch {}
+      });
+      const stealBtn = document.createElement('button');
+      stealBtn.type = 'button';
+      stealBtn.className = 'ig-insights-modal-btn';
+      stealBtn.textContent = '✨ Steal Format';
+      stealBtn.addEventListener('click', async () => {
+        try {
+          const tpl = `My ${city} food dump — spots that never miss.\n.\nOverlay: "${dishName.toUpperCase()} @ ${venueName.toUpperCase()}"\n.\n#${city.toLowerCase().replace(/\s+/g, '')}foodies #finedine #foodhopping #musttry\n.\n[ ${city.toLowerCase()} food spots, hidden gems, signature dishes, dessert, must try ]`;
+          const res = await chrome.storage.local.get(STORAGE_KEY);
+          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [] }], activeAccountId: 'default' };
+          cur.captionDraft = tpl;
+          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+          showInsightsToast('✨ Food-dump format sent to Toolkit Caption Draft');
+        } catch {}
+      });
+      actRow.append(mapBtn, grocBtn, saveBtn, stealBtn);
+      card.appendChild(actRow);
+      if (!card.parentElement) mBar.insertAdjacentElement('afterend', card);
+    };
+    renderFoodCard(`${captionText} ${alts} ${locText}`);
+  };
+
   // Post Modal Mini-Bar: Post ER %, Caption Craft (word count), and 1-click Craft / Flag
   const modalHeader = root.querySelector('header');
   if (modalHeader && postAuthorTop) {
@@ -5553,7 +5680,16 @@ function enhancePostComments() {
         } catch {}
       });
 
-      mBar.append(flagBtn);
+      const foodBtn = document.createElement('button');
+      foodBtn.type = 'button';
+      foodBtn.className = 'ig-insights-modal-btn';
+      foodBtn.textContent = '🍽 Food';
+      foodBtn.title = 'Food & Place Intel: ₹ Price, Location, Calories, Recipe & Save Spot';
+      foodBtn.addEventListener('click', () => {
+        openFoodIntelCard(modalDialog, mBar, captionText, postAuthorTop);
+      });
+
+      mBar.append(foodBtn, flagBtn);
       const headerRow = modalHeader.parentElement;
       const insertAnchor = (headerRow && getComputedStyle(headerRow).display === 'flex' && getComputedStyle(headerRow).flexDirection !== 'column')
         ? headerRow
@@ -6694,7 +6830,82 @@ function enhanceReelsOverlay() {
   });
 }
 
+function applyZenModeTargets() {
+  if (!currentPrefs.zenMode) {
+    document.querySelectorAll('[data-ig-zen-count], [data-ig-zen-scoped]').forEach((el) => {
+      delete el.dataset.igZenCount;
+      delete el.dataset.igZenScoped;
+    });
+    return;
+  }
+
+  const tagNumericLeaf = (container) => {
+    if (!container || container.querySelector('img, canvas')) return false;
+    const leaves = Array.from(container.querySelectorAll('span')).filter((sp) => (
+      sp.children.length === 0 && /^[\d.,]+\s*[kmb]?$/i.test((sp.textContent || '').trim())
+    ));
+    if (leaves.length > 0) {
+      leaves.forEach((sp) => { sp.dataset.igZenCount = '1'; });
+      container.dataset.igZenScoped = '1';
+      return true;
+    }
+    return false;
+  };
+
+  // 1. Profile header follower/following counts (never touch Story Highlights or "Followed by..." mutuals)
+  const header = document.querySelector('main header');
+  if (header) {
+    header.querySelectorAll('a[href*="/followers/"]:not([href*="mutual"]), a[href*="/following/"]').forEach((a) => {
+      if (a.closest('.ig-insights-profile-bar, .ig-insights-intel-card') || a.querySelector('img, canvas')) return;
+      if (/^Followed by\b/i.test((a.innerText || '').trim())) return;
+      if (!tagNumericLeaf(a)) {
+        a.dataset.igZenCount = '1';
+      }
+    });
+    header.querySelectorAll('ul:not(:has(img)):not(:has(canvas)) li:nth-child(2), ul:not(:has(img)):not(:has(canvas)) li:nth-child(3)').forEach((li) => {
+      if (li.closest('.ig-insights-profile-bar, .ig-insights-intel-card') || li.querySelector('img, canvas')) return;
+      if (/^Followed by\b/i.test((li.innerText || '').trim())) return;
+      if (!tagNumericLeaf(li)) {
+        li.dataset.igZenCount = '1';
+      }
+    });
+  }
+
+  // 2. Post & Modal like counts ("923 others", "1,204 likes") — never blur liker mini-avatars or "Liked by username"
+  document.querySelectorAll('a[href*="/liked_by/"]').forEach((a) => {
+    if (a.querySelector('img, canvas')) return;
+    const txt = (a.innerText || '').trim();
+    if (/^[\d.,]+\s*[kmb]?\s*(likes?|others?)$/i.test(txt) || /^[\d.,]+\s*[kmb]?$/i.test(txt)) {
+      a.dataset.igZenCount = '1';
+    } else {
+      a.dataset.igZenScoped = '1';
+      a.querySelectorAll('span').forEach((sp) => {
+        if (sp.children.length === 0 && /^[\d.,]+\s*[kmb]?\s*(likes?|others?)$/i.test((sp.textContent || '').trim())) {
+          sp.dataset.igZenCount = '1';
+        }
+      });
+    }
+  });
+
+  document.querySelectorAll('article section span, article section button, div[role="dialog"] section span, div[role="dialog"] section button').forEach((el) => {
+    if (el.children.length > 0 || el.closest('.ig-insights-modal-bar, .ig-insights-food-card, .ig-insights-comment-bar')) return;
+    const txt = (el.textContent || '').trim();
+    if (/^[\d.,]+\s*[kmb]?\s+(likes?|views?|plays?)$/i.test(txt)) {
+      el.dataset.igZenCount = '1';
+    }
+  });
+
+  // 3. Reel & Grid view/like count overlays (skip our own .ig-insights-grid-badge)
+  document.querySelectorAll('main a[href*="/reel/"] span, main a[href*="/p/"] span').forEach((sp) => {
+    if (sp.children.length > 0 || sp.closest('.ig-insights-grid-badge, .ig-insights-media-bar')) return;
+    if (/^\d[\d.,]*\s*[kmb]?$/i.test((sp.textContent || '').trim())) {
+      sp.dataset.igZenCount = '1';
+    }
+  });
+}
+
 function scanMediaElements() {
+  applyZenModeTargets();
   document.querySelectorAll('main article').forEach((art) => {
     const a = art.querySelector('header a[href^="/"], a[href^="/"]');
     const author = (a?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean)[0]?.toLowerCase() || '';

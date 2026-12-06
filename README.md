@@ -1,8 +1,8 @@
-# Social PA & IG Insights — Jarvis Creator Suite (v15.0.0)
+# Social PA & IG Insights — Jarvis Creator Suite (v16.0.0)
 
 [![CI](https://github.com/archiboltmusk/ig-insights/actions/workflows/ci.yml/badge.svg)](https://github.com/archiboltmusk/ig-insights/actions/workflows/ci.yml)
 
-**Social PA & IG Insights** is a **100% local, policy-compliant Chrome Manifest V3 extension** designed to level up every part of your Instagram game — combining **On-Page Profile & ER Audits**, a **3-Tab Creator Studio (`Alt+I`)**, **Jarvis Autonomous PA (`Cmd+Shift+J`)**, **Brand-Safety / PR Risk Guards**, and **Meta-Export Unfollower Tracking** with zero OAuth logins, zero external servers, and zero automated bot actions.
+**Social PA & IG Insights** is a **100% local, policy-compliant Chrome Manifest V3 extension** designed to level up every part of your Instagram game — combining **On-Page Profile & ER Audits**, **Food & Place Intel (`🍽 Food` + `#/food`)**, a **3-Tab Creator Studio (`Alt+I`)**, **Jarvis Autonomous PA (`Cmd+Shift+J`)**, **Brand-Safety / PR Risk Guards**, and **Meta-Export Unfollower Tracking** with zero OAuth logins, zero external servers, and zero automated bot actions.
 
 🌐 **Website:** https://archiboltmusk.github.io/ig-insights/ *(enable GitHub Pages from `main` → `/docs`)*  
 📦 **Direct Download:** [`dist/ig-insights-v15.0.0.zip`](dist/ig-insights-v15.0.0.zip)

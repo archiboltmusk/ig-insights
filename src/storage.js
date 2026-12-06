@@ -89,6 +89,8 @@ const DEFAULT_STATE = {
   aiApiKey: '',
   activityLog: {},
   dismissedPaTips: {},
+  foodBucketList: [],
+  dietaryRules: [],
   weeklyReminder: false,
   jarvisPrefs: {
     morningBriefEnabled: true,
@@ -184,6 +186,8 @@ export function normalizeState(raw) {
     aiApiKey: typeof raw.aiApiKey === 'string' ? raw.aiApiKey : '',
     activityLog: raw.activityLog && typeof raw.activityLog === 'object' ? raw.activityLog : {},
     dismissedPaTips: raw.dismissedPaTips && typeof raw.dismissedPaTips === 'object' ? raw.dismissedPaTips : {},
+    foodBucketList: Array.isArray(raw.foodBucketList) ? raw.foodBucketList : [],
+    dietaryRules: Array.isArray(raw.dietaryRules) ? raw.dietaryRules : [],
     paceSettings: raw.paceSettings && typeof raw.paceSettings === 'object' ? raw.paceSettings : {
       preset: 'careful',
       minWaitSec: 8,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown } from '../src/pa.js';
+import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat } from '../src/pa.js';
 import { generatePaStrategy, generateCrossPlatformPack } from '../src/ai.js';
 import { parseInstagramExportFiles } from '../src/parser.js';
 
@@ -134,4 +134,39 @@ test('computePersonalPaBrief honors 7-day dismissedPaTips cooldown', () => {
     now
   );
   assert.ok(!brief.prSuggestions.some((s) => s.id === 'pr_risk_cleanup'));
+});
+
+test('Food & Place Intel parses Dish @ Venue, estimates price/calories, checks dietary rules, and builds crawl routes', () => {
+  const parsed = parseFoodPostContext({
+    location: 'Kolkata',
+    caption: 'DEVILLED CRAB @ MOCAMBO #kolkatafoodies',
+  });
+  assert.equal(parsed.city, 'Kolkata');
+  assert.equal(parsed.dish, 'DEVILLED CRAB');
+  assert.equal(parsed.venue, 'MOCAMBO');
+  assert.equal(parsed.isFoodPost, true);
+
+  const intel = estimateFoodIntel({
+    dish: parsed.dish,
+    venue: parsed.venue,
+    city: parsed.city,
+    dietaryRules: ['No Shellfish'],
+  });
+  assert.match(intel.priceRange, /₹/);
+  assert.ok(intel.kcal > 0);
+  assert.equal(intel.guardrail.status, 'avoid');
+  assert.match(intel.links.mapsUrl, /google\.com\/maps/);
+  assert.ok(intel.steps.length >= 4);
+
+  const crawl = buildFoodCrawlRoute([
+    { venue: 'Mocambo', priceMid: 850 },
+    { venue: 'Peter Hu', priceMid: 700 },
+    { venue: 'Olterra', priceMid: 800 },
+  ], 'Kolkata');
+  assert.equal(crawl.stops.length, 3);
+  assert.equal(crawl.totalBudgetInr, 2350);
+  assert.match(crawl.mapsRouteUrl, /waypoints=/);
+
+  const tpl = extractFoodDumpFormat('Again my food dump', 'Kolkata', 'DEVILLED CRAB @ MOCAMBO');
+  assert.match(tpl, /#kolkatafoodies/);
 });
