@@ -7227,8 +7227,8 @@ function scanMediaElements() {
   });
 
   // Scan Home Feed & Right Sidebar "Suggested for you" rows (PR/profanity guard, Doc tag, My Filters)
-  document.querySelectorAll('main button, aside button').forEach((sBtn) => {
-    if (sBtn.closest('header, article, .ig-insights-profile-bar, .ig-insights-intel-card, .ig-insights-drawer') || sBtn.dataset.igInsightsSideSug) return;
+  document.querySelectorAll('button').forEach((sBtn) => {
+    if (sBtn.closest('header, nav, article, div[role="dialog"], .ig-insights-profile-bar, .ig-insights-intel-card, .ig-insights-drawer, .ig-insights-home-todo') || sBtn.dataset.igInsightsSideSug) return;
     if (!/^Follow$/i.test((sBtn.textContent || '').trim())) return;
     sBtn.dataset.igInsightsSideSug = '1';
     const card = sBtn.closest('li, div[role="listitem"]') || sBtn.parentElement?.parentElement;
@@ -7302,6 +7302,93 @@ function scanMediaElements() {
   renderLiveCheckBar();
   enhanceFeedAndSuggestedTags();
   enhanceReelsOverlay();
+  renderHomeLifeTodoWidget();
+}
+
+function renderHomeLifeTodoWidget() {
+  if (window.location.pathname !== '/' && window.location.pathname !== '') return;
+  const host = Array.from(document.querySelectorAll('div, aside')).find((el) => {
+    const t = el.innerText || '';
+    const r = el.getBoundingClientRect();
+    return t.includes('Suggested for you') && r.width >= 240 && r.width <= 420 && r.left > window.innerWidth * 0.5;
+  });
+  if (!host || host.querySelector('.ig-insights-home-todo')) return;
+
+  const box = document.createElement('div');
+  box.className = 'ig-insights-home-todo';
+  box.style.cssText = 'margin-top:14px;padding:12px 14px;border-radius:12px;background:#121316;border:1px solid rgba(255,255,255,0.1);color:#e4e4e7;font-size:12px;';
+
+  const head = document.createElement('div');
+  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;';
+  const title = document.createElement('strong');
+  title.textContent = '📋 Daily Life & IG To-Do';
+  const aiBtn = document.createElement('button');
+  aiBtn.type = 'button';
+  aiBtn.className = 'ig-insights-intel-chip';
+  aiBtn.textContent = '✨ AI Daily';
+  aiBtn.title = 'Refresh daily life & creator to-do list using Chrome Built-in AI';
+  head.append(title, aiBtn);
+
+  const list = document.createElement('div');
+  list.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
+
+  const defaultItems = [
+    ['workout', '🏋️ Workout + 8k–10k steps'],
+    ['nutrition', '🥩 High protein + 3L water'],
+    ['skincare', '🧴 AM SPF 50 + PM skincare'],
+    ['sleep', '😴 7.5h+ sleep · 45m offline AM'],
+    ['create', '🎬 Ship 1 Reel / Carousel + reply 60m'],
+  ];
+
+  const renderItems = async (customItems = null) => {
+    list.replaceChildren();
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const accs = cachedState?.accounts || [];
+    const acc = accs.find((a) => a.id === cachedState?.activeAccountId) || accs[0];
+    const done = acc?.lifeHabits?.date === todayKey && Array.isArray(acc.lifeHabits.completed) ? acc.lifeHabits.completed : [];
+    const items = customItems || (acc?.aiDailyTodos?.date === todayKey && Array.isArray(acc.aiDailyTodos.items) ? acc.aiDailyTodos.items : defaultItems);
+    for (const [k, lbl] of items) {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = done.includes(k);
+      chk.addEventListener('change', async () => {
+        await autoMarkLifeProgress({ habit: k });
+      });
+      const txt = document.createElement('span');
+      txt.textContent = lbl;
+      row.append(chk, txt);
+      list.appendChild(row);
+    }
+  };
+  renderItems();
+
+  aiBtn.addEventListener('click', async () => {
+    aiBtn.textContent = '✨ …';
+    const raw = await generateOnDeviceReplies('Daily physique, skincare, focus, and Instagram Reel growth checklist for a creator', [
+      '🏋️ 45m strength + 9k steps | 🥩 1.6g/kg protein + 3L water | 🧴 SPF 50 + clean grooming',
+    ]);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const parsed = raw[0]?.includes('|')
+      ? raw[0].split('|').map((s, i) => [`ai_${i}`, s.trim()]).filter(([, s]) => s)
+      : defaultItems;
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY];
+      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
+      if (acc) {
+        acc.aiDailyTodos = { date: todayKey, items: parsed };
+        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      }
+    } catch {}
+    aiBtn.textContent = '✨ AI Daily';
+    renderItems(parsed);
+    showInsightsToast('✨ Updated Daily Life & IG To-Do');
+  });
+
+  box.append(head, list);
+  host.appendChild(box);
 }
 
 async function syncFromStorage() {
