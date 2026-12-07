@@ -915,6 +915,51 @@ function matchesCustomFilter(text = '') {
   return '';
 }
 
+async function autoMarkLifeProgress({ habit = '', mission = null } = {}) {
+  try {
+    const res = await chrome.storage.local.get(STORAGE_KEY);
+    const cur = res[STORAGE_KEY];
+    const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
+    if (!acc) return;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    let changed = false;
+    if (habit) {
+      const lh = acc.lifeHabits || {};
+      const completed = lh.date === todayKey && Array.isArray(lh.completed) ? [...lh.completed] : [];
+      if (!completed.includes(habit)) {
+        completed.push(habit);
+        acc.lifeHabits = { ...lh, date: todayKey, completed };
+        changed = true;
+      }
+    }
+    if (mission !== null && Number.isFinite(Number(mission))) {
+      const dm = acc.dailyMissions || {};
+      const completedM = dm.date === todayKey && Array.isArray(dm.completed) ? [...dm.completed] : [];
+      if (!completedM.includes(Number(mission))) {
+        completedM.push(Number(mission));
+        acc.dailyMissions = { date: todayKey, completed: completedM };
+        changed = true;
+      }
+    }
+    if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+  } catch {}
+}
+
+async function generateOnDeviceReplies(contextText, fallbacks = []) {
+  try {
+    const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
+    if (lm && typeof lm.create === 'function') {
+      const session = await lm.create();
+      const raw = await session.prompt(
+        `Write 3 short, friendly, natural Instagram replies (max 10 words each) separated by | for this post context:\n"${String(contextText || '').slice(0, 220)}"`
+      );
+      const parts = String(raw || '').split('|').map((s) => s.trim()).filter(Boolean).slice(0, 3);
+      if (parts.length > 0) return parts;
+    }
+  } catch {}
+  return fallbacks;
+}
+
 function detectPrRiskSignals(stats, altTexts = '', grid = null, isFollower = false) {
   const hasSplitAlts = Boolean(grid && (grid.recentAlts || grid.legacyAlts));
   const activeAlts = hasSplitAlts
@@ -5906,6 +5951,7 @@ function enhancePostComments() {
         await chrome.storage.local.set({ [STORAGE_KEY]: cur });
         saveHookBtn.textContent = '✓ Saved';
         showInsightsToast('🎵 Saved hook & audio to Swipe Vault');
+        autoMarkLifeProgress({ mission: 2 });
       } catch {}
     });
     bar.appendChild(saveHookBtn);
@@ -5954,10 +6000,41 @@ function enhancePostComments() {
         await chrome.storage.local.set({ [STORAGE_KEY]: cur });
         addLeadDealBtn.textContent = '✓ Added';
         showInsightsToast(`💼 Added @${leadHandle} to Brand Deals`);
+        autoMarkLifeProgress({ mission: 0 });
       } catch {}
     });
     bar.appendChild(addLeadDealBtn);
   }
+
+  const aiReplyBtn = document.createElement('button');
+  aiReplyBtn.type = 'button';
+  aiReplyBtn.className = 'ig-insights-intel-chip';
+  aiReplyBtn.textContent = '✨ AI Replies';
+  aiReplyBtn.title = 'Generate 3 quick replies using Chrome Built-in AI (or offline fallback)';
+  aiReplyBtn.addEventListener('click', async () => {
+    aiReplyBtn.textContent = '✨ Thinking…';
+    const replies = await generateOnDeviceReplies(capText, [
+      'Appreciate you! Which part helped most?',
+      'Thanks for the love — DM me if you want the checklist!',
+      '100% agree, glad this resonated 🙌',
+    ]);
+    aiReplyBtn.remove();
+    replies.forEach((r) => {
+      const rChip = document.createElement('button');
+      rChip.type = 'button';
+      rChip.className = 'ig-insights-intel-chip good';
+      rChip.textContent = `💬 ${r.slice(0, 32)}${r.length > 32 ? '…' : ''}`;
+      rChip.title = `Click to copy: ${r}`;
+      rChip.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(r);
+          showInsightsToast('💬 Copied AI reply');
+        } catch {}
+      });
+      bar.appendChild(rChip);
+    });
+  });
+  bar.appendChild(aiReplyBtn);
 
   const filterModes = [['all', 'All'], ['questions', '❓ Questions'], ['mutuals', 'Mutuals']];
   let activeCommentFilter = 'all';
@@ -7777,6 +7854,7 @@ async function toggleCreatorDrawer() {
     try {
       await navigator.clipboard.writeText(joined);
       copyBioBtn.textContent = 'Copied Bio!';
+      autoMarkLifeProgress({ habit: 'create', mission: 1 });
       setTimeout(() => { copyBioBtn.textContent = 'Copy 3-Line Bio'; }, 1200);
     } catch {}
   });

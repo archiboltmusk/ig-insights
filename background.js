@@ -113,10 +113,12 @@ async function runJarvisAutopilot(forceNotify = false) {
       ? state.jarvisPrefs.autoDraftTopics
       : ['Creator growth workflow', 'Behind-the-scenes lessons', 'Quick actionable tip'];
     const existingUnused = (activeAcc.jarvisQueue || []).filter((q) => !q.used);
+    const swipeTopic = activeAcc.swipeVault?.[0]?.hook ? String(activeAcc.swipeVault[0].hook).slice(0, 80) : '';
+    const effectiveTopics = swipeTopic ? [swipeTopic, ...topics] : topics;
     const needed = Math.max(0, 3 - existingUnused.length);
     const newDrafts = [];
     for (let i = 0; i < needed; i += 1) {
-      const topic = topics[(existingUnused.length + i) % topics.length];
+      const topic = effectiveTopics[(existingUnused.length + i) % effectiveTopics.length];
       try {
         const res = await generateCrossPlatformPack(topic, state.aiApiKey, { bioDraft: state.bioDraft });
         newDrafts.push({
