@@ -9161,9 +9161,39 @@ function startElementZapper() {
 }
 
 document.addEventListener('keydown', (e) => {
+  const tag = (e.target?.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+
   if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyZ') {
     e.preventDefault();
     startElementZapper();
+    return;
+  }
+  if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyC') {
+    e.preventDefault();
+    togglePrefKey('cleanView').then(() => {
+      showInsightsToast(currentPrefs.cleanView ? '🧼 Clean View: ON' : '🧼 Clean View: OFF');
+    });
+    return;
+  }
+  if (!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === 'j' || e.key === 'k') && (window.location.pathname === '/' || window.location.pathname === '')) {
+    const arts = Array.from(document.querySelectorAll('main article')).filter((a) => a.style.display !== 'none');
+    if (arts.length) {
+      e.preventDefault();
+      const curIdx = arts.findIndex((a) => a.getBoundingClientRect().top >= -40);
+      const nextIdx = e.key === 'j'
+        ? Math.min(arts.length - 1, Math.max(0, curIdx + 1))
+        : Math.max(0, (curIdx <= 0 ? 1 : curIdx) - 1);
+      arts[nextIdx]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return;
+  }
+  if (!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.key === 's' && getProfileUsernameFromPath()) {
+    const saveBtn = document.querySelector('.ig-insights-profile-bar button[title*="Watchlist"]');
+    if (saveBtn) {
+      e.preventDefault();
+      saveBtn.click();
+    }
   }
 });
 
