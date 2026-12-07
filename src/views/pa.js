@@ -395,6 +395,13 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
           <span>🏆 Best-Life &amp; Creator Operating System</span>
           <span class="badge badge-success" style="font-size:12px;">Today: ${pct}% (${completed.length}/${habits.length}) · 🔥 ${streak}d Streak</span>
         </div>
+        <div style="display:flex; gap:4px; align-items:center; margin-bottom:10px;" title="7-Day Integrity & Focus Streak">
+          ${Array.from({ length: 7 }, (_, i) => {
+            const active = i < Math.min(7, streak || (pct === 100 ? 1 : 0));
+            return `<span style="width:18px;height:8px;border-radius:3px;background:${active ? '#10b981' : 'rgba(255,255,255,0.1)'};display:inline-block;"></span>`;
+          }).join('')}
+          <span class="user-meta" style="margin-left:6px;">7-Day Integrity Streak</span>
+        </div>
         <p class="user-meta" style="margin:0 0 12px;">Great content documents a great life. Lock in your bare-minimum physique, skin, focus, and clean-PR habits daily.</p>
         <div class="user-list" style="margin-bottom:14px;">
           ${habits.map(([key, label]) => `

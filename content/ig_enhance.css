@@ -1390,6 +1390,18 @@ html.ig-insights-dim-notback main article[data-ig-insights-notback="1"] {
   transition: opacity 0.15s ease;
 }
 
+/* Dopamine-Trap Visual Desaturator */
+html.ig-insights-calm-explore main a[href*="/p/"] img,
+html.ig-insights-calm-explore main a[href*="/reel/"] img {
+  filter: grayscale(0.85) opacity(0.75);
+  transition: filter 0.2s ease;
+}
+
+html.ig-insights-calm-explore main a[href*="/p/"]:hover img,
+html.ig-insights-calm-explore main a[href*="/reel/"]:hover img {
+  filter: none;
+}
+
 html.ig-insights-dim-notback main article[data-ig-insights-notback="1"]:hover {
   opacity: 1;
 }

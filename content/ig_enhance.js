@@ -37,6 +37,7 @@ const CLASS_MAP = {
   hideSponsored: 'ig-insights-hide-sponsored',
   autoBlurPr: 'ig-insights-auto-blur',
   hidePrFeed: 'ig-insights-hide-pr-feed',
+  calmExplore: 'ig-insights-calm-explore',
 };
 
 let currentPrefs = {
@@ -65,6 +66,7 @@ let currentPrefs = {
   ignorePinned: false,
   customFiltersText: '',
   zappedSelectors: [],
+  calmExplore: false,
   uiMode: 'studio',
   currency: 'USD',
   nichePreset: 'creator',
@@ -7332,6 +7334,12 @@ function renderHomeLifeTodoWidget() {
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
+  const progWrap = document.createElement('div');
+  progWrap.style.cssText = 'height:5px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;margin-bottom:10px;';
+  const progFill = document.createElement('div');
+  progFill.style.cssText = 'height:100%;width:0%;background:linear-gradient(90deg,#10b981,#34d399);transition:width 0.25s ease;';
+  progWrap.appendChild(progFill);
+
   const defaultItems = [
     ['workout', '🏋️ Workout + 8k–10k steps'],
     ['nutrition', '🥩 High protein + 3L water'],
@@ -7347,6 +7355,8 @@ function renderHomeLifeTodoWidget() {
     const acc = accs.find((a) => a.id === cachedState?.activeAccountId) || accs[0];
     const done = acc?.lifeHabits?.date === todayKey && Array.isArray(acc.lifeHabits.completed) ? acc.lifeHabits.completed : [];
     const items = customItems || (acc?.aiDailyTodos?.date === todayKey && Array.isArray(acc.aiDailyTodos.items) ? acc.aiDailyTodos.items : defaultItems);
+    const doneCount = items.filter(([k]) => done.includes(k)).length;
+    progFill.style.width = `${items.length ? Math.round((doneCount / items.length) * 100) : 0}%`;
     for (const [k, lbl] of items) {
       const row = document.createElement('label');
       row.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;';
@@ -7387,7 +7397,7 @@ function renderHomeLifeTodoWidget() {
     showInsightsToast('✨ Updated Daily Life & IG To-Do');
   });
 
-  box.append(head, list);
+  box.append(head, progWrap, list);
   host.appendChild(box);
 }
 
@@ -8254,6 +8264,16 @@ async function toggleCreatorDrawer() {
   addToggleRow(strictGuardBtn, 'Also require confirmation on amber PR Review profiles.');
   addToggleRow(guardSugBtn, 'Block accidental Likes on Suggested for you Reels/posts.');
   addToggleRow(hidePrBtn, 'Collapse flagged PR Risk posts in feed out of view.');
+
+  const calmBtn = document.createElement('button');
+  calmBtn.type = 'button';
+  calmBtn.className = 'ig-insights-pill-btn';
+  calmBtn.textContent = currentPrefs.calmExplore ? '🧘 Calm Explore: On' : '🧘 Calm Explore: Off';
+  calmBtn.addEventListener('click', async () => {
+    await togglePrefKey('calmExplore');
+    calmBtn.textContent = currentPrefs.calmExplore ? '🧘 Calm Explore: On' : '🧘 Calm Explore: Off';
+  });
+  addToggleRow(calmBtn, 'Desaturate Explore/grid thumbnails until hovered to reduce mindless scrolling.');
 
   const shieldHeader = document.createElement('div');
   shieldHeader.style.cssText = 'margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:600;color:#3dd6b5;';
