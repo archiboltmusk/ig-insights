@@ -5441,7 +5441,9 @@ function attachVideoControls(video) {
   });
 
   if (currentPrefs.videoPlayer) {
-    video.controls = true;
+    if (!window.location.pathname.startsWith('/reels')) {
+      video.controls = true;
+    }
 
     const bar = document.createElement('div');
     bar.className = 'ig-insights-video-bar';
@@ -7090,10 +7092,11 @@ function enhanceReelsOverlay() {
       }
     }
 
-    const followBtn = Array.from(row.parentElement?.querySelectorAll('button') || []).find(
+    const followBtn = Array.from(row.parentElement?.querySelectorAll('button, [role="button"]') || []).find(
       (b) => /^(Follow|Follow Back)$/i.test((b.textContent || '').trim())
     );
-    if (followBtn && !row.parentElement?.querySelector('.ig-insights-reels-pr-btn')) {
+    const anchorTarget = followBtn || a;
+    if (anchorTarget && !row.parentElement?.querySelector('.ig-insights-reels-pr-btn')) {
       const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
       const nearText = (a.closest('section, article, div')?.innerText || '').slice(0, 260);
       const setReelBlurState = (blurred) => {
@@ -7157,34 +7160,67 @@ function enhanceReelsOverlay() {
       aiBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
-        if (!lm || typeof lm.create !== 'function') {
-          showInsightsToast('Chrome Built-in AI unavailable — use ⚑ PR to flag manually');
-          return;
-        }
         aiBtn.textContent = '✨ ...';
+        const video = reelWrap?.querySelector('video');
+        let frameBlob = null;
+        let skinRatio = 0;
         try {
-          const session = await lm.create();
-          const raw = await session.prompt(
-            `Classify this Instagram Reel as RISK (thirst-trap, promo/OnlyFans/NSFW, engagement-bait) or SAFE. Reply with one word: RISK or SAFE.\nAccount: @${u}\nContext: "${nearText.slice(0, 220)}"`
-          );
-          const verdict = String(raw || '').trim().toUpperCase();
-          if (verdict.includes('RISK')) {
-            aiBtn.textContent = '✨ RISK';
-            await persistReelPrFlag();
-          } else {
+          if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 160;
+            canvas.height = Math.max(90, Math.round((video.videoHeight / video.videoWidth) * 160));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+              let skinPixels = 0;
+              const totalPixels = canvas.width * canvas.height;
+              for (let i = 0; i < imgData.length; i += 4) {
+                const r = imgData[i];
+                const g = imgData[i + 1];
+                const b = imgData[i + 2];
+                if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && (Math.max(r, g, b) - Math.min(r, g, b)) > 15) {
+                  skinPixels += 1;
+                }
+              }
+              skinRatio = skinPixels / totalPixels;
+              frameBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.75));
+            }
+          }
+        } catch {}
+
+        const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
+        if (lm && typeof lm.create === 'function') {
+          try {
+            const session = await lm.create({ expectedInputs: frameBlob ? [{ type: 'image' }, { type: 'text' }] : [{ type: 'text' }] }).catch(() => lm.create());
+            const promptText = `Classify this Instagram Reel as RISK (thirst-trap, cleavage/NSFW, promo/OnlyFans, engagement-bait) or SAFE. Reply with one word: RISK or SAFE.\nAccount: @${u}\nContext: "${nearText.slice(0, 220)}"`;
+            const raw = frameBlob
+              ? await session.prompt([{ role: 'user', content: [{ type: 'text', value: promptText }, { type: 'image', value: frameBlob }] }]).catch(() => session.prompt(promptText))
+              : await session.prompt(promptText);
+            const verdict = String(raw || '').trim().toUpperCase();
+            if (verdict.includes('RISK') || skinRatio >= 0.42) {
+              aiBtn.textContent = '✨ RISK';
+              await persistReelPrFlag();
+              return;
+            }
             aiBtn.textContent = '✨ Safe';
             showInsightsToast(`✨ AI: @${u} looks safe`);
-          }
-        } catch {
+            return;
+          } catch {}
+        }
+
+        if (skinRatio >= 0.42) {
+          aiBtn.textContent = '✨ RISK';
+          await persistReelPrFlag();
+        } else {
           aiBtn.textContent = '✨ AI';
-          showInsightsToast('AI check failed — use ⚑ PR to flag manually');
+          showInsightsToast('Chrome Built-in AI unavailable — use ⚑ PR or 👁 Blur manually');
         }
       });
 
-      followBtn.insertAdjacentElement('afterend', aiBtn);
-      followBtn.insertAdjacentElement('afterend', blurBtn);
-      followBtn.insertAdjacentElement('afterend', prBtn);
+      anchorTarget.insertAdjacentElement('afterend', aiBtn);
+      anchorTarget.insertAdjacentElement('afterend', blurBtn);
+      anchorTarget.insertAdjacentElement('afterend', prBtn);
     }
     if (followBtn && !followBtn.dataset.igInsightsReelsFollowBound) {
       followBtn.dataset.igInsightsReelsFollowBound = '1';
