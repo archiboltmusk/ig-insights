@@ -236,6 +236,52 @@ async function initPopup() {
     });
   }
   document.getElementById('open-import').addEventListener('click', () => openExtensionPath('index.html#/import'));
+
+  // 24h non-blocking update check for GitHub / sideloaded installs
+  (async () => {
+    try {
+      const curVer = chrome.runtime?.getManifest?.()?.version || '17.0.0';
+      const cacheKey = 'ig_insights_update_check';
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      let latestVer = cached && (Date.now() - cached.at < 86400000) ? cached.version : '';
+      if (!latestVer) {
+        const res = await fetch('https://raw.githubusercontent.com/archiboltmusk/ig-insights/main/manifest.json');
+        if (res.ok) {
+          const remote = await res.json();
+          latestVer = remote?.version || '';
+          localStorage.setItem(cacheKey, JSON.stringify({ version: latestVer, at: Date.now() }));
+        }
+      }
+      if (latestVer && latestVer !== curVer) {
+        const verEl = document.querySelector('.version');
+        if (verEl) {
+          const pill = document.createElement('a');
+          pill.href = 'https://github.com/archiboltmusk/ig-insights/releases/latest';
+          pill.target = '_blank';
+          pill.rel = 'noopener noreferrer';
+          pill.textContent = `⬆ v${latestVer}`;
+          pill.style.cssText = 'margin-left:6px;padding:2px 6px;border-radius:999px;background:rgba(59,130,246,0.2);color:#60a5fa;font-size:10px;font-weight:700;text-decoration:none;';
+          verEl.appendChild(pill);
+        }
+      }
+    } catch {}
+  })();
+
+  // Silent selector health watchdog on active instagram.com tab
+  (async () => {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query && bugBtn) {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id && /instagram\.com/i.test(tab.url || '')) {
+          const res = await chrome.tabs.sendMessage(tab.id, { type: 'IG_SELECTOR_HEALTH' });
+          if (res?.report && /\b(0|MISSING)\b/i.test(res.report)) {
+            bugBtn.textContent = '⚠ Selector Drift';
+            bugBtn.style.color = '#fbbf24';
+          }
+        }
+      }
+    } catch {}
+  })();
 }
 
 initPopup();
