@@ -7060,8 +7060,20 @@ function enhanceReelsOverlay() {
       const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
       const reelContentPr = classifyContentPrRisk(`${u} ${nearText}`);
       const reelAdultPr = /\b(moan(?:ing)?|yoni|tantric|(?:sensual|erotic|boob|pussy)\s*massage|boob(?:s|ies)?|pussy|fingering|horny|asmr\s*moan|onlyfans|lingerie|boudoir|nsfw)\b/i.test(`${u} ${nearText}`);
+      const toggleReelBlur = (wrap, forceBlur) => {
+        const video = wrap?.querySelector('video');
+        if (!video) return false;
+        const next = typeof forceBlur === 'boolean' ? forceBlur : wrap.dataset.igInsightsBlurred !== '1';
+        video.style.filter = next ? 'blur(22px) brightness(0.65)' : '';
+        video.style.transition = 'filter 0.2s ease';
+        wrap.dataset.igInsightsBlurred = next ? '1' : '0';
+        return next;
+      };
       if (knownPrRiskUsers.has(u) || reelContentPr || reelAdultPr) {
-        if (reelWrap) reelWrap.dataset.igInsightsPr = '1';
+        if (reelWrap) {
+          reelWrap.dataset.igInsightsPr = '1';
+          toggleReelBlur(reelWrap, true);
+        }
         badges.push(reelContentPr ? `⚠ ${reelContentPr.category}` : '⚠ PR');
         tone = 'warn';
       } else if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b|medicine|neet|usmle|pgimer|aiims)\b/i.test(nearText)) {
@@ -7082,19 +7094,22 @@ function enhanceReelsOverlay() {
       (b) => /^(Follow|Follow Back)$/i.test((b.textContent || '').trim())
     );
     if (followBtn && !row.parentElement?.querySelector('.ig-insights-reels-pr-btn')) {
-      const prBtn = document.createElement('button');
-      prBtn.type = 'button';
-      prBtn.className = 'ig-insights-intel-chip ig-insights-reels-pr-btn';
-      prBtn.style.cssText = 'margin-left:6px;padding:2px 7px;font-size:11px;';
-      prBtn.textContent = knownPrRiskUsers.has(u) ? '⚠ PR' : '⚑ PR';
-      prBtn.title = `Flag @${u} as PR Risk (blocks public likes/follows)`;
-      prBtn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
+      const nearText = (a.closest('section, article, div')?.innerText || '').slice(0, 260);
+      const setReelBlurState = (blurred) => {
+        const video = reelWrap?.querySelector('video');
+        if (!video) return false;
+        video.style.filter = blurred ? 'blur(22px) brightness(0.65)' : '';
+        video.style.transition = 'filter 0.2s ease';
+        reelWrap.dataset.igInsightsBlurred = blurred ? '1' : '0';
+        blurBtn.textContent = blurred ? '👁 Unblur' : '👁 Blur';
+        return blurred;
+      };
+      const persistReelPrFlag = async () => {
         knownPrRiskUsers.add(u);
-        const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
         if (reelWrap) reelWrap.dataset.igInsightsPr = '1';
         prBtn.textContent = '⚠ PR';
+        setReelBlurState(true);
         try {
           const res = await chrome.storage.local.get(STORAGE_KEY);
           const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
@@ -7107,7 +7122,68 @@ function enhanceReelsOverlay() {
           await chrome.storage.local.set({ [STORAGE_KEY]: cur });
           showInsightsToast(`⚠ Flagged @${u} -> PR Risk`);
         } catch {}
+      };
+
+      const prBtn = document.createElement('button');
+      prBtn.type = 'button';
+      prBtn.className = 'ig-insights-intel-chip ig-insights-reels-pr-btn';
+      prBtn.style.cssText = 'margin-left:6px;padding:2px 7px;font-size:11px;';
+      prBtn.textContent = knownPrRiskUsers.has(u) ? '⚠ PR' : '⚑ PR';
+      prBtn.title = `Flag @${u} as PR Risk (blocks public likes/follows & blurs video)`;
+      prBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        await persistReelPrFlag();
       });
+
+      const blurBtn = document.createElement('button');
+      blurBtn.type = 'button';
+      blurBtn.className = 'ig-insights-intel-chip ig-insights-reels-blur-btn';
+      blurBtn.style.cssText = 'margin-left:4px;padding:2px 7px;font-size:11px;';
+      blurBtn.textContent = reelWrap?.dataset.igInsightsBlurred === '1' ? '👁 Unblur' : '👁 Blur';
+      blurBtn.title = 'Toggle video blur for this Reel';
+      blurBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setReelBlurState(reelWrap?.dataset.igInsightsBlurred !== '1');
+      });
+
+      const aiBtn = document.createElement('button');
+      aiBtn.type = 'button';
+      aiBtn.className = 'ig-insights-intel-chip ig-insights-reels-ai-btn';
+      aiBtn.style.cssText = 'margin-left:4px;padding:2px 7px;font-size:11px;';
+      aiBtn.textContent = '✨ AI';
+      aiBtn.title = 'Run on-device AI PR Risk check on this Reel';
+      aiBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
+        if (!lm || typeof lm.create !== 'function') {
+          showInsightsToast('Chrome Built-in AI unavailable — use ⚑ PR to flag manually');
+          return;
+        }
+        aiBtn.textContent = '✨ ...';
+        try {
+          const session = await lm.create();
+          const raw = await session.prompt(
+            `Classify this Instagram Reel as RISK (thirst-trap, promo/OnlyFans/NSFW, engagement-bait) or SAFE. Reply with one word: RISK or SAFE.\nAccount: @${u}\nContext: "${nearText.slice(0, 220)}"`
+          );
+          const verdict = String(raw || '').trim().toUpperCase();
+          if (verdict.includes('RISK')) {
+            aiBtn.textContent = '✨ RISK';
+            await persistReelPrFlag();
+          } else {
+            aiBtn.textContent = '✨ Safe';
+            showInsightsToast(`✨ AI: @${u} looks safe`);
+          }
+        } catch {
+          aiBtn.textContent = '✨ AI';
+          showInsightsToast('AI check failed — use ⚑ PR to flag manually');
+        }
+      });
+
+      followBtn.insertAdjacentElement('afterend', aiBtn);
+      followBtn.insertAdjacentElement('afterend', blurBtn);
       followBtn.insertAdjacentElement('afterend', prBtn);
     }
     if (followBtn && !followBtn.dataset.igInsightsReelsFollowBound) {
