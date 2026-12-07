@@ -4130,7 +4130,9 @@ function enhanceProfilePage() {
       const g = scanVisibleProfileGrid(username, s.followers);
       renderGridPostBadges(username, s, g, () => {});
       const existingBar = section.querySelector(`.ig-insights-profile-bar[data-user="${username}"]`);
-      if (existingBar && g.sampledLikesCount > 0) {
+      const nowFollowingDom = Array.from((document.querySelector('main') || header).querySelectorAll('button, div[role="button"]')).some((b) => !b.closest('.ig-insights-profile-bar, .ig-insights-intel-card, article, nav') && /^Following\b/i.test((b.textContent || '').trim()));
+      const barNeedsMutualFlip = Boolean(existingBar && nowFollowingDom && /Follows you|Follow Back/i.test(existingBar.textContent || '') && !/Mutual/i.test(existingBar.textContent || ''));
+      if (existingBar && (g.sampledLikesCount > 0 || barNeedsMutualFlip)) {
         existingBar.remove();
         document.querySelectorAll('.ig-insights-intel-card').forEach((el) => el.remove());
         enhanceProfilePage();
@@ -6620,6 +6622,16 @@ function enhanceFollowListModal() {
       syncLatestSnapshotUser(profileUser, { addFollower: true }).then((ok) => {
         if (ok) showInsightsToast(`🎉 @${profileUser} follows you! Synced live`);
       });
+    }
+  }
+  if (/^Followers$/i.test(heading) && profileUser && ownUser && profileUser !== ownUser && !followingSet.has(profileUser) && !liveSyncedSelfFollowCache.has(`fg:${profileUser}`)) {
+    const seesOwnHandle = userLinks.some((a) => {
+      const parts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+      return parts[0]?.toLowerCase() === ownUser;
+    });
+    if (seesOwnHandle) {
+      liveSyncedSelfFollowCache.add(`fg:${profileUser}`);
+      syncLatestSnapshotUser(profileUser, { addFollowing: true });
     }
   }
 
