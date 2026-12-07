@@ -124,10 +124,12 @@ function syncPrRiskCaches(acc) {
 
 function getProfileUsernameFromPath() {
   const parts = window.location.pathname.split('/').filter(Boolean);
-  if (parts.length !== 1) return '';
   const reserved = new Set(['explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications']);
-  const candidate = parts[0].toLowerCase();
-  return reserved.has(candidate) ? '' : candidate;
+  const candidate = (parts[0] || '').toLowerCase();
+  if (!candidate || reserved.has(candidate)) return '';
+  if (parts.length === 1) return candidate;
+  if (parts.length === 2 && ['reels', 'tagged', 'reposts', 'channel'].includes(parts[1].toLowerCase())) return candidate;
+  return '';
 }
 
 function parseCompactCount(raw) {
@@ -7079,6 +7081,35 @@ function enhanceReelsOverlay() {
     const followBtn = Array.from(row.parentElement?.querySelectorAll('button') || []).find(
       (b) => /^(Follow|Follow Back)$/i.test((b.textContent || '').trim())
     );
+    if (followBtn && !row.parentElement?.querySelector('.ig-insights-reels-pr-btn')) {
+      const prBtn = document.createElement('button');
+      prBtn.type = 'button';
+      prBtn.className = 'ig-insights-intel-chip ig-insights-reels-pr-btn';
+      prBtn.style.cssText = 'margin-left:6px;padding:2px 7px;font-size:11px;';
+      prBtn.textContent = knownPrRiskUsers.has(u) ? '⚠ PR' : '⚑ PR';
+      prBtn.title = `Flag @${u} as PR Risk (blocks public likes/follows)`;
+      prBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        knownPrRiskUsers.add(u);
+        const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
+        if (reelWrap) reelWrap.dataset.igInsightsPr = '1';
+        prBtn.textContent = '⚠ PR';
+        try {
+          const res = await chrome.storage.local.get(STORAGE_KEY);
+          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
+          const acc = (cur.accounts || []).find((x) => x.id === cur.activeAccountId) || cur.accounts?.[0];
+          if (!acc) return;
+          acc.prFlags = acc.prFlags || {};
+          acc.tags = acc.tags || {};
+          acc.prFlags[u] = Date.now();
+          acc.tags[u] = 'PR Risk';
+          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+          showInsightsToast(`⚠ Flagged @${u} -> PR Risk`);
+        } catch {}
+      });
+      followBtn.insertAdjacentElement('afterend', prBtn);
+    }
     if (followBtn && !followBtn.dataset.igInsightsReelsFollowBound) {
       followBtn.dataset.igInsightsReelsFollowBound = '1';
       followBtn.addEventListener('click', async () => {
