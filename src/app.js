@@ -1153,6 +1153,40 @@ function renderDashboard() {
     })()}
 
     ${(() => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const dt = account.dashboardTodos || {};
+      const doneList = dt.date === todayKey && Array.isArray(dt.done) ? dt.done : [];
+      const prTotal = Object.keys(account.prFlags || {}).filter((u) => !doneSet.has(u)).length;
+      const notBackTotal = pendingNotFollowingBack.length;
+      const inboundTotal = (analysis.fansNotFollowedBack || []).length;
+      const snapAgeDays = current?.createdAt ? Math.floor((Date.now() - current.createdAt) / 86400000) : 99;
+      const erVal = Number(account.ownMonitor?.engagementRate) || 0;
+      const todos = [];
+      if (prTotal > 0) todos.push(['pr_clean', `🛡 Clean ${prTotal} PR-Risk account(s) from Following`, 'High PR Impact']);
+      if (notBackTotal > 20) todos.push(['ratio_trim', `✂ Trim ${Math.min(15, notBackTotal)} Not-Back accounts (${notBackTotal} pending)`, 'Ratio Boost']);
+      if (erVal > 0 && erVal < 3.0) todos.push(['er_boost', `🔥 Boost ER (${erVal.toFixed(1)}% → 3.0%+): Reply to every comment in 60m`, 'Reach Boost']);
+      if (inboundTotal > 0) todos.push(['inbound_check', `💚 Review ${inboundTotal} Inbound Fans who already follow you`, 'Easy Mutuals']);
+      if (snapAgeDays >= 7) todos.push(['snap_refresh', `📥 Import fresh Meta JSON export (${snapAgeDays}d old)`, 'Data Accuracy']);
+      todos.push(['ship_post', `🎬 Ship 1 Reel (2s hook) or Carousel in your Peak Window`, 'Daily Growth']);
+      const doneCountTodo = todos.filter(([k]) => doneList.includes(k)).length;
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <strong style="font-size:14px;">📋 Profile Performance To-Do List</strong>
+            <span class="badge badge-info">${doneCountTodo}/${todos.length} Done Today</span>
+          </div>
+          <div class="user-list">
+            ${todos.map(([k, label, tag]) => `
+              <label class="user-row" style="cursor:pointer;">
+                <span class="username" style="font-weight:500;">${escapeHtml(label)} <span class="badge" style="margin-left:6px; font-size:10px;">${escapeHtml(tag)}</span></span>
+                <input type="checkbox" class="dash-todo-check" data-todo="${k}" ${doneList.includes(k) ? 'checked' : ''}>
+              </label>
+            `).join('')}
+          </div>
+        </div>`;
+    })()}
+
+    ${(() => {
       const topTrue = [...analysis.mutuals]
         .map((u) => {
           let s = 1;
@@ -2381,6 +2415,21 @@ function attachListeners(route) {
         render();
       });
     }
+
+    document.querySelectorAll('.dash-todo-check').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        const key = chk.dataset.todo;
+        if (!key) return;
+        const todayKey = new Date().toISOString().slice(0, 10);
+        const prev = account.dashboardTodos || {};
+        let done = prev.date === todayKey && Array.isArray(prev.done) ? [...prev.done] : [];
+        if (chk.checked && !done.includes(key)) done.push(key);
+        if (!chk.checked) done = done.filter((k) => k !== key);
+        account.dashboardTodos = { date: todayKey, done };
+        state = await saveState(state);
+        render();
+      });
+    });
 
     const queueDeadBtn = document.getElementById('queue-top-deadweight-btn');
     if (queueDeadBtn) {
