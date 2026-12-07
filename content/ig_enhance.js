@@ -2200,6 +2200,9 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     const exactFollowedTs = activeAcc?.followedAt?.[username] || null;
     const exactDateTip = exactFollowedTs ? `Exact: ${new Date(exactFollowedTs).toLocaleString()}` : 'First seen in your Following snapshots';
     addMetric('Following Since', parts.join(' · '), followReason ? 'good' : '', 'overview', followReason ? `Follow reason: ${followReason} · ${exactDateTip}` : exactDateTip);
+
+    const warmSignal = stats.hasMutuals ? 'Shared Mutuals (Warm)' : (activeAcc?.dossiers?.[username]?.schoolWork ? `Local: ${activeAcc.dossiers[username].schoolWork}` : 'Cold (Meet IRL first)');
+    addMetric('Warm Circle', warmSignal, stats.hasMutuals ? 'good' : '', 'social');
   }
 
   // Topic & Niche Keywords Extractor
@@ -4195,6 +4198,15 @@ function enhanceProfilePage() {
   const bar = document.createElement('div');
   bar.className = 'ig-insights-profile-bar';
   bar.dataset.user = username;
+
+  try {
+    const pvKey = 'ig_insights_pv_count';
+    const n = Number(sessionStorage.getItem(pvKey) || 0) + 1;
+    sessionStorage.setItem(pvKey, String(n));
+    if (n === 12) {
+      showInsightsToast('🌿 12 profiles viewed — go live your life IRL (gym, walk, coffee, real people)!');
+    }
+  } catch {}
 
   const accounts = cachedState?.accounts || [];
   const activeAcc = accounts.find((a) => a.id === cachedState?.activeAccountId) || accounts[0];
