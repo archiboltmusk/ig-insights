@@ -56,7 +56,15 @@ test('buildCreatorMediaKitHtml renders creator stats, rate card, and escaped par
 
 test('renderPa includes Best-Life & Creator Operating System habits and playbooks', () => {
   const html = renderPa({
-    account: { id: 'default', name: 'Main', snapshots: [], whitelist: [], tags: {}, deals: [] },
+    account: {
+      id: 'default',
+      name: 'Main',
+      snapshots: [],
+      whitelist: [],
+      tags: {},
+      deals: [],
+      swipeVault: [{ handle: 'nike', hook: '3 mistakes every runner makes', audio: 'Original Audio' }],
+    },
     state: { accounts: [], paPrefs: {}, jarvisPrefs: {} },
     profileCache: {},
     renderBanner: () => '',
@@ -65,4 +73,6 @@ test('renderPa includes Best-Life & Creator Operating System habits and playbook
   assert.match(html, /Follow-Back Predictor/);
   assert.match(html, /Winning Content Cadence/);
   assert.match(html, /Copy Honest Brand-Deal Pitch/);
+  assert.match(html, /Audio &amp; Hook Swipe Vault/);
+  assert.match(html, /3 mistakes every runner makes/);
 });

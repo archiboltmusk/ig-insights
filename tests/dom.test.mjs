@@ -23,6 +23,10 @@ test('manifest.json matches package.json version, store limits, and all referenc
   for (const iconPath of Object.values(manifest.icons || {})) {
     assert.ok(fs.existsSync(path.join(root, iconPath)), `Missing icon file: ${iconPath}`);
   }
+  const docsHtml = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
+  const readmeMd = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(docsHtml.includes(`ig-insights-v${manifest.version}-chromium.zip`), 'docs/index.html download link out of sync with manifest.version');
+  assert.ok(readmeMd.includes(`ig-insights-v${manifest.version}-chromium.zip`), 'README.md download link out of sync with manifest.version');
 });
 
 test('Zen Mode CSS in content/ig_enhance.css never blurs Story Highlights or liker avatars', () => {

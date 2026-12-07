@@ -1,9 +1,9 @@
-# Multi-Store Submission & Launch Kit — Social PA & IG Insights (v15.0.0)
+# Multi-Store Submission & Launch Kit — Social PA & IG Insights (v17.0.0)
 
 ## Ready-to-Upload Store Packages
 Run `npm run build` to generate:
-- **Chrome Web Store / Edge Add-ons / Opera Add-ons / Brave:** `dist/ig-insights-v15.0.0-chromium.zip` (and `dist/ig-insights-v15.0.0.zip`)
-- **Firefox Add-ons (AMO):** `dist/ig-insights-v15.0.0-firefox.zip` (includes `browser_specific_settings.gecko` + `data_collection_permissions: { required: ["none"] }` + `background.scripts`)
+- **Chrome Web Store / Edge Add-ons / Opera Add-ons / Brave:** `dist/ig-insights-v17.0.0-chromium.zip` (and `dist/ig-insights-v17.0.0.zip`)
+- **Firefox Add-ons (AMO):** `dist/ig-insights-v17.0.0-firefox.zip` (includes `browser_specific_settings.gecko` + `data_collection_permissions: { required: ["none"] }` + `background.scripts`)
 
 ## Store Visual Assets (`store_assets/`)
 - `icon128.png` (`icons/icon128.png`) — 128×128 Store Icon
@@ -67,7 +67,7 @@ Level up your Instagram & creator workflow with **100% local, zero-cookie, polic
 
 ## 3. Firefox Add-ons (AMO) Reviewer Notes
 
-- Package: `dist/ig-insights-v15.0.0-firefox.zip`
+- Package: `dist/ig-insights-v17.0.0-firefox.zip`
 - Manifest uses MV3 `background.scripts` (`type: "module"`) and `browser_specific_settings.gecko` with `data_collection_permissions.required: ["none"]`.
 - All ZIP/JSON parsing, analytics, and UI rendering run 100% locally with zero remote code execution (`CSP: script-src 'self'; object-src 'self';`).
 
@@ -81,7 +81,7 @@ Level up your Instagram & creator workflow with **100% local, zero-cookie, polic
 **Launch Post:**
 > Most Instagram tools ask for your password, risk your account with private API scraping, and charge \$29/mo.
 >
-> We built **Social PA & IG Insights (v15.0.0)** — 100% local, open-source, zero cookies:
+> We built **Social PA & IG Insights (v17.0.0)** — 100% local, open-source, zero cookies:
 > - 1-second profile ER & Brand Trust audit + CSV/PDF export
 > - 9-tile live grid planner (`Alt+I`)
 > - PR Risk Sentinel & Auto-Blur guard

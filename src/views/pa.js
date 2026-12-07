@@ -426,6 +426,35 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     })()}
 
     ${(() => {
+      const vault = Array.isArray(account.swipeVault) ? account.swipeVault : [];
+      return `
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>🎵 Audio &amp; Hook Swipe Vault</span>
+          <span class="user-meta">${vault.length} saved</span>
+        </div>
+        ${vault.length === 0 ? `
+          <div class="user-meta">Click <strong>🎵 Save Hook</strong> on any post or Reel comment bar on Instagram to save winning opening hooks &amp; trending audio here.</div>
+        ` : `
+          <div class="user-list">
+            ${vault.slice(0, 15).map((v, idx) => `
+              <div class="user-row" style="align-items:flex-start; gap:10px;">
+                <div style="flex:1; min-width:0;">
+                  <div class="username">@${escapeHtml(v.handle || 'creator')} · <span style="color:var(--accent); font-weight:500;">${escapeHtml(v.audio || 'Original Audio')}</span></div>
+                  <div class="user-meta" style="margin-top:3px;">${escapeHtml(v.hook || '')}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-shrink:0;">
+                  <button type="button" class="btn btn-sm swipe-copy-btn" data-idx="${idx}">Copy</button>
+                  <button type="button" class="btn btn-sm swipe-del-btn" data-idx="${idx}">×</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>`;
+    })()}
+
+    ${(() => {
       const churn = computeTimelineChurnStats(account.snapshots || []);
       if (churn.totalTracked === 0) return '';
       return `
@@ -469,6 +498,29 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 }
 
 export function attachPaListeners({ account, state, profileCache, saveState, setBanner, render, generatePaStrategy, generateCrossPlatformPack, onApplyTab, onStrategyGenerated, onCrossPackGenerated }) {
+  document.querySelectorAll('.swipe-copy-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.idx);
+      const item = (account.swipeVault || [])[idx];
+      if (!item) return;
+      try {
+        await navigator.clipboard.writeText(`${item.hook || ''}\n[Audio: ${item.audio || 'Original Audio'}]`);
+        setBanner('success', `Copied hook from @${item.handle || 'creator'}.`);
+        render();
+      } catch {}
+    });
+  });
+
+  document.querySelectorAll('.swipe-del-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.idx);
+      if (!Array.isArray(account.swipeVault) || idx < 0 || idx >= account.swipeVault.length) return;
+      account.swipeVault.splice(idx, 1);
+      await saveState(state);
+      render();
+    });
+  });
+
   document.querySelectorAll('.life-habit-check').forEach((chk) => {
     chk.addEventListener('change', async () => {
       const key = chk.dataset.habit;
