@@ -1392,13 +1392,19 @@ html.ig-insights-dim-notback main article[data-ig-insights-notback="1"] {
 
 /* Dopamine-Trap Visual Desaturator */
 html.ig-insights-calm-explore main a[href*="/p/"] img,
-html.ig-insights-calm-explore main a[href*="/reel/"] img {
+html.ig-insights-calm-explore main a[href*="/reel/"] img,
+html.ig-insights-calm-explore main a[href*="/reels/"] img,
+html.ig-insights-calm-explore main a[href*="/reel/"] video,
+html.ig-insights-calm-explore main a[href*="/reels/"] video {
   filter: grayscale(0.85) opacity(0.75);
   transition: filter 0.2s ease;
 }
 
 html.ig-insights-calm-explore main a[href*="/p/"]:hover img,
-html.ig-insights-calm-explore main a[href*="/reel/"]:hover img {
+html.ig-insights-calm-explore main a[href*="/reel/"]:hover img,
+html.ig-insights-calm-explore main a[href*="/reels/"]:hover img,
+html.ig-insights-calm-explore main a[href*="/reel/"]:hover video,
+html.ig-insights-calm-explore main a[href*="/reels/"]:hover video {
   filter: none;
 }
 

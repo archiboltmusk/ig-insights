@@ -7108,6 +7108,35 @@ function enhanceReelsOverlay() {
         blurBtn.textContent = blurred ? '👁 Unblur' : '👁 Blur';
         return blurred;
       };
+      const sampleReelVisual = async (video) => {
+        let frameBlob = null;
+        let skinRatio = 0;
+        try {
+          if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 160;
+            canvas.height = Math.max(90, Math.round((video.videoHeight / video.videoWidth) * 160));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+              let skinPixels = 0;
+              const totalPixels = canvas.width * canvas.height;
+              for (let i = 0; i < imgData.length; i += 4) {
+                const r = imgData[i];
+                const g = imgData[i + 1];
+                const b = imgData[i + 2];
+                if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && (Math.max(r, g, b) - Math.min(r, g, b)) > 15) {
+                  skinPixels += 1;
+                }
+              }
+              skinRatio = skinPixels / totalPixels;
+              frameBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.75));
+            }
+          }
+        } catch {}
+        return { frameBlob, skinRatio };
+      };
       const persistReelPrFlag = async () => {
         knownPrRiskUsers.add(u);
         if (reelWrap) reelWrap.dataset.igInsightsPr = '1';
@@ -7162,32 +7191,7 @@ function enhanceReelsOverlay() {
         e.stopPropagation();
         aiBtn.textContent = '✨ ...';
         const video = reelWrap?.querySelector('video');
-        let frameBlob = null;
-        let skinRatio = 0;
-        try {
-          if (video && video.videoWidth > 0 && video.videoHeight > 0) {
-            const canvas = document.createElement('canvas');
-            canvas.width = 160;
-            canvas.height = Math.max(90, Math.round((video.videoHeight / video.videoWidth) * 160));
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-              let skinPixels = 0;
-              const totalPixels = canvas.width * canvas.height;
-              for (let i = 0; i < imgData.length; i += 4) {
-                const r = imgData[i];
-                const g = imgData[i + 1];
-                const b = imgData[i + 2];
-                if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && (Math.max(r, g, b) - Math.min(r, g, b)) > 15) {
-                  skinPixels += 1;
-                }
-              }
-              skinRatio = skinPixels / totalPixels;
-              frameBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.75));
-            }
-          }
-        } catch {}
+        const { frameBlob, skinRatio } = await sampleReelVisual(video);
 
         const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
         if (lm && typeof lm.create === 'function') {
@@ -7218,9 +7222,27 @@ function enhanceReelsOverlay() {
         }
       });
 
+      [prBtn, blurBtn, aiBtn].forEach((btn) => {
+        btn.style.position = 'relative';
+        btn.style.zIndex = '5';
+      });
       anchorTarget.insertAdjacentElement('afterend', aiBtn);
       anchorTarget.insertAdjacentElement('afterend', blurBtn);
       anchorTarget.insertAdjacentElement('afterend', prBtn);
+
+      if (reelWrap && !reelWrap.dataset.igInsightsAutoVisualChecked) {
+        reelWrap.dataset.igInsightsAutoVisualChecked = '1';
+        setTimeout(async () => {
+          if (reelWrap.dataset.igInsightsPr === '1') return;
+          const video = reelWrap.querySelector('video');
+          const { skinRatio } = await sampleReelVisual(video);
+          if (skinRatio >= 0.42) {
+            reelWrap.dataset.igInsightsPr = '1';
+            setReelBlurState(true);
+            prBtn.textContent = '⚠ Visual Risk';
+          }
+        }, 1100);
+      }
     }
     if (followBtn && !followBtn.dataset.igInsightsReelsFollowBound) {
       followBtn.dataset.igInsightsReelsFollowBound = '1';
