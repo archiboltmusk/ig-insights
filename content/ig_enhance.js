@@ -5137,9 +5137,12 @@ function resolveVisiblePhotoSrc(bar, fallbackImg) {
     bar.closest('div[role="presentation"]') ||
     bar.closest('article') ||
     bar.parentElement ||
-    document;
+    fallbackImg?.closest('div[role="presentation"], article') ||
+    fallbackImg?.parentElement ||
+    document.documentElement;
 
-  const scopeRect = (bar.parentElement || scope).getBoundingClientRect();
+  const rectTarget = bar.parentElement || fallbackImg?.parentElement || document.documentElement;
+  const scopeRect = rectTarget.getBoundingClientRect();
   const imgs = Array.from(scope.querySelectorAll('img')).filter((el) => {
     if (el.closest('header') || /profile picture/i.test(el.alt || '')) return false;
     const r = el.getBoundingClientRect();
@@ -5173,7 +5176,9 @@ function resolveCarouselGallery(bar, fallbackImg) {
     bar.closest('div[role="presentation"]') ||
     bar.closest('article') ||
     bar.parentElement ||
-    document;
+    fallbackImg?.closest('div[role="presentation"], article') ||
+    fallbackImg?.parentElement ||
+    document.documentElement;
 
   const srcs = Array.from(
     new Set(
