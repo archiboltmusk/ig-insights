@@ -1402,6 +1402,19 @@ html.ig-insights-calm-explore main a[href*="/reel/"]:hover img {
   filter: none;
 }
 
+/* Mobile Firefox / Narrow Viewport Responsiveness */
+@media (max-width: 768px) {
+  .ig-insights-profile-bar,
+  .ig-insights-intel-chips,
+  .ig-insights-modal-filter-bar {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .ig-insights-intel-card {
+    max-width: calc(100vw - 24px);
+  }
+}
+
 html.ig-insights-dim-notback main article[data-ig-insights-notback="1"]:hover {
   opacity: 1;
 }

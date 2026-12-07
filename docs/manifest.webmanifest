@@ -1,0 +1,15 @@
+{
+  "name": "Social PA & IG Insights — Mobile Companion",
+  "short_name": "IG Insights",
+  "start_url": "./app.html",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "../icons/icon128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    }
+  ]
+}

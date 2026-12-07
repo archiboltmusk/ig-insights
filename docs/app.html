@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <meta name="theme-color" content="#090b10" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>IG Insights — Mobile Companion</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #090b10; color: #f8fafc; padding: 16px; }
+    .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: #12151e; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .mut { font-size: 13px; color: #94a3b8; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; }
+    .btn.primary { background: #2563eb; border-color: #3b82f6; }
+    .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 14px; }
+    .row:last-child { border-bottom: none; }
+    .prog { height: 6px; border-radius: 999px; background: #1e293b; overflow: hidden; margin: 10px 0; }
+    .prog > div { height: 100%; width: 0%; background: #10b981; transition: width 0.2s ease; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <h1>IG Insights Mobile</h1>
+          <div class="mut">100% Local PWA · Add to Home Screen</div>
+        </div>
+        <a class="btn" href="index.html">Home</a>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+        <input id="vault-file" type="file" accept=".igvault,.json" hidden />
+        <button id="import-btn" class="btn primary" type="button">🔓 Import .igvault</button>
+        <span id="sync-status" class="mut" style="align-self:center;">No vault loaded</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>📋 Daily Life &amp; IG To-Do</strong>
+      <div class="prog"><div id="todo-prog"></div></div>
+      <div id="todo-list"></div>
+    </div>
+
+    <div class="card">
+      <strong>🎵 Swipe Vault Hooks</strong>
+      <div id="vault-list" class="mut" style="margin-top:8px;">Import your .igvault to access saved hooks on your phone.</div>
+    </div>
+  </div>
+
+  <script type="module">
+    const TODO_KEY = 'ig_insights_pwa_todos';
+    const DEFAULT_TODOS = [
+      ['workout', '🏋️ Workout + 8k–10k steps'],
+      ['nutrition', '🥩 High protein + 3L water'],
+      ['skincare', '🧴 AM SPF 50 + PM skincare'],
+      ['sleep', '😴 7.5h+ sleep · 45m offline AM'],
+      ['create', '🎬 Ship 1 Reel / Carousel + reply 60m'],
+    ];
+
+    function renderTodos() {
+      const today = new Date().toISOString().slice(0, 10);
+      const saved = JSON.parse(localStorage.getItem(TODO_KEY) || '{}');
+      const done = saved.date === today && Array.isArray(saved.done) ? saved.done : [];
+      const list = document.getElementById('todo-list');
+      list.innerHTML = '';
+      DEFAULT_TODOS.forEach(([k, lbl]) => {
+        const row = document.createElement('label');
+        row.className = 'row';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = done.includes(k);
+        chk.addEventListener('change', () => {
+          const next = chk.checked ? [...new Set([...done, k])] : done.filter((x) => x !== k);
+          localStorage.setItem(TODO_KEY, JSON.stringify({ date: today, done: next }));
+          renderTodos();
+        });
+        const sp = document.createElement('span');
+        sp.textContent = lbl;
+        row.append(chk, sp);
+        list.appendChild(row);
+      });
+      document.getElementById('todo-prog').style.width = `${Math.round((done.length / DEFAULT_TODOS.length) * 100)}%`;
+    }
+    renderTodos();
+
+    async function decryptVault(vaultJson, passphrase) {
+      const parsed = JSON.parse(vaultJson);
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+      const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+      const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: fromB64(parsed.salt), iterations: 100000, hash: 'SHA-256' },
+        keyMat,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(parsed.iv) }, key, fromB64(parsed.data));
+      return JSON.parse(dec.decode(plain));
+    }
+
+    document.getElementById('import-btn').addEventListener('click', () => document.getElementById('vault-file').click());
+    document.getElementById('vault-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const pass = window.prompt('Enter your .igvault passphrase:');
+      if (!pass) return;
+      try {
+        const state = await decryptVault(await file.text(), pass);
+        const acc = (state.accounts || []).find((a) => a.id === state.activeAccountId) || state.accounts?.[0];
+        document.getElementById('sync-status').textContent = `✓ Loaded ${acc?.name || 'Workspace'}`;
+        const vault = Array.isArray(acc?.swipeVault) ? acc.swipeVault : [];
+        const vEl = document.getElementById('vault-list');
+        vEl.innerHTML = '';
+        if (!vault.length) { vEl.textContent = 'No saved hooks yet.'; return; }
+        vault.slice(0, 10).forEach((v) => {
+          const r = document.createElement('div');
+          r.className = 'row';
+          r.style.justifyContent = 'space-between';
+          const t = document.createElement('span');
+          t.textContent = `@${v.handle || 'creator'}: ${v.hook || ''}`;
+          const b = document.createElement('button');
+          b.className = 'btn';
+          b.textContent = 'Copy';
+          b.onclick = () => navigator.clipboard.writeText(v.hook || '');
+          r.append(t, b);
+          vEl.appendChild(r);
+        });
+      } catch {
+        document.getElementById('sync-status').textContent = '✕ Invalid passphrase or file';
+      }
+    });
+  </script>
+</body>
+</html>
