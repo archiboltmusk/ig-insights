@@ -2197,7 +2197,9 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     const parts = [];
     if (followingSince) parts.push(followingSince.label);
     if (followReason) parts.push(followReason);
-    addMetric('Following Since', parts.join(' · '), followReason ? 'good' : '', 'overview', followReason ? `Follow reason: ${followReason}` : 'First seen in your Following snapshots');
+    const exactFollowedTs = activeAcc?.followedAt?.[username] || null;
+    const exactDateTip = exactFollowedTs ? `Exact: ${new Date(exactFollowedTs).toLocaleString()}` : 'First seen in your Following snapshots';
+    addMetric('Following Since', parts.join(' · '), followReason ? 'good' : '', 'overview', followReason ? `Follow reason: ${followReason} · ${exactDateTip}` : exactDateTip);
   }
 
   // Topic & Niche Keywords Extractor
@@ -2921,6 +2923,50 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     } catch {}
   });
   chipsRow.appendChild(coreFanBtn);
+
+  const aiVerdictBtn = document.createElement('button');
+  aiVerdictBtn.type = 'button';
+  aiVerdictBtn.className = 'ig-insights-intel-chip';
+  aiVerdictBtn.textContent = '✨ AI Verdict';
+  aiVerdictBtn.title = 'Ask Chrome Built-in AI: Keep vs Unfollow + custom DM opener';
+  aiVerdictBtn.addEventListener('click', async () => {
+    aiVerdictBtn.textContent = '✨ …';
+    const ctx = `@${username} (${stats.ratio ?? '?'}x ratio, ${grid.engagementRate ?? '?'}% ER, ${isFollower ? 'Follows you' : isFollowing ? 'Not back' : 'Not following'}, bio: "${(stats.bioText || '').slice(0, 100)}")`;
+    const [advice] = await generateOnDeviceReplies(ctx, [
+      isFollowing && !isFollower
+        ? `Unfollow or Save privately (${stats.ratio ?? '?'}x ratio, 0 DMs) unless you know @${username} IRL.`
+        : `Keep & reply to a Story with a genuine question about ${(stats.bioText || 'their latest post').slice(0, 40)}.`,
+    ]);
+    aiVerdictBtn.textContent = '✨ AI Verdict';
+    showInsightsToast(`✨ ${advice}`);
+  });
+  chipsRow.appendChild(aiVerdictBtn);
+
+  if (isFollowing && !isFollower) {
+    const unfSaveBtn = document.createElement('button');
+    unfSaveBtn.type = 'button';
+    unfSaveBtn.className = 'ig-insights-intel-chip warn';
+    unfSaveBtn.textContent = '✂+Save';
+    unfSaveBtn.title = 'Tag Unfollow AND save privately to Watchlist';
+    unfSaveBtn.addEventListener('click', async () => {
+      try {
+        const res = await chrome.storage.local.get(STORAGE_KEY);
+        const cur = res[STORAGE_KEY] || {};
+        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
+        if (!acc) return;
+        acc.tags = acc.tags || {};
+        acc.tags[username] = 'Unfollow';
+        acc.savedProfiles = Array.isArray(acc.savedProfiles) ? acc.savedProfiles : [];
+        if (!acc.savedProfiles.some((p) => p.username === username)) {
+          acc.savedProfiles.unshift({ username, href: `https://www.instagram.com/${encodeURIComponent(username)}/`, timestamp: Math.floor(Date.now() / 1000) });
+        }
+        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        unfSaveBtn.textContent = '✓ Queued+Saved';
+        showInsightsToast(`✂+Save: @${username} queued for Unfollow & saved privately`);
+      } catch {}
+    });
+    chipsRow.appendChild(unfSaveBtn);
+  }
 
   const isPrFlagged = Boolean(activeAcc?.prFlags?.[username] || activeAcc?.tags?.[username] === 'PR Risk');
   const prFlagBtn = document.createElement('button');
