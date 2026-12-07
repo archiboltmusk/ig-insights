@@ -1,5 +1,5 @@
 import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
-import { computeCrossPlatformPaSummary, computeTimelineChurnStats, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
+import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAudienceWindow, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 
@@ -455,6 +455,57 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     })()}
 
     ${(() => {
+      const latestSnap = Array.isArray(account.snapshots) && account.snapshots.length
+        ? [...account.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0]
+        : null;
+      const followersCount = Number(account.ownMonitor?.followers) || latestSnap?.followers?.length || 0;
+      const tier = followersCount >= 10000
+        ? { name: '10K+ Monetize', missions: ['Pitch 2 brands with your Media Kit PDF', 'Ship 1 high-retention Reel from Swipe Vault', 'Audit & reply to every top comment in 60m'] }
+        : followersCount >= 1000
+          ? { name: '1K–10K Breakout', missions: ['Warm up 5 Core Fans 15m before posting', 'Publish 1 save-worthy Carousel or Reel', 'Pitch 1 UGC / Gifted-to-Paid brand collab'] }
+          : { name: '0–1K Foundation', missions: ['Leave 5 thoughtful comments on niche peers', 'Optimize your 3-Second Bio in Alt+I Studio', 'Save 2 winning hooks to your Swipe Vault'] };
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const dm = account.dailyMissions || {};
+      const doneMissions = dm.date === todayKey && Array.isArray(dm.completed) ? dm.completed : [];
+      const coreFans = Object.values(account.tags || {}).filter((t) => t === 'Core Fan').length;
+      const peak = computePeakAudienceWindow(account, latestSnap);
+      const vault = Array.isArray(account.swipeVault) ? account.swipeVault : [];
+      const daysPlan = [
+        ['Mon', 'Reel', vault[0]?.hook || '2-sec pattern interrupt + niche lesson'],
+        ['Tue', 'Carousel', vault[1]?.hook || 'Step-by-step saveable checklist (5–7 slides)'],
+        ['Wed', 'Stories', 'Behind-the-scenes + 1 interactive Poll'],
+        ['Thu', 'Reel', vault[2]?.hook || 'Contrarian truth / myth-buster in your niche'],
+        ['Fri', 'Carousel', 'Case study or personal story + soft CTA'],
+        ['Sat', 'Reel', 'Fast 10s visual transformation / day-in-life'],
+        ['Sun', 'Recap', 'Weekly reflection + Q&A box for next week ideas'],
+      ];
+      return `
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>🚀 Influencer Growth Engine (${escapeHtml(tier.name)})</span>
+          <span class="badge badge-info" style="font-size:12px;">⭐ Core Fans: ${coreFans}/50 · ⏰ Best Window: ${escapeHtml(peak?.windowLabel || '7–9 PM')}</span>
+        </div>
+        <div class="user-list" style="margin-bottom:14px;">
+          ${tier.missions.map((m, i) => `
+            <label class="user-row" style="cursor:pointer;">
+              <span class="username" style="font-weight:500;">Mission ${i + 1}: ${escapeHtml(m)}</span>
+              <input type="checkbox" class="daily-mission-check" data-midx="${i}" ${doneMissions.includes(i) ? 'checked' : ''}>
+            </label>
+          `).join('')}
+        </div>
+        <div class="user-meta" style="margin-bottom:8px;"><strong>Auto-Generated 7-Day Content Calendar</strong> (woven from your Swipe Vault &amp; peak window):</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px;">
+          ${daysPlan.map(([day, fmt, idea]) => `
+            <div class="stat-card" style="padding:10px;">
+              <div class="stat-label">${day} · ${fmt}</div>
+              <div class="user-meta" style="margin-top:4px;">${escapeHtml(String(idea).slice(0, 72))}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+    })()}
+
+    ${(() => {
       const churn = computeTimelineChurnStats(account.snapshots || []);
       if (churn.totalTracked === 0) return '';
       return `
@@ -516,6 +567,21 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       const idx = Number(btn.dataset.idx);
       if (!Array.isArray(account.swipeVault) || idx < 0 || idx >= account.swipeVault.length) return;
       account.swipeVault.splice(idx, 1);
+      await saveState(state);
+      render();
+    });
+  });
+
+  document.querySelectorAll('.daily-mission-check').forEach((chk) => {
+    chk.addEventListener('change', async () => {
+      const idx = Number(chk.dataset.midx);
+      if (!Number.isFinite(idx)) return;
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const prev = account.dailyMissions || {};
+      let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
+      if (chk.checked && !completed.includes(idx)) completed.push(idx);
+      if (!chk.checked) completed = completed.filter((i) => i !== idx);
+      account.dailyMissions = { date: todayKey, completed };
       await saveState(state);
       render();
     });

@@ -2853,6 +2853,28 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
   });
   chipsRow.appendChild(wlBtn);
 
+  const isCoreFan = activeAcc?.tags?.[username] === 'Core Fan';
+  const coreFanBtn = document.createElement('button');
+  coreFanBtn.type = 'button';
+  coreFanBtn.className = `ig-insights-intel-chip${isCoreFan ? ' good' : ''}`;
+  coreFanBtn.textContent = isCoreFan ? '⭐ Core Fan' : '☆ Core Fan';
+  coreFanBtn.title = 'Add to your First 50 True Fans circle (warm up before posting)';
+  coreFanBtn.addEventListener('click', async () => {
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
+      const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
+      if (!acc) return;
+      acc.tags = acc.tags || {};
+      if (acc.tags[username] === 'Core Fan') delete acc.tags[username];
+      else acc.tags[username] = 'Core Fan';
+      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      coreFanBtn.textContent = acc.tags[username] === 'Core Fan' ? '⭐ Core Fan' : '☆ Core Fan';
+      coreFanBtn.classList.toggle('good', acc.tags[username] === 'Core Fan');
+    } catch {}
+  });
+  chipsRow.appendChild(coreFanBtn);
+
   const isPrFlagged = Boolean(activeAcc?.prFlags?.[username] || activeAcc?.tags?.[username] === 'PR Risk');
   const prFlagBtn = document.createElement('button');
   prFlagBtn.type = 'button';
@@ -7715,6 +7737,45 @@ async function toggleCreatorDrawer() {
     }
   });
   drawer.appendChild(copyCap);
+
+  const bioTitle = document.createElement('div');
+  bioTitle.style.cssText = 'font-weight:600;font-size:12px;margin-top:12px;margin-bottom:4px;';
+  bioTitle.textContent = '3-Second Bio Builder (150 chars)';
+  const bioL1 = document.createElement('input');
+  bioL1.type = 'text';
+  bioL1.placeholder = 'Line 1: Who you help / What you share...';
+  const bioL2 = document.createElement('input');
+  bioL2.type = 'text';
+  bioL2.placeholder = 'Line 2: Proof / Identity (e.g. MD · 10K+ runner)';
+  const bioL3 = document.createElement('input');
+  bioL3.type = 'text';
+  bioL3.placeholder = 'Line 3: Clear CTA (e.g. Follow for daily breakdowns)';
+  const bioMeta = document.createElement('div');
+  bioMeta.style.cssText = 'font-size:11px;color:#94a3b8;margin-top:4px;';
+  const updateBioMeta = () => {
+    const joined = [bioL1.value, bioL2.value, bioL3.value].filter(Boolean).join('\n');
+    bioMeta.textContent = `${joined.length}/150 chars`;
+    bioMeta.style.color = joined.length > 150 ? '#f87171' : '#3dd6b5';
+  };
+  [bioL1, bioL2, bioL3].forEach((inp) => {
+    inp.style.marginTop = '4px';
+    inp.addEventListener('input', updateBioMeta);
+  });
+  updateBioMeta();
+  const copyBioBtn = document.createElement('button');
+  copyBioBtn.type = 'button';
+  copyBioBtn.className = 'ig-insights-pill-btn';
+  copyBioBtn.textContent = 'Copy 3-Line Bio';
+  copyBioBtn.addEventListener('click', async () => {
+    const joined = [bioL1.value, bioL2.value, bioL3.value].filter(Boolean).join('\n');
+    if (!joined) return;
+    try {
+      await navigator.clipboard.writeText(joined);
+      copyBioBtn.textContent = 'Copied Bio!';
+      setTimeout(() => { copyBioBtn.textContent = 'Copy 3-Line Bio'; }, 1200);
+    } catch {}
+  });
+  drawer.append(bioTitle, bioL1, bioL2, bioL3, bioMeta, copyBioBtn);
 
   // Swipe File
   const swipeList = Array.isArray(state.swipeFile) ? state.swipeFile : [];

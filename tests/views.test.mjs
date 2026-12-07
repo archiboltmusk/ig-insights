@@ -75,4 +75,6 @@ test('renderPa includes Best-Life & Creator Operating System habits and playbook
   assert.match(html, /Copy Honest Brand-Deal Pitch/);
   assert.match(html, /Audio &amp; Hook Swipe Vault/);
   assert.match(html, /3 mistakes every runner makes/);
+  assert.match(html, /Influencer Growth Engine/);
+  assert.match(html, /Auto-Generated 7-Day Content Calendar/);
 });

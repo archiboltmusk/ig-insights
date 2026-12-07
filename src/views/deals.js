@@ -52,6 +52,16 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
       </div>
     </div>
 
+    <div class="card" style="margin-bottom:16px;">
+      <strong style="font-size:13px;">🎯 Nano / Micro UGC &amp; Gifted-to-Paid Pitch Pack</strong>
+      <p class="user-meta" style="margin:4px 0 10px;">Land deals at any follower count by pitching UGC video rights &amp; authentic testing instead of just shoutouts.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="ugc">🎬 Copy UGC Rights Pitch</button>
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="gifted">🎁 Copy Gifted Collab Pitch</button>
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="upgrade">📈 Copy Gifted → Paid Upgrade</button>
+      </div>
+    </div>
+
     <div class="card">
       ${deals.length === 0 ? `
         <div class="empty-state">
@@ -226,6 +236,24 @@ export function attachDealsListeners({ account, state, saveState, setBanner, ren
   };
   [roiSpend, roiViews, roiRev].forEach((el) => el?.addEventListener('input', updateRoi));
   updateRoi();
+
+  document.querySelectorAll('.deal-pitch-copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const name = account.name || 'Creator';
+      const rc = computeDynamicRateCard(account);
+      const templates = {
+        ugc: `Hi [Brand Team], I love [Product] and create high-retention vertical Reels for ${rc.tierLabel.toLowerCase()} audiences (${rc.engagementRate}% ER). I'd love to shoot 2 raw UGC video hooks + 1 edited Reel you can run in paid ads — no posting required. Happy to send concepts & rates! — ${name}`,
+        gifted: `Hi [Brand Team], I genuinely use products in the [Niche] space and would love to test [Product] for 14 days. If it's a fit for my audience (${rc.engagementRate}% ER), I'll share an honest Story + Reel breakdown (disclosed #gifted). Let me know where to send my shipping info! — ${name}`,
+        upgrade: `Hi [Brand Team], thanks again for sending [Product]! My audience loved the breakdown (${rc.engagementRate}% ER). Since it drove strong saves & replies, I'd love to propose a paid 1-Reel + 3-Story bundle ($${rc.reelRate}) with 30-day usage rights. Want me to send over 2 hook concepts? — ${name}`,
+      };
+      const text = templates[btn.dataset.kind] || templates.ugc;
+      try {
+        await navigator.clipboard.writeText(text);
+        setBanner('success', 'Copied brand pitch template to clipboard.');
+        render();
+      } catch {}
+    });
+  });
 
   document.querySelectorAll('.deal-cp-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
