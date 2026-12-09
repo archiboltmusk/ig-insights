@@ -327,13 +327,13 @@
     <select id="popup-account-select" aria-label="Active profile" class="glass-select" style="display:none; width:100%; margin-bottom:10px; border-radius:10px; padding:7px 10px;"></select>
 
     <!-- Mode Selector (Day-1 Progressive Disclosure) -->
-    <div id="popup-mode-bar" class="glass-card" style="padding:8px 10px;">
-      <div style="font-size:10.5px; color:#a1a1aa; font-weight:600; margin-bottom:6px; letter-spacing:0.02em;">MODE</div>
-      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px;">
-        <button type="button" class="glass-btn popup-mode-btn" data-mode="calm" style="padding:5px 4px; font-size:11px;" title="Hide Suggested posts, Ads & Reels">🧘 Calm</button>
-        <button type="button" class="glass-btn popup-mode-btn" data-mode="creator" style="padding:5px 4px; font-size:11px;" title="Hook Studio, Safe-Crop & Deal Calculator">🎨 Creator</button>
-        <button type="button" class="glass-btn popup-mode-btn" data-mode="student" style="padding:5px 4px; font-size:11px;" title="Lock Reels & Explore, Raga focus">📚 Student</button>
-        <button type="button" class="glass-btn popup-mode-btn" data-mode="armor" style="padding:5px 4px; font-size:11px;" title="0-Context Mutual cleanup & Scam Shield">🛡 Armor</button>
+    <div id="popup-mode-bar" class="glass-card" style="padding:8px 10px; border-color:rgba(255,255,255,0.08);">
+      <div style="font-size:10px; color:#71717a; font-weight:600; margin-bottom:6px; letter-spacing:0.06em;">MODE</div>
+      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px;">
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="calm" style="padding:5px 4px; font-size:11px;" title="Hide Suggested posts, Ads & Reels">Calm</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="creator" style="padding:5px 4px; font-size:11px;" title="Hook Studio, Safe-Crop & Deal Calculator">Creator</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="student" style="padding:5px 4px; font-size:11px;" title="Lock Reels & Explore, Raga focus">Student</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="armor" style="padding:5px 4px; font-size:11px;" title="0-Context Mutual cleanup & Scam Shield">Armor</button>
       </div>
     </div>
 
@@ -355,7 +355,7 @@
 
       <div class="feature-row">
         <div class="feature-left">
-          <div class="feature-icon">🧹</div>
+          <div class="feature-icon">⊘</div>
           <div>
             <div class="feature-title">Clean feed</div>
             <div class="feature-sub">Hide Suggested posts &amp; sponsored clutter</div>
@@ -384,18 +384,18 @@
 
     <div id="open-dashboard" class="tracker-card" role="button" tabindex="0">
       <div class="feature-left">
-        <div class="tracker-icon">👥</div>
+        <div class="tracker-icon">◫</div>
         <div>
           <div class="feature-title">Open Dashboard <span class="pro-badge" id="tracker-badge">PRO</span></div>
           <div class="feature-sub" id="tracker-sub">New and lost followers, CSV export</div>
         </div>
       </div>
-      <span style="color:#a1a1aa; font-size:15px;">↗</span>
+      <span style="color:#a1a1aa; font-size:14px;">↗</span>
     </div>
 
     <div id="popup-cmd-row" style="display:none; gap:8px; margin-bottom:10px;">
-      <button id="popup-guided-btn" type="button" class="glass-btn" style="flex:1;">🎯 Guided Cleanup</button>
-      <button id="popup-inspect-btn" type="button" class="glass-btn" style="flex:1;">🔎 Inspect 5</button>
+      <button id="popup-guided-btn" type="button" class="glass-btn" style="flex:1;">Guided Cleanup</button>
+      <button id="popup-inspect-btn" type="button" class="glass-btn" style="flex:1;">Inspect 5</button>
     </div>
 
     <details class="more-drawer">
@@ -416,8 +416,8 @@
           <button id="popup-log-win-btn" type="button" class="glass-btn" title="Log Proof of Work today">+ Win</button>
         </div>
         <div class="quick-chip-row">
-          <button id="popup-firewall-toggle" type="button" class="glass-btn" style="flex:1;">🛡 Firewall</button>
-          <button id="popup-jargon-toggle" type="button" class="glass-btn" style="flex:1;">⚡ Jargon-Free</button>
+          <button id="popup-firewall-toggle" type="button" class="glass-btn" style="flex:1;">Firewall</button>
+          <button id="popup-jargon-toggle" type="button" class="glass-btn" style="flex:1;">Jargon-Free</button>
         </div>
         <div id="popup-win-row" class="win-inline-row">
           <input id="popup-win-input" type="text" class="win-inline-input" placeholder="Shipped today (e.g. Published carousel, 5k run)…">
@@ -427,18 +427,18 @@
 
       <div id="open-pa" class="tracker-card" role="button" tabindex="0">
         <div class="feature-left">
-          <div class="tracker-icon">🧭</div>
+          <div class="tracker-icon">◈</div>
           <div>
             <div class="feature-title">Odyssey Personal PA <span class="pro-badge" id="pa-hud-badge">LIVE</span></div>
             <div class="feature-sub" id="pa-hud-sub">PR &amp; Craft Brief · Cmd+Shift+J</div>
           </div>
         </div>
-        <span style="color:#a1a1aa; font-size:15px;">↗</span>
+        <span style="color:#a1a1aa; font-size:14px;">↗</span>
       </div>
 
       <div style="display:flex; gap:8px; margin-bottom:10px;">
-        <button id="popup-brief-btn" type="button" class="glass-btn" style="flex:1;">🔔 Trigger Brief</button>
-        <button id="popup-deals-btn" type="button" class="glass-btn" style="flex:1;">💼 Brand Deals</button>
+        <button id="popup-brief-btn" type="button" class="glass-btn" style="flex:1;">Trigger Brief</button>
+        <button id="popup-deals-btn" type="button" class="glass-btn" style="flex:1;">Brand Deals</button>
       </div>
 
       <div class="feature-list" style="margin-bottom:0;">

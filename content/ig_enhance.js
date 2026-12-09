@@ -6965,18 +6965,18 @@ function enhanceFeedAndSuggestedTags() {
           lastInteractionAt: activeAcc?.lastInteractionAt,
           followedAt: activeAcc?.followedAt,
         });
-        if (zcmFeed?.isZeroContext) { parts.push('❓ 0-Context'); tone = 'warn'; }
+        if (zcmFeed?.isZeroContext) { parts.push('0-Context'); tone = 'warn'; }
         else { parts.push('Mutual'); tone = 'good'; }
       }
       else if (isF) { parts.push('Follows you'); tone = 'good'; }
       else if (isFg) { parts.push('Not back'); tone = 'warn'; }
     }
-    if (isPrFeed) { parts.push('⚠ PR'); tone = 'warn'; }
+    if (isPrFeed) { parts.push('PR Risk'); tone = 'warn'; }
     const isPeerFeed = /\b(dr[._]|phd|md\b|founder|engineer|writer|author|artist|educator)\b/i.test(`${u} ${headerText}`);
-    if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u)) parts.push('⚕ Doc');
-    else if (isPeerFeed && !isPrFeed) { parts.push('★ Peer'); if (!tone) tone = 'good'; }
+    if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u)) parts.push('Doc');
+    else if (isPeerFeed && !isPrFeed) { parts.push('Peer'); if (!tone) tone = 'good'; }
     if (tagsObj[u]) parts.push(tagsObj[u]);
-    if (wlSet.has(u)) parts.push('🛡');
+    if (wlSet.has(u)) parts.push('WL');
 
     if (parts.length > 0 && !authorLink.parentElement?.querySelector('.ig-insights-modal-pill')) {
       const pill = document.createElement('span');
@@ -7006,13 +7006,13 @@ function enhanceFeedAndSuggestedTags() {
       qBtn.type = 'button';
       qBtn.className = 'ig-insights-modal-pill ig-insights-feed-quicktag';
       qBtn.style.cursor = 'pointer';
-      qBtn.textContent = tagsObj[u] === 'Unfollow' ? '✓ Unfollow' : '✂';
+      qBtn.textContent = tagsObj[u] === 'Unfollow' ? 'Unfollow ✓' : 'Cut';
       qBtn.title = `Quick-tag @${u} as Unfollow`;
       qBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
         await window.__odysseyCore?.sendStatePatch?.({ op: 'toggleTag', username: u, tag: 'Unfollow', toggle: true });
-        showInsightsToast(`✂ Updated Unfollow tag for @${u}`);
+        showInsightsToast(`Updated Unfollow tag for @${u}`);
       });
       authorLink.parentElement?.appendChild(qBtn);
     }
@@ -8131,6 +8131,57 @@ function scanDmScamAndCache() {
   }
 }
 
+function stripLeadingEmoji(str = '') {
+  return String(str || '').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || String(str || '').trim();
+}
+
+function createOdysseySvg(kind) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const paths = {
+    users: [
+      'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+      'M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'.replace('-8', '8').replace('M9 7a4 4 0 1 0 0 8 4 4 0 0 0 0 8z', ''),
+    ],
+    message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+    eye: ['M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z'],
+    sliders: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
+    sparkles: ['M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z'],
+  };
+  if (kind === 'users') {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2');
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', '9');
+    c.setAttribute('cy', '7');
+    c.setAttribute('r', '4');
+    svg.append(p, c);
+  } else if (kind === 'eye') {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z');
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', '12');
+    c.setAttribute('cy', '12');
+    c.setAttribute('r', '3');
+    svg.append(p, c);
+  } else {
+    for (const d of (paths[kind] || paths.sparkles)) {
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+  }
+  return svg;
+}
+
 function renderHomeFeedIntentionBar() {
   if (window.location.pathname !== '/' && window.location.pathname !== '') return;
   const mainEl = document.querySelector('main');
@@ -8139,22 +8190,20 @@ function renderHomeFeedIntentionBar() {
   const bar = document.createElement('div');
   bar.className = 'odyssey-feed-intention-bar';
 
-  const left = document.createElement('div');
-  left.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
   const isFollowingFeed = window.location.search.includes('variant=following');
 
   const folBtn = document.createElement('button');
   folBtn.type = 'button';
-  folBtn.className = `ig-insights-intel-chip${isFollowingFeed ? ' good' : ''}`;
-  folBtn.textContent = isFollowingFeed ? '✓ Following Only' : '👥 Following Only';
+  folBtn.className = `odyssey-seg-btn${isFollowingFeed ? ' active' : ''}`;
+  folBtn.append(createOdysseySvg('users'), document.createTextNode(isFollowingFeed ? 'Following' : 'Following Only'));
   folBtn.addEventListener('click', () => {
     window.location.href = isFollowingFeed ? 'https://www.instagram.com/' : 'https://www.instagram.com/?variant=following';
   });
 
   const dmBtn = document.createElement('button');
   dmBtn.type = 'button';
-  dmBtn.className = 'ig-insights-intel-chip';
-  dmBtn.textContent = '💬 DM-Only';
+  dmBtn.className = 'odyssey-seg-btn';
+  dmBtn.append(createOdysseySvg('message'), document.createTextNode('DMs'));
   dmBtn.title = 'Jump straight to DMs without scrolling the feed';
   dmBtn.addEventListener('click', () => {
     window.location.href = 'https://www.instagram.com/direct/inbox/';
@@ -8164,24 +8213,31 @@ function renderHomeFeedIntentionBar() {
   let curDensity = cachedState?.odysseyPrefs?.uiDensity || 'balanced';
   const denBtn = document.createElement('button');
   denBtn.type = 'button';
-  denBtn.className = 'ig-insights-intel-chip';
-  denBtn.textContent = `👁 ${curDensity}`;
+  denBtn.className = 'odyssey-seg-btn';
+  const denLabel = document.createTextNode(curDensity);
+  denBtn.append(createOdysseySvg('eye'), denLabel);
   denBtn.addEventListener('click', async () => {
     curDensity = densities[(densities.indexOf(curDensity) + 1) % densities.length];
-    denBtn.textContent = `👁 ${curDensity}`;
+    denLabel.textContent = curDensity;
     if (document.body) document.body.classList.toggle('odyssey-density-ghost', curDensity === 'ghost');
     await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { uiDensity: curDensity } });
-    showInsightsToast(`👁 UI Density: ${curDensity}`);
+    showInsightsToast(`Density: ${curDensity}`);
   });
 
   const modeBtn = document.createElement('button');
   modeBtn.type = 'button';
-  modeBtn.className = 'ig-insights-intel-chip';
-  modeBtn.textContent = '🎛 Mode';
+  modeBtn.className = 'odyssey-seg-btn';
+  modeBtn.append(createOdysseySvg('sliders'), document.createTextNode('Mode'));
   modeBtn.addEventListener('click', () => maybeShowOnboardingWizard(true));
 
-  left.append(folBtn, dmBtn, denBtn, modeBtn);
-  bar.appendChild(left);
+  const div1 = document.createElement('span');
+  div1.className = 'odyssey-seg-div';
+  const div2 = document.createElement('span');
+  div2.className = 'odyssey-seg-div';
+  const div3 = document.createElement('span');
+  div3.className = 'odyssey-seg-div';
+
+  bar.append(folBtn, div1, dmBtn, div2, denBtn, div3, modeBtn);
   mainEl.prepend(bar);
 }
 
@@ -8222,16 +8278,23 @@ function renderHomeLifeTodoWidget() {
 
   const box = document.createElement('div');
   box.className = 'ig-insights-home-todo';
-  box.style.cssText = 'margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(18,20,26,0.82);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,0.12);color:#e4e4e7;font-size:12px;';
 
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;';
-  const title = document.createElement('strong');
-  title.textContent = '📋 Life & Focus';
+  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;';
+  const titleWrap = document.createElement('div');
+  titleWrap.style.cssText = 'display:flex;align-items:center;gap:6px;';
+  const title = document.createElement('span');
+  title.style.cssText = 'font-weight:600;color:#f5f5f7;font-size:12px;';
+  title.textContent = 'Life & Focus';
+  const countBadge = document.createElement('span');
+  countBadge.style.cssText = 'font-size:11px;color:#71717a;font-variant-numeric:tabular-nums;';
+  countBadge.textContent = '0/0';
+  titleWrap.append(title, countBadge);
 
+  const headRight = document.createElement('div');
+  headRight.style.cssText = 'display:flex;align-items:center;gap:6px;';
   const presetSel = document.createElement('select');
-  presetSel.className = 'ig-insights-seg-select';
-  presetSel.style.cssText = 'border:1px solid rgba(255,255,255,0.14);border-radius:8px;font-size:10.5px;padding:2px 5px;';
+  presetSel.className = 'odyssey-ghost-select';
   for (const [pKey, pLbl] of [['everyday', 'Everyday'], ['creator', 'Creator'], ['student', 'Student'], ['armor', 'Armor'], ['custom', 'Custom']]) {
     const o = document.createElement('option');
     o.value = pKey;
@@ -8242,18 +8305,19 @@ function renderHomeLifeTodoWidget() {
 
   const aiBtn = document.createElement('button');
   aiBtn.type = 'button';
-  aiBtn.className = 'ig-insights-intel-chip';
-  aiBtn.textContent = '✨ AI';
+  aiBtn.className = 'odyssey-icon-btn';
+  aiBtn.appendChild(createOdysseySvg('sparkles'));
   aiBtn.title = 'Refresh daily checklist using Chrome Built-in AI';
-  head.append(title, presetSel, aiBtn);
+  headRight.append(presetSel, aiBtn);
+  head.append(titleWrap, headRight);
 
   const list = document.createElement('div');
-  list.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
+  list.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
 
   const progWrap = document.createElement('div');
-  progWrap.style.cssText = 'height:5px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;margin-bottom:10px;';
+  progWrap.style.cssText = 'height:2px;border-radius:999px;background:rgba(255,255,255,0.06);overflow:hidden;margin-bottom:12px;';
   const progFill = document.createElement('div');
-  progFill.style.cssText = 'height:100%;width:0%;background:linear-gradient(90deg,#10b981,#34d399);transition:width 0.25s ease;';
+  progFill.style.cssText = 'height:100%;width:0%;background:rgba(245,245,247,0.85);transition:width 0.25s cubic-bezier(0.16,1,0.3,1);';
   progWrap.appendChild(progFill);
 
   const renderItems = async (overrideItems = null) => {
@@ -8267,29 +8331,31 @@ function renderHomeLifeTodoWidget() {
       : (presets[activePreset] || presets.creator || []);
     const items = overrideItems || (acc?.aiDailyTodos?.date === todayKey && Array.isArray(acc.aiDailyTodos.items) ? acc.aiDailyTodos.items : presetItems);
     const doneCount = items.filter(([k]) => done.includes(k)).length;
+    countBadge.textContent = `${doneCount}/${items.length}`;
     progFill.style.width = `${items.length ? Math.round((doneCount / items.length) * 100) : 0}%`;
 
     for (const [k, lbl] of items) {
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
       const leftLbl = document.createElement('label');
-      leftLbl.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;';
+      leftLbl.style.cssText = 'display:flex;align-items:center;gap:9px;cursor:pointer;flex:1;color:#d4d4d8;font-size:12px;';
       const chk = document.createElement('input');
       chk.type = 'checkbox';
+      chk.className = 'odyssey-chk';
       chk.checked = done.includes(k);
       chk.addEventListener('change', async () => {
         await autoMarkLifeProgress({ habit: k });
       });
       const txt = document.createElement('span');
-      txt.textContent = lbl;
+      txt.textContent = stripLeadingEmoji(lbl);
       leftLbl.append(chk, txt);
       row.appendChild(leftLbl);
 
       if (activePreset === 'custom') {
         const rm = document.createElement('button');
         rm.type = 'button';
-        rm.className = 'ig-insights-intel-chip';
-        rm.style.padding = '1px 5px';
+        rm.className = 'odyssey-icon-btn';
+        rm.style.cssText = 'width:18px;height:18px;font-size:11px;border:none;background:transparent;';
         rm.textContent = '×';
         rm.addEventListener('click', async () => {
           customItems = customItems.filter(([ck]) => ck !== k);
@@ -8310,16 +8376,12 @@ function renderHomeLifeTodoWidget() {
   });
 
   const addRow = document.createElement('div');
-  addRow.style.cssText = 'display:flex;gap:5px;margin-top:8px;';
+  addRow.style.cssText = 'margin-top:10px;';
   const addInput = document.createElement('input');
   addInput.type = 'text';
-  addInput.placeholder = '+ Add personal habit...';
-  addInput.style.cssText = 'flex:1;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(5,6,8,0.5);color:#f5f5f7;font-size:11px;';
-  const addBtn = document.createElement('button');
-  addBtn.type = 'button';
-  addBtn.className = 'ig-insights-intel-chip';
-  addBtn.textContent = '+';
-  addBtn.addEventListener('click', async () => {
+  addInput.className = 'odyssey-inline-input';
+  addInput.placeholder = 'Add habit… (Enter)';
+  const commitNewHabit = async () => {
     const val = addInput.value.trim();
     if (!val) return;
     if (activePreset !== 'custom') {
@@ -8332,13 +8394,19 @@ function renderHomeLifeTodoWidget() {
     addInput.value = '';
     await core.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { lifePreset: 'custom', customLifeItems: customItems } });
     renderItems();
+  };
+  addInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitNewHabit();
+    }
   });
-  addRow.append(addInput, addBtn);
+  addRow.appendChild(addInput);
 
   aiBtn.addEventListener('click', async () => {
-    aiBtn.textContent = '✨ …';
+    aiBtn.style.opacity = '0.45';
     const raw = await generateOnDeviceReplies(`Daily ${activePreset} habit checklist`, [
-      '🚶 30m walk | 💧 2.5L water | 📚 50m deep work | 🌙 Screen off 10 PM',
+      '30m walk | 2.5L water | 50m deep work | Screen off 10 PM',
     ]);
     const todayKey = new Date().toISOString().slice(0, 10);
     const parsed = raw[0]?.includes('|')
@@ -8353,9 +8421,9 @@ function renderHomeLifeTodoWidget() {
         await chrome.storage.local.set({ [STORAGE_KEY]: cur });
       }
     } catch {}
-    aiBtn.textContent = '✨ AI';
+    aiBtn.style.opacity = '1';
     renderItems(parsed);
-    showInsightsToast('✨ Updated Life & Focus checklist');
+    showInsightsToast('Updated Life & Focus checklist');
   });
 
   box.append(head, progWrap, list, addRow);
