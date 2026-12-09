@@ -82,6 +82,7 @@ let lastHoveredGridImg = null;
 let drawerOpen = false;
 let cachedState = null;
 let openIntelForUser = null;
+let activeProfileStats = null;
 let activeProfileIsPrRisk = false;
 let sessionCleanedCount = 0;
 let activeIntelTab = 'overview';
@@ -4148,6 +4149,14 @@ function enhanceProfilePage() {
   const stats = extractProfileHeaderStats(header);
   if (stats.followers !== null) profileFollowerCountCache.set(username, stats.followers);
   const grid = scanVisibleProfileGrid(username, stats.followers);
+  activeProfileStats = {
+    username,
+    followers: stats.followers,
+    following: stats.following,
+    posts: stats.posts,
+    er: grid.engagementRate,
+    avgLikes: grid.avgLikes,
+  };
   const intel = computeProfileIntel(stats, grid, isFollower, isFollowing);
   const deltas = recordAndDiffProfileHistory(username, stats, activeAcc);
 
