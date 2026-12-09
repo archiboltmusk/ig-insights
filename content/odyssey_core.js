@@ -159,6 +159,80 @@
     };
   }
 
+  const DISTRACTION_BIO_PATTERNS = [
+    '18+ link', '18+ creator', 'nsfw', 'link in bio 18+', 'spicy link',
+    'subscription page 18+', 'tabloid', 'paparazzi', 'gossip', 'reality tv',
+    'celebrity news', 'red carpet', 'imdb.com/name/', 'themoviedb.org/person/',
+    'fan club', 'bollywood updates', 'hollywood updates', 'entertainment news',
+  ];
+
+  function evaluateSignalValue({ username = '', bioText = '', externalLinks = [], allowlist = [], blocklist = [], cachedVerdict = null } = {}) {
+    const handle = String(username || '').trim().replace(/^@/, '').toLowerCase();
+    if (!handle) return { blocked: false, category: null, reason: '', source: '' };
+    const allowSet = new Set((Array.isArray(allowlist) ? allowlist : []).map((u) => String(u).trim().toLowerCase()));
+    if (allowSet.has(handle)) return { blocked: false, category: null, reason: 'Allowlisted', source: 'user' };
+    const blockSet = new Set((Array.isArray(blocklist) ? blocklist : []).map((u) => String(u).trim().toLowerCase()));
+    if (blockSet.has(handle)) return { blocked: true, category: 'custom', reason: 'Blocked by your Signal Firewall', source: 'user' };
+    if (cachedVerdict && cachedVerdict.blocked) return cachedVerdict;
+    const linksStr = (Array.isArray(externalLinks) ? externalLinks : [])
+      .map((l) => (typeof l === 'string' ? l : `${l?.href || ''} ${l?.domain || ''}`))
+      .join(' ').toLowerCase();
+    const combined = `${handle} ${String(bioText || '').toLowerCase()} ${linksStr}`;
+    for (const kw of DISTRACTION_BIO_PATTERNS) {
+      if (combined.includes(kw)) {
+        return {
+          blocked: true,
+          category: kw.includes('18+') || kw === 'nsfw' || kw === 'spicy link' ? 'distraction' : 'celebrity',
+          reason: `Low-value signal ("${kw}") — filtered out of sight`,
+          source: 'offline-index',
+        };
+      }
+    }
+    return { blocked: false, category: null, reason: '', source: '' };
+  }
+
+  const JARGON_MAP = [
+    [/\bengagement rate\b|\bER\b/gi, 'real attention'],
+    [/\bPR Risk\b/gi, 'reputation cost'],
+    [/\bPR Review\b/gi, 'worth checking'],
+    [/\bDead Weight\b/gi, 'silent noise'],
+    [/\bInbound Fans\b/gi, 'people who follow you first'],
+    [/\bEmpty Reach\b/gi, 'views with zero real-world output'],
+  ];
+
+  function stripJargon(text) {
+    let out = String(text || '');
+    for (const [re, rep] of JARGON_MAP) out = out.replace(re, rep);
+    return out;
+  }
+
+  function deliverBrutalTruth(situation = 'first_run_day1', persona = 'eddie', context = {}) {
+    const lines = {
+      not_following_back: {
+        eddie: `${context.count || 'These'} accounts don't know you exist. Cut the asymmetry and reclaim your feed.`,
+        hank: `You're orbiting ${context.count || 'strangers'} who couldn't pick you out of a lineup. Hit Unfollow.`,
+        stoic: 'Attention is your life force. Stop handing it to people who offer nothing in return.',
+      },
+      late_night_scroll: {
+        eddie: 'Past midnight. Willpower is depleted and tomorrow’s output is dropping. Close the tab.',
+        hank: 'Nothing good happens on a glowing rectangle at 1 AM. Go to sleep before you regret it.',
+        stoic: 'Night belongs to rest. Tomorrow’s clarity is forged by closing the screen tonight.',
+      },
+      celebrity_noise: {
+        eddie: `${context.handle ? `@${context.handle}` : 'This account'} sells spectacle, not leverage. Filtered out of sight.`,
+        hank: 'Another stranger living a scripted life while yours sits on pause. Skip it.',
+        stoic: 'Admire craft, never spectacle. Return to your own work.',
+      },
+      first_run_day1: {
+        eddie: 'Day 1: Cut 5 noise accounts, lock Reels/Explore, and log 1 real-world win.',
+        hank: 'Day 1: Clear the junk out of your feed and do one thing today you can actually respect.',
+        stoic: 'Day 1: Remove the unnecessary so the essential can breathe.',
+      },
+    };
+    const bucket = lines[situation] || lines.first_run_day1;
+    return bucket[persona] || bucket.eddie;
+  }
+
   function detectNegationAwareSentiment(comments = [], opts = {}) {
     const list = Array.isArray(comments) ? comments.filter((c) => typeof c === 'string' && c.trim()) : [];
     if (list.length === 0) return { flagged: false, hits: 0, total: 0, matchedTerms: [] };
@@ -351,6 +425,9 @@
     extractUnfollowDialogTarget,
     evaluateCompleteScanGuard,
     computeSnapshotDrift,
+    evaluateSignalValue,
+    stripJargon,
+    deliverBrutalTruth,
     detectNegationAwareSentiment,
     insertTextIntoComposer,
     createOdysseyShadowHost,

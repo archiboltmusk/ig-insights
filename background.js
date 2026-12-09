@@ -11,6 +11,7 @@ import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
 import { generateCrossPlatformPack } from './src/ai.js';
 import { buildMorningJarvisBrief, formatWebhookPayload } from './src/jarvis.js';
 import { applyStatePatch } from './src/state_patch.js';
+import { queryExternalDirectories } from './src/signal_firewall.js';
 
 const REMINDER_ALARM = 'ig_insights_weekly_reminder';
 const DAILY_SWEEP_ALARM = 'ig_insights_daily_sweep';
@@ -326,6 +327,35 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }).catch(() => {
       sendResponse({ ok: false });
     });
+    return true;
+  } else if (msg?.type === 'ODYSSEY_CHECK_SIGNAL' && msg.query) {
+    (async () => {
+      try {
+        const st = await loadState();
+        const prefs = st.odysseyPrefs || {};
+        const q = String(msg.query || '').trim().toLowerCase();
+        if (st.signalCache?.[q]) {
+          sendResponse({ ok: true, verdict: st.signalCache[q] });
+          return;
+        }
+        if (!prefs.tmdbApiKey && !prefs.customDirectoryUrl) {
+          sendResponse({ ok: true, verdict: null });
+          return;
+        }
+        const verdict = await queryExternalDirectories({
+          query: msg.displayName || q,
+          tmdbApiKey: prefs.tmdbApiKey || '',
+          customDirectoryUrl: prefs.customDirectoryUrl || '',
+          customDirectoryKey: prefs.customDirectoryKey || '',
+        });
+        if (verdict) {
+          await updateState((draft) => applyStatePatch(draft, { op: 'cacheSignalVerdict', username: q, verdict }).changed);
+        }
+        sendResponse({ ok: true, verdict: verdict || null });
+      } catch {
+        sendResponse({ ok: false, verdict: null });
+      }
+    })();
     return true;
   }
 });

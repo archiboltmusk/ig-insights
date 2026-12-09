@@ -1876,9 +1876,74 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
   } else {
     verdictText = `${intel.archetype} · ${stats.ratio !== null ? `${stats.ratio.toFixed(1)}x ratio` : 'Profile Intel'}${stats.collabSignals ? ' · Collab open' : ''}`;
   }
+  const odyPrefs = cachedState?.odysseyPrefs || {};
+  if (odyPrefs.jargonFree !== false && window.__odysseyCore?.stripJargon) {
+    verdictText = window.__odysseyCore.stripJargon(verdictText);
+  }
   verdictEl.className = `ig-insights-intel-verdict${verdictTone ? ` ${verdictTone}` : ''}`;
   verdictEl.textContent = verdictText;
   card.appendChild(verdictEl);
+
+  if (!isOwnProfile && odyPrefs.signalFirewall !== false && window.__odysseyCore?.evaluateSignalValue) {
+    const sigRes = window.__odysseyCore.evaluateSignalValue({
+      username,
+      bioText: `${stats.bioText || ''} ${header?.innerText || ''}`,
+      externalLinks: stats.externalLinks || [],
+      allowlist: [...(activeAcc?.whitelist || []), ...(odyPrefs.signalAllowlist || [])],
+      blocklist: odyPrefs.signalBlocklist || [],
+      cachedVerdict: cachedState?.signalCache?.[username] || null,
+    });
+    const applyProfileSignalVeil = (verdictObj) => {
+      if (!verdictObj?.blocked || card.querySelector('.odyssey-signal-veil')) return;
+      const veil = document.createElement('div');
+      veil.className = 'odyssey-signal-veil';
+      const msg = document.createElement('span');
+      const persona = odyPrefs.truthPersona || 'eddie';
+      const truthLine = window.__odysseyCore?.deliverBrutalTruth?.('celebrity_noise', persona, { handle: username }) || verdictObj.reason;
+      msg.textContent = `🛡 ${truthLine}`;
+      const acts = document.createElement('div');
+      acts.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+      const showBtn = document.createElement('button');
+      showBtn.type = 'button';
+      showBtn.className = 'odyssey-tactical-btn';
+      showBtn.textContent = 'Show';
+      const allowBtn = document.createElement('button');
+      allowBtn.type = 'button';
+      allowBtn.className = 'odyssey-tactical-btn';
+      allowBtn.textContent = 'Allowlist';
+      const gridRoot = document.querySelector('main article') || document.querySelector('main div[role="tablist"]')?.parentElement?.nextElementSibling;
+      if (gridRoot && !sessionStorage.getItem(`odyssey_sig_allow_${username}`)) {
+        gridRoot.style.filter = 'blur(18px) grayscale(1)';
+        gridRoot.style.opacity = '0.18';
+      }
+      showBtn.addEventListener('click', () => {
+        sessionStorage.setItem(`odyssey_sig_allow_${username}`, '1');
+        if (gridRoot) { gridRoot.style.filter = ''; gridRoot.style.opacity = ''; }
+        veil.remove();
+      });
+      allowBtn.addEventListener('click', async () => {
+        const nextAllow = Array.from(new Set([...(odyPrefs.signalAllowlist || []), username]));
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { signalAllowlist: nextAllow } });
+        if (gridRoot) { gridRoot.style.filter = ''; gridRoot.style.opacity = ''; }
+        veil.remove();
+        showInsightsToast(`✓ Allowlisted @${username}`);
+      });
+      acts.append(showBtn, allowBtn);
+      veil.append(msg, acts);
+      card.prepend(veil);
+    };
+    if (sigRes.blocked) {
+      applyProfileSignalVeil(sigRes);
+    } else if ((odyPrefs.tmdbApiKey || odyPrefs.customDirectoryUrl) && !cachedState?.signalCache?.[username]) {
+      window.__odysseyCore?.safeSendMessage?.({
+        type: 'ODYSSEY_CHECK_SIGNAL',
+        query: username,
+        displayName: stats.displayName || username,
+      })?.then((resp) => {
+        if (resp?.ok && resp.verdict?.blocked) applyProfileSignalVeil(resp.verdict);
+      })?.catch?.(() => {});
+    }
+  }
 
   const tabBar = document.createElement('div');
   tabBar.className = 'ig-insights-intel-tabs';
@@ -7424,6 +7489,124 @@ function scanMediaElements() {
   enhanceFeedAndSuggestedTags();
   enhanceReelsOverlay();
   renderHomeLifeTodoWidget();
+  filterFeedWithSignalFirewall();
+  renderOdysseyTacticalPill();
+}
+
+function filterFeedWithSignalFirewall() {
+  const odyPrefs = cachedState?.odysseyPrefs || {};
+  if (odyPrefs.signalFirewall === false || !window.__odysseyCore?.evaluateSignalValue) return;
+  const acc = (cachedState?.accounts || []).find((a) => a.id === cachedState?.activeAccountId) || cachedState?.accounts?.[0];
+  const allowlist = [...(acc?.whitelist || []), ...(odyPrefs.signalAllowlist || [])];
+  const blocklist = odyPrefs.signalBlocklist || [];
+  const signalCache = cachedState?.signalCache || {};
+  const persona = odyPrefs.truthPersona || 'eddie';
+
+  document.querySelectorAll('main article').forEach((article) => {
+    if (article.dataset.odysseySignalChecked) return;
+    article.dataset.odysseySignalChecked = '1';
+    const userLink = article.querySelector('header a[href^="/"]');
+    const parts = (userLink?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+    if (parts.length !== 1) return;
+    const handle = parts[0].toLowerCase();
+    const res = window.__odysseyCore.evaluateSignalValue({
+      username: handle,
+      bioText: article.innerText?.slice(0, 400) || '',
+      allowlist,
+      blocklist,
+      cachedVerdict: signalCache[handle] || null,
+    });
+    if (!res.blocked) return;
+    article.dataset.odysseySignalFiltered = '1';
+    const veil = document.createElement('div');
+    veil.className = 'odyssey-signal-veil';
+    const msg = document.createElement('span');
+    const truth = window.__odysseyCore.deliverBrutalTruth?.('celebrity_noise', persona, { handle }) || res.reason;
+    msg.textContent = `🛡 @${handle} · ${truth}`;
+    const showBtn = document.createElement('button');
+    showBtn.type = 'button';
+    showBtn.className = 'odyssey-tactical-btn';
+    showBtn.textContent = 'Show';
+    showBtn.addEventListener('click', () => {
+      delete article.dataset.odysseySignalFiltered;
+      veil.remove();
+    });
+    veil.append(msg, showBtn);
+    article.prepend(veil);
+  });
+}
+
+let odysseyWisdomIdx = 0;
+function renderOdysseyTacticalPill() {
+  if (!window.__odysseyRaga || !document.body) return;
+  let pill = document.getElementById('odyssey-tactical-pill');
+  const odyPrefs = cachedState?.odysseyPrefs || {};
+  const persona = ['eddie', 'hank', 'stoic'].includes(odyPrefs.truthPersona) ? odyPrefs.truthPersona : 'eddie';
+  const raga = window.__odysseyRaga.getPraharRaga(new Date().getHours());
+  const playing = window.__odysseyRaga.isRagaPlaying();
+  const hr = new Date().getHours();
+  const wisdomCtx = hr >= 23 || hr < 4 ? 'late_night' : (window.location.pathname.startsWith('/reels') ? 'scroll_impulse' : 'work_focus');
+  const wisdom = window.__odysseyRaga.getContextualWisdom(wisdomCtx, odysseyWisdomIdx);
+
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'odyssey-tactical-pill';
+    pill.className = 'odyssey-tactical-pill';
+
+    const ragaBtn = document.createElement('button');
+    ragaBtn.type = 'button';
+    ragaBtn.className = 'odyssey-tactical-btn';
+    ragaBtn.dataset.role = 'raga';
+    ragaBtn.addEventListener('click', () => {
+      const out = window.__odysseyRaga.toggleRagaAudio(new Date().getHours());
+      ragaBtn.classList.toggle('active', out.playing);
+      ragaBtn.textContent = out.playing ? `◉ ${out.raga.name}` : `◎ ${out.raga.name}`;
+      showInsightsToast(out.playing ? `🎵 ${out.raga.name} · ${out.raga.mood}` : '🔇 Raga paused');
+    });
+
+    const personaBtn = document.createElement('button');
+    personaBtn.type = 'button';
+    personaBtn.className = 'odyssey-tactical-btn';
+    personaBtn.dataset.role = 'persona';
+    personaBtn.title = 'Cycle Truth Persona: Eddie Morra / Hank Moody / Ancient Stoic';
+    personaBtn.addEventListener('click', async () => {
+      const order = ['eddie', 'hank', 'stoic'];
+      const curP = cachedState?.odysseyPrefs?.truthPersona || 'eddie';
+      const nextP = order[(order.indexOf(curP) + 1) % order.length];
+      await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { truthPersona: nextP } });
+      const label = nextP === 'eddie' ? 'Eddie' : (nextP === 'hank' ? 'Hank' : 'Stoic');
+      personaBtn.textContent = label;
+      showInsightsToast(`⚡ Truth Mode: ${label}`);
+    });
+
+    const wisdomEl = document.createElement('span');
+    wisdomEl.className = 'odyssey-tactical-wisdom';
+    wisdomEl.dataset.role = 'wisdom';
+    wisdomEl.title = 'Click for next Ancient Wisdom verse';
+    wisdomEl.addEventListener('click', () => {
+      odysseyWisdomIdx += 1;
+      const w = window.__odysseyRaga.getContextualWisdom(wisdomCtx, odysseyWisdomIdx);
+      wisdomEl.textContent = `${w.line} — ${w.source}`;
+    });
+
+    pill.append(ragaBtn, personaBtn, wisdomEl);
+    document.body.appendChild(pill);
+  }
+
+  const ragaBtn = pill.querySelector('[data-role="raga"]');
+  const personaBtn = pill.querySelector('[data-role="persona"]');
+  const wisdomEl = pill.querySelector('[data-role="wisdom"]');
+  if (ragaBtn) {
+    ragaBtn.classList.toggle('active', playing);
+    ragaBtn.textContent = playing ? `◉ ${raga.name}` : `◎ ${raga.name}`;
+    ragaBtn.title = `${raga.prahar} — ${raga.mood} (100% local Web Audio)`;
+  }
+  if (personaBtn) {
+    personaBtn.textContent = persona === 'eddie' ? 'Eddie' : (persona === 'hank' ? 'Hank' : 'Stoic');
+  }
+  if (wisdomEl) {
+    wisdomEl.textContent = `${wisdom.line} — ${wisdom.source}`;
+  }
 }
 
 function renderHomeLifeTodoWidget() {

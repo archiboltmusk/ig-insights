@@ -29,6 +29,7 @@
       "css": ["content/ig_enhance.css"],
       "js": [
         "content/odyssey_core.js",
+        "content/raga_engine.js",
         "content/selectors.js",
         "content/focus_and_zen.js",
         "content/ig_enhance.js",

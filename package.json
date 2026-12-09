@@ -6,7 +6,7 @@
   "description": "Odyssey — Work-first Craft & Social PA extension: 48 Laws strategy, Clean/Fit/Active OS, PR guard, and local IG insights.",
   "scripts": {
     "lint": "for f in background.js popup.js content/*.js src/*.js src/utils/*.js src/components/*.js src/views/*.js scripts/*.mjs tests/*.mjs; do node --check \"$f\" || exit 1; done",
-    "test": "npm run lint && node --test tests/core.test.mjs tests/ai-licensing.test.mjs tests/views.test.mjs tests/pa.test.mjs tests/jarvis.test.mjs tests/dom.test.mjs tests/phase1_2.test.mjs && node tests/intel.test.cjs",
+    "test": "npm run lint && node --test tests/core.test.mjs tests/ai-licensing.test.mjs tests/views.test.mjs tests/pa.test.mjs tests/jarvis.test.mjs tests/dom.test.mjs tests/phase1_2.test.mjs tests/odyssey_os.test.mjs && node tests/intel.test.cjs",
     "build": "node scripts/build-stores.mjs",
     "release": "node scripts/bump-release.mjs"
   }

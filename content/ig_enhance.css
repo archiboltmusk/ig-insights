@@ -1519,3 +1519,144 @@ html.odyssey-zero-number-zen a[href*="/followers/"]:hover span,
 html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
   opacity: 0.45 !important;
 }
+
+/* ==========================================================================
+   Phase 4A: Apple Liquid Glass × Monochrome Tactical Stealth ("Batman OS")
+   ========================================================================== */
+.ig-insights-profile-bar,
+.ig-insights-intel-card,
+.ig-insights-drawer,
+.ig-insights-cmd-box,
+.ig-insights-guided-hud,
+.ig-insights-sticky-bar,
+.ig-insights-hover-card,
+.ig-insights-toast,
+.ig-insights-modal-bar {
+  background: rgba(10, 12, 16, 0.74) !important;
+  backdrop-filter: blur(28px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(140%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 18px 48px rgba(0, 0, 0, 0.65) !important;
+  color: #f5f5f7 !important;
+}
+
+.ig-insights-seg-item.active,
+.ig-insights-intel-tab.active,
+.ig-insights-intel-chip.good,
+.ig-insights-drawer-tab.active,
+.ig-insights-seg-select.has-tag {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
+}
+
+.ig-insights-intel-chip,
+.ig-insights-intel-tab,
+.ig-insights-modal-btn,
+.ig-insights-sticky-btn {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #e4e4e7 !important;
+}
+
+.ig-insights-intel-chip:hover,
+.ig-insights-intel-tab:hover,
+.ig-insights-modal-btn:hover,
+.ig-insights-sticky-btn:hover {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+}
+
+.ig-insights-intel-verdict {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-left: 2px solid rgba(255, 255, 255, 0.45) !important;
+  color: #f5f5f7 !important;
+}
+
+.ig-insights-intel-verdict.warn {
+  border-left-color: rgba(255, 255, 255, 0.85) !important;
+  background: rgba(255, 255, 255, 0.09) !important;
+  color: #ffffff !important;
+}
+
+/* Floating Monochrome Tactical Pill (Raga + Wisdom + Truth Mode) */
+.odyssey-tactical-pill {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483640;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.72);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 32px rgba(0, 0, 0, 0.6);
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  max-width: min(460px, calc(100vw - 32px));
+}
+
+.odyssey-tactical-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f5f7;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.odyssey-tactical-btn:hover,
+.odyssey-tactical-btn.active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+}
+
+.odyssey-tactical-wisdom {
+  color: #a1a1aa;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.odyssey-tactical-wisdom:hover {
+  color: #f5f5f7;
+}
+
+/* Signal Firewall Monochrome Veil */
+.odyssey-signal-veil {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 8px 0;
+  border-radius: 12px;
+  background: rgba(10, 12, 16, 0.78);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #e4e4e7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+  font-size: 12px;
+}
+
+main article[data-odyssey-signal-filtered="1"] > *:not(.odyssey-signal-veil) {
+  display: none !important;
+}

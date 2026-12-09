@@ -2,6 +2,7 @@ import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
 import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAudienceWindow, getLocalDateKey, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
+import { TRUTH_PERSONAS, deliverBrutalTruth, getDayOneChecklist } from '../truth_engine.js';
 
 function formatRelativeTime(ts) {
   if (!ts) return 'Not yet synced';
@@ -52,6 +53,13 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
   const platLabel = PLATFORM_LABELS[brief.platform] || brief.platform.toUpperCase();
   const queue = (account.jarvisQueue || []).filter((q) => !q.used);
   const playbook = buildPrDeescalationPlaybook(account.name || 'creator');
+  const oPrefs = state.odysseyPrefs || { truthPersona: 'eddie', jargonFree: true, signalFirewall: true, tmdbApiKey: '', customDirectoryUrl: '', customDirectoryKey: '' };
+  const curHour = new Date().getHours();
+  const truthSituation = (curHour >= 23 || curHour < 4)
+    ? 'late_night_scroll'
+    : (brief.coldOneWayCount > 0 ? 'not_following_back' : 'first_run_day1');
+  const truthMirror = deliverBrutalTruth(truthSituation, oPrefs.truthPersona, { count: brief.coldOneWayCount });
+  const day1Checklist = getDayOneChecklist(account, state);
 
   return `
     <div class="page-header">
@@ -73,6 +81,53 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     </div>
 
     ${renderBanner()}
+
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <strong>🦇 Odyssey OS — Day-1 Clarity, Truth Mode &amp; Signal Firewall</strong>
+          <div class="user-meta">Liquid Glass tactical HUD · Zero jargon · Harsh truth (${escapeHtml(TRUTH_PERSONAS[oPrefs.truthPersona]?.label || 'Eddie Morra')})</div>
+        </div>
+        <select id="odyssey-persona-select" class="input" style="width:auto; min-width:170px;">
+          ${Object.values(TRUTH_PERSONAS).map((p) => `<option value="${escapeHtml(p.id)}" ${oPrefs.truthPersona === p.id ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="alert alert-info" style="margin-bottom:12px;">
+        <strong>Brutal Truth Mirror:</strong> ${escapeHtml(truthMirror)}
+      </div>
+      <div class="user-list" style="margin-bottom:12px;">
+        ${day1Checklist.map((step) => `
+          <div class="user-row">
+            <span class="username">${step.done ? '✓' : '○'} ${escapeHtml(step.title)}</span>
+            <span class="policy-pill">${escapeHtml(step.progress)}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="user-list">
+        <div class="user-row">
+          <div>
+            <div class="username">Jargon-Free Mode</div>
+            <div class="user-meta">Translate metric jargon into plain human reality across profile cards and briefings.</div>
+          </div>
+          <input type="checkbox" id="odyssey-jargon-toggle" ${oPrefs.jargonFree !== false ? 'checked' : ''}>
+        </div>
+        <div class="user-row">
+          <div>
+            <div class="username">Signal Firewall</div>
+            <div class="user-meta">Collapse low-value celebrity, gossip, and distraction accounts behind a monochrome veil.</div>
+          </div>
+          <input type="checkbox" id="odyssey-firewall-toggle" ${oPrefs.signalFirewall !== false ? 'checked' : ''}>
+        </div>
+        <div class="user-row" style="flex-direction:column; align-items:stretch; gap:6px;">
+          <div class="username">Optional Directory Enrichment (TMDB / Custom Directory API)</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px;">
+            <input id="odyssey-tmdb-key" type="password" class="input" value="${escapeHtml(oPrefs.tmdbApiKey || '')}" placeholder="TMDB API Key (optional)">
+            <input id="odyssey-dir-url" type="url" class="input" value="${escapeHtml(oPrefs.customDirectoryUrl || '')}" placeholder="Custom https:// directory URL (optional)">
+            <input id="odyssey-dir-key" type="password" class="input" value="${escapeHtml(oPrefs.customDirectoryKey || '')}" placeholder="Directory Bearer Key (optional)">
+          </div>
+        </div>
+      </div>
+    </div>
 
     ${!brief.hasSnapshot && (state.foodBucketList || []).length === 0 ? `
       <div class="card" style="margin-bottom:16px; border-color:rgba(56,189,248,0.4);">
@@ -614,6 +669,59 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 }
 
 export function attachPaListeners({ account, state, profileCache, saveState, setBanner, render, generatePaStrategy, generateCrossPlatformPack, onApplyTab, onStrategyGenerated, onCrossPackGenerated }) {
+  const oPersonaSel = document.getElementById('odyssey-persona-select');
+  if (oPersonaSel) {
+    oPersonaSel.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), truthPersona: oPersonaSel.value };
+      await saveState(state);
+      setBanner('success', `Truth Persona switched to ${TRUTH_PERSONAS[oPersonaSel.value]?.label || oPersonaSel.value}.`);
+      render();
+    });
+  }
+  const oJargonToggle = document.getElementById('odyssey-jargon-toggle');
+  if (oJargonToggle) {
+    oJargonToggle.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), jargonFree: oJargonToggle.checked };
+      await saveState(state);
+      render();
+    });
+  }
+  const oFirewallToggle = document.getElementById('odyssey-firewall-toggle');
+  if (oFirewallToggle) {
+    oFirewallToggle.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), signalFirewall: oFirewallToggle.checked };
+      await saveState(state);
+      render();
+    });
+  }
+  const oTmdbKey = document.getElementById('odyssey-tmdb-key');
+  if (oTmdbKey) {
+    oTmdbKey.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), tmdbApiKey: oTmdbKey.value.trim() };
+      await saveState(state);
+      setBanner('success', 'Saved optional TMDB API key.');
+      render();
+    });
+  }
+  const oDirUrl = document.getElementById('odyssey-dir-url');
+  if (oDirUrl) {
+    oDirUrl.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), customDirectoryUrl: oDirUrl.value.trim() };
+      await saveState(state);
+      setBanner('success', 'Saved optional custom directory URL.');
+      render();
+    });
+  }
+  const oDirKey = document.getElementById('odyssey-dir-key');
+  if (oDirKey) {
+    oDirKey.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), customDirectoryKey: oDirKey.value.trim() };
+      await saveState(state);
+      setBanner('success', 'Saved optional directory key.');
+      render();
+    });
+  }
+
   document.querySelectorAll('.swipe-copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const idx = Number(btn.dataset.idx);

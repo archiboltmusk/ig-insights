@@ -497,6 +497,28 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
       break;
     }
 
+    case 'setOdysseyPrefs': {
+      const next = patch.prefs && typeof patch.prefs === 'object' ? patch.prefs : {};
+      draft.odysseyPrefs = { ...(draft.odysseyPrefs || {}), ...next };
+      changed = true;
+      result = { odysseyPrefs: draft.odysseyPrefs };
+      break;
+    }
+
+    case 'cacheSignalVerdict': {
+      const username = normalizeHandle(patch.username);
+      if (!username || !patch.verdict || typeof patch.verdict !== 'object') break;
+      draft.signalCache = draft.signalCache && typeof draft.signalCache === 'object' ? draft.signalCache : {};
+      draft.signalCache[username] = { ...patch.verdict, updatedAt: now };
+      const keys = Object.keys(draft.signalCache);
+      if (keys.length > 500) {
+        keys.sort((a, b) => (draft.signalCache[a]?.updatedAt || 0) - (draft.signalCache[b]?.updatedAt || 0));
+        for (const k of keys.slice(0, keys.length - 500)) delete draft.signalCache[k];
+      }
+      changed = true;
+      break;
+    }
+
     default:
       break;
   }

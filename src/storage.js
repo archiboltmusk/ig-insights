@@ -110,6 +110,18 @@ const DEFAULT_STATE = {
     lastBackupAt: 0,
     lastWebhookAt: 0,
   },
+  odysseyPrefs: {
+    truthPersona: 'eddie',
+    jargonFree: true,
+    signalFirewall: true,
+    ragaAuto: false,
+    tmdbApiKey: '',
+    customDirectoryUrl: '',
+    customDirectoryKey: '',
+    signalAllowlist: [],
+    signalBlocklist: [],
+  },
+  signalCache: {},
   pro: {
     active: false,
     licenseKey: '',
@@ -227,6 +239,18 @@ export function normalizeState(raw) {
       lastBackupAt: Number(raw.jarvisPrefs?.lastBackupAt) || 0,
       lastWebhookAt: Number(raw.jarvisPrefs?.lastWebhookAt) || 0,
     },
+    odysseyPrefs: {
+      truthPersona: ['eddie', 'hank', 'stoic'].includes(raw.odysseyPrefs?.truthPersona) ? raw.odysseyPrefs.truthPersona : 'eddie',
+      jargonFree: raw.odysseyPrefs?.jargonFree !== false,
+      signalFirewall: raw.odysseyPrefs?.signalFirewall !== false,
+      ragaAuto: Boolean(raw.odysseyPrefs?.ragaAuto),
+      tmdbApiKey: typeof raw.odysseyPrefs?.tmdbApiKey === 'string' ? raw.odysseyPrefs.tmdbApiKey : '',
+      customDirectoryUrl: typeof raw.odysseyPrefs?.customDirectoryUrl === 'string' && /^https:\/\//i.test(raw.odysseyPrefs.customDirectoryUrl.trim()) ? raw.odysseyPrefs.customDirectoryUrl.trim() : '',
+      customDirectoryKey: typeof raw.odysseyPrefs?.customDirectoryKey === 'string' ? raw.odysseyPrefs.customDirectoryKey : '',
+      signalAllowlist: Array.isArray(raw.odysseyPrefs?.signalAllowlist) ? raw.odysseyPrefs.signalAllowlist : [],
+      signalBlocklist: Array.isArray(raw.odysseyPrefs?.signalBlocklist) ? raw.odysseyPrefs.signalBlocklist : [],
+    },
+    signalCache: raw.signalCache && typeof raw.signalCache === 'object' ? raw.signalCache : {},
     pro: {
       active: Boolean(raw.pro?.active),
       licenseKey: String(raw.pro?.licenseKey || ''),
@@ -266,6 +290,10 @@ export function sanitizeBackupState(state) {
   const copy = normalizeState(state);
   copy.aiApiKey = '';
   if (copy.jarvisPrefs) copy.jarvisPrefs.webhookUrl = '';
+  if (copy.odysseyPrefs) {
+    copy.odysseyPrefs.tmdbApiKey = '';
+    copy.odysseyPrefs.customDirectoryKey = '';
+  }
   return copy;
 }
 
