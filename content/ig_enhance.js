@@ -1280,7 +1280,9 @@ function renderGridPostBadges(username, stats, grid, onTileHoverRefresh) {
     return;
   }
   layer.style.display = '';
-  if (currentPrefs.gridBadges === false) {
+  const odyPrefsGrid = cachedState?.odysseyPrefs || {};
+  const showGridBadges = currentPrefs.gridBadges !== false && (odyPrefsGrid.uiDensity === 'warroom' || (odyPrefsGrid.onboardingDone && odyPrefsGrid.userMode === 'creator'));
+  if (!showGridBadges) {
     layer.innerHTML = '';
   }
 
@@ -1386,7 +1388,7 @@ function renderGridPostBadges(username, stats, grid, onTileHoverRefresh) {
       }
     }
 
-    if (currentPrefs.gridBadges === false) return;
+    if (!showGridBadges) return;
     if (likes === null && comments === null && href !== grid.topPostHref && href !== grid.topDiscussHref) return;
 
     const rect = tile.getBoundingClientRect();
@@ -1425,7 +1427,7 @@ function renderGridPostBadges(username, stats, grid, onTileHoverRefresh) {
     badge.style.top = `${Math.round(rect.top + 8)}px`;
   });
 
-  if (currentPrefs.gridBadges !== false) {
+  if (showGridBadges) {
     layer.querySelectorAll('.ig-insights-grid-badge').forEach((el) => {
       if (!activeKeys.has(el.dataset.href)) el.remove();
     });
@@ -4242,7 +4244,8 @@ function enhanceProfilePage() {
       quickPurgeBtn.addEventListener('click', () => purgeProfileFromFeed(username));
       bar.appendChild(quickPurgeBtn);
 
-      if (!isFollower) {
+      const isExpandedProfile = cachedState?.odysseyPrefs?.uiDensity === 'warroom' || (cachedState?.odysseyPrefs?.onboardingDone && cachedState?.odysseyPrefs?.userMode === 'creator');
+      if (!isFollower && isExpandedProfile) {
         const checkBackBtn = document.createElement('button');
         checkBackBtn.type = 'button';
         checkBackBtn.className = 'ig-insights-seg-item';
@@ -4269,7 +4272,7 @@ function enhanceProfilePage() {
         bar.appendChild(checkBackBtn);
       }
     }
-  } else {
+  } else if (cachedState?.odysseyPrefs?.uiDensity === 'warroom' || (cachedState?.odysseyPrefs?.onboardingDone && cachedState?.odysseyPrefs?.userMode === 'creator')) {
     const importLink = document.createElement('button');
     importLink.type = 'button';
     importLink.className = 'ig-insights-seg-item';
@@ -7803,6 +7806,11 @@ function renderOdysseyTacticalPill() {
   };
   const raga = window.__odysseyRaga.getPraharRaga(new Date().getHours(), ragaOpts.ragaId);
   const playing = odysseyOffscreenRagaPlaying !== null ? odysseyOffscreenRagaPlaying : window.__odysseyRaga.isRagaPlaying();
+  const showRagaPill = Boolean(playing || odyPrefs.ragaAuto || (odyPrefs.onboardingDone && (odyPrefs.uiDensity === 'warroom' || odyPrefs.userMode === 'creator' || odyPrefs.userMode === 'student')));
+  if (!showRagaPill) {
+    if (pill) pill.remove();
+    return;
+  }
   const hr = new Date().getHours();
   const wisdomCtx = hr >= 23 || hr < 4 ? 'late_night' : (window.location.pathname.startsWith('/reels') ? 'scroll_impulse' : 'work_focus');
   const wisdom = window.__odysseyRaga.getContextualWisdom(wisdomCtx, odysseyWisdomIdx);
@@ -8199,6 +8207,13 @@ function renderHomeLifeTodoWidget() {
   }
 
   if (host.querySelector('.ig-insights-home-todo')) return;
+
+  const odyPrefsHome = cachedState?.odysseyPrefs || {};
+  const showLifeCard = Boolean(odyPrefsHome.onboardingDone && (odyPrefsHome.uiDensity === 'warroom' || odyPrefsHome.userMode === 'creator' || odyPrefsHome.userMode === 'student'));
+  if (!showLifeCard) {
+    host.querySelector('.ig-insights-home-todo')?.remove();
+    return;
+  }
 
   const core = window.__odysseyCore || {};
   const presets = core.LIFE_HABIT_PRESETS || {};
@@ -9078,6 +9093,48 @@ async function toggleCreatorDrawer() {
   // TAB 3: 🛡 WAR ROOM
   // =========================================================================
 
+  // 3-Step Day-1 Starter Card (shown before onboarding or when CRM/snapshots are empty)
+  const hasAnyCrmOrSnap = Boolean(
+    activeAcc?.snapshots?.length
+    || activeAcc?.savedProfiles?.length
+    || Object.keys(activeAcc?.tags || {}).length
+  );
+  if (!state?.odysseyPrefs?.onboardingDone || !hasAnyCrmOrSnap) {
+    const starterCard = document.createElement('div');
+    starterCard.className = 'ig-insights-drawer-card';
+    starterCard.dataset.drawerTab = 'warroom';
+
+    const sTitle = document.createElement('strong');
+    sTitle.style.cssText = 'display:block;margin-bottom:6px;';
+    sTitle.textContent = 'Day-1 Quick Start (3 Steps)';
+
+    const sSteps = document.createElement('div');
+    sSteps.style.cssText = 'font-size:11.5px;color:#d4d4d8;line-height:1.55;margin-bottom:8px;';
+    sSteps.innerHTML = '1. <b>Pick your mode</b> (Calm, Creator, Student, or Armor)<br>2. <b>Clean 3 unwanted follows</b> (click ✂ or 👎 on any profile)<br>3. <b>Optional:</b> Import your Meta <code>.zip</code> for full history';
+
+    const sActions = document.createElement('div');
+    sActions.className = 'odyssey-drawer-pill-row';
+    const pickModeBtn = document.createElement('button');
+    pickModeBtn.type = 'button';
+    pickModeBtn.className = 'ig-insights-intel-chip good';
+    pickModeBtn.textContent = '🎛 1. Choose Mode';
+    pickModeBtn.addEventListener('click', () => {
+      drawer.remove();
+      drawerOpen = false;
+      maybeShowOnboardingWizard(true);
+    });
+    const importZipBtn = document.createElement('button');
+    importZipBtn.type = 'button';
+    importZipBtn.className = 'ig-insights-intel-chip';
+    importZipBtn.textContent = '📥 3. Import .zip';
+    importZipBtn.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/import' });
+    });
+    sActions.append(pickModeBtn, importZipBtn);
+    starterCard.append(sTitle, sSteps, sActions);
+    drawer.appendChild(starterCard);
+  }
+
   // 3A. CRM Pipeline & Follow-Up Queue
   if (activeAcc) {
     const crmCard = document.createElement('div');
@@ -9286,6 +9343,14 @@ async function toggleCreatorDrawer() {
     } catch {}
   });
 
+  const restoreHudBtn = document.createElement('button');
+  restoreHudBtn.type = 'button';
+  restoreHudBtn.className = 'ig-insights-intel-chip good';
+  restoreHudBtn.textContent = '↺ Restore All HUD';
+  restoreHudBtn.title = 'Restore ✦ button, clear zapped elements, and reset density to balanced';
+  restoreHudBtn.addEventListener('click', () => resetOdysseyHud());
+  stealthRow.appendChild(restoreHudBtn);
+
   let offNicheOn = Boolean(state?.odysseyPrefs?.offNicheFilter);
   const offNicheBtn = document.createElement('button');
   offNicheBtn.type = 'button';
@@ -9382,6 +9447,29 @@ function syncCreatorDrawerFab() {
   }
 }
 
+async function resetOdysseyHud() {
+  try {
+    const patch = window.__odysseyCore?.buildResetHudPatch?.() || {
+      desktopPrefsPatch: { creatorDrawer: true, zappedSelectors: [] },
+      odysseyPrefsPatch: { uiDensity: 'balanced' },
+    };
+    const res = await chrome.storage.local.get(STORAGE_KEY);
+    const cur = res[STORAGE_KEY] || {};
+    const nextState = {
+      ...cur,
+      desktopPrefs: { ...(cur.desktopPrefs || {}), ...patch.desktopPrefsPatch },
+      odysseyPrefs: { ...(cur.odysseyPrefs || {}), ...patch.odysseyPrefsPatch },
+    };
+    await chrome.storage.local.set({ [STORAGE_KEY]: nextState });
+    cachedState = nextState;
+    applyDesktopPrefs(nextState.desktopPrefs);
+    syncCreatorDrawerFab();
+    renderOdysseyTacticalPill();
+    renderHomeLifeTodoWidget();
+    showInsightsToast('↺ HUD restored — ✦ drawer & balanced view active');
+  } catch {}
+}
+
 async function togglePrefKey(prefKey) {
   try {
     const result = await chrome.storage.local.get(STORAGE_KEY);
@@ -9438,6 +9526,7 @@ function openCommandPalette() {
     { label: 'Toggle Wide Feed', hint: currentPrefs.wideFeed ? 'On' : 'Off', run: () => togglePrefKey('wideFeed') },
     { label: 'Toggle DM Privacy Blur', hint: currentPrefs.dmPrivacyBlur ? 'On' : 'Off', run: () => togglePrefKey('dmPrivacyBlur') },
     { label: 'Open Creator Toolkit Drawer (Alt+I)', hint: 'On-page', run: () => toggleCreatorDrawer() },
+    { label: '↺ Restore All HUD Buttons & Reset Zapped', hint: 'Safety Net', run: () => resetOdysseyHud() },
     { label: 'Open Audience Dashboard', hint: 'New tab', run: () => chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/dashboard' }) },
     { label: 'Open Brand Deal Pipeline', hint: 'New tab', run: () => chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/deals' }) },
     { label: 'Open Direct Messages', hint: '/direct/inbox/', run: () => { window.location.href = 'https://www.instagram.com/direct/inbox/'; } },

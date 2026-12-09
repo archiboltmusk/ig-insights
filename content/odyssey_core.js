@@ -764,6 +764,18 @@
     return { status: 'NORMAL', ratio, baseline, summary: `✓ Normal variance (${ratio}x of ${baseline} median)` };
   }
 
+  function buildResetHudPatch() {
+    return {
+      desktopPrefsPatch: {
+        creatorDrawer: true,
+        zappedSelectors: [],
+      },
+      odysseyPrefsPatch: {
+        uiDensity: 'balanced',
+      },
+    };
+  }
+
   const api = {
     STORAGE_KEY,
     getLocalDateKey,
@@ -794,6 +806,7 @@
     applyOnboardingMode,
     detectDmScamSignals,
     computeReachBaselineStatus,
+    buildResetHudPatch,
   };
 
   if (root && typeof root === 'object') {

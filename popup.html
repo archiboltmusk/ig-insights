@@ -318,55 +318,33 @@
         <img src="icons/icon48.png" alt="Odyssey">
         <span class="brand-name">Odyssey · Stealth OS</span>
       </div>
-      <span class="version" id="popup-version">v18.0.0</span>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button id="popup-reset-hud" type="button" class="glass-btn" style="padding:3px 8px; font-size:10.5px;" title="Restore hidden ✦ Creator Drawer, clear zapped elements, and reset HUD density">↺ Reset HUD</button>
+        <span class="version" id="popup-version">v18.0.0</span>
+      </div>
     </div>
 
     <select id="popup-account-select" aria-label="Active profile" class="glass-select" style="display:none; width:100%; margin-bottom:10px; border-radius:10px; padding:7px 10px;"></select>
 
-    <!-- Odyssey OS Quick Controls -->
-    <div class="glass-card odyssey-quick-bar">
-      <div class="quick-top-row">
-        <button id="popup-raga-btn" type="button" class="glass-btn" style="flex:1;" title="Play / Pause Prahar Raga across tabs">◎ Prahar Raga</button>
-        <select id="popup-persona-select" class="glass-select" aria-label="Truth Persona" title="Truth Persona">
-          <option value="eddie">Eddie Morra</option>
-          <option value="hank">Hank Moody</option>
-          <option value="stoic">Ancient Stoic</option>
-        </select>
-        <button id="popup-log-win-btn" type="button" class="glass-btn" title="Log Proof of Work today">+ Win</button>
-      </div>
-      <div class="quick-chip-row">
-        <button id="popup-firewall-toggle" type="button" class="glass-btn" style="flex:1;">🛡 Firewall</button>
-        <button id="popup-jargon-toggle" type="button" class="glass-btn" style="flex:1;">⚡ Jargon-Free</button>
-      </div>
-      <div id="popup-win-row" class="win-inline-row">
-        <input id="popup-win-input" type="text" class="win-inline-input" placeholder="Shipped today (e.g. Published carousel, 5k run)…">
-        <button id="popup-win-save" type="button" class="glass-btn active">Save</button>
+    <!-- Mode Selector (Day-1 Progressive Disclosure) -->
+    <div id="popup-mode-bar" class="glass-card" style="padding:8px 10px;">
+      <div style="font-size:10.5px; color:#a1a1aa; font-weight:600; margin-bottom:6px; letter-spacing:0.02em;">MODE</div>
+      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px;">
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="calm" style="padding:5px 4px; font-size:11px;" title="Hide Suggested posts, Ads & Reels">🧘 Calm</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="creator" style="padding:5px 4px; font-size:11px;" title="Hook Studio, Safe-Crop & Deal Calculator">🎨 Creator</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="student" style="padding:5px 4px; font-size:11px;" title="Lock Reels & Explore, Raga focus">📚 Student</button>
+        <button type="button" class="glass-btn popup-mode-btn" data-mode="armor" style="padding:5px 4px; font-size:11px;" title="0-Context Mutual cleanup & Scam Shield">🛡 Armor</button>
       </div>
     </div>
 
-    <div id="open-pa" class="tracker-card" role="button" tabindex="0">
-      <div class="feature-left">
-        <div class="tracker-icon">🧭</div>
-        <div>
-          <div class="feature-title">Odyssey Personal PA <span class="pro-badge" id="pa-hud-badge">LIVE</span></div>
-          <div class="feature-sub" id="pa-hud-sub">PR &amp; Craft Brief · Cmd+Shift+J</div>
-        </div>
-      </div>
-      <span style="color:#a1a1aa; font-size:15px;">↗</span>
-    </div>
-
-    <div style="display:flex; gap:8px; margin-bottom:12px;">
-      <button id="popup-brief-btn" type="button" class="glass-btn" style="flex:1;">🔔 Trigger Brief</button>
-      <button id="popup-deals-btn" type="button" class="glass-btn" style="flex:1;">💼 Brand Deals</button>
-    </div>
-
+    <!-- 3 Hero Toggles -->
     <div class="feature-list">
       <div class="feature-row">
         <div class="feature-left">
           <div class="feature-icon">◎</div>
           <div>
             <div class="feature-title">Focus mode</div>
-            <div class="feature-sub">Hide Reels &amp; Explore (Alt+F)</div>
+            <div class="feature-sub">Hide Reels &amp; Explore (⌥F / Alt+F)</div>
           </div>
         </div>
         <label class="switch">
@@ -377,83 +355,165 @@
 
       <div class="feature-row">
         <div class="feature-left">
-          <div class="feature-icon">☯</div>
+          <div class="feature-icon">🧹</div>
           <div>
-            <div class="feature-title">Zen mode</div>
-            <div class="feature-sub">Hide public like &amp; view counts</div>
+            <div class="feature-title">Clean feed</div>
+            <div class="feature-sub">Hide Suggested posts &amp; sponsored clutter</div>
           </div>
         </div>
         <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="zenMode">
+          <input type="checkbox" class="pref-toggle" data-pref="hideSuggested">
           <span class="slider"></span>
         </label>
       </div>
 
       <div class="feature-row">
         <div class="feature-left">
-          <div class="feature-icon">↓</div>
+          <div class="feature-icon">✦</div>
           <div>
-            <div class="feature-title">Save media</div>
-            <div class="feature-sub">Download visible photos &amp; videos</div>
+            <div class="feature-title">Creator drawer</div>
+            <div class="feature-sub">On-page War Room &amp; ✦ button (⌥I / Alt+I)</div>
           </div>
         </div>
         <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="saveMedia">
+          <input type="checkbox" class="pref-toggle" data-pref="creatorDrawer">
           <span class="slider"></span>
         </label>
       </div>
+    </div>
 
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">▶</div>
-          <div>
-            <div class="feature-title">Video player</div>
-            <div class="feature-sub">Seek, speed, shortcuts &amp; frame PNG</div>
-          </div>
+    <div id="open-dashboard" class="tracker-card" role="button" tabindex="0">
+      <div class="feature-left">
+        <div class="tracker-icon">👥</div>
+        <div>
+          <div class="feature-title">Open Dashboard <span class="pro-badge" id="tracker-badge">PRO</span></div>
+          <div class="feature-sub" id="tracker-sub">New and lost followers, CSV export</div>
         </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="videoPlayer">
-          <span class="slider"></span>
-        </label>
       </div>
+      <span style="color:#a1a1aa; font-size:15px;">↗</span>
+    </div>
 
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">⤢</div>
-          <div>
-            <div class="feature-title">Photo viewer</div>
-            <div class="feature-sub">Full-window photos with zoom</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="photoViewer">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">⏱</div>
-          <div>
-            <div class="feature-title">Daily Reels/Explore limit</div>
-            <div class="feature-sub">Auto-grayscale after time-box</div>
-          </div>
-        </div>
-        <select id="popup-focus-timer" aria-label="Daily Reels/Explore focus limit" class="glass-select">
-          <option value="0">Off</option>
-          <option value="10">10m</option>
-          <option value="15">15m</option>
-          <option value="30">30m</option>
-        </select>
-      </div>
+    <div id="popup-cmd-row" style="display:none; gap:8px; margin-bottom:10px;">
+      <button id="popup-guided-btn" type="button" class="glass-btn" style="flex:1;">🎯 Guided Cleanup</button>
+      <button id="popup-inspect-btn" type="button" class="glass-btn" style="flex:1;">🔎 Inspect 5</button>
     </div>
 
     <details class="more-drawer">
       <summary>
-        <span>More Tactical Controls</span>
+        <span>Advanced Controls</span>
         <span>▾</span>
       </summary>
+
+      <!-- Odyssey OS Quick Controls -->
+      <div class="glass-card odyssey-quick-bar" style="margin-bottom:10px;">
+        <div class="quick-top-row">
+          <button id="popup-raga-btn" type="button" class="glass-btn" style="flex:1;" title="Play / Pause Prahar Raga across tabs">◎ Prahar Raga</button>
+          <select id="popup-persona-select" class="glass-select" aria-label="Truth Persona" title="Truth Persona">
+            <option value="eddie">Eddie Morra</option>
+            <option value="hank">Hank Moody</option>
+            <option value="stoic">Ancient Stoic</option>
+          </select>
+          <button id="popup-log-win-btn" type="button" class="glass-btn" title="Log Proof of Work today">+ Win</button>
+        </div>
+        <div class="quick-chip-row">
+          <button id="popup-firewall-toggle" type="button" class="glass-btn" style="flex:1;">🛡 Firewall</button>
+          <button id="popup-jargon-toggle" type="button" class="glass-btn" style="flex:1;">⚡ Jargon-Free</button>
+        </div>
+        <div id="popup-win-row" class="win-inline-row">
+          <input id="popup-win-input" type="text" class="win-inline-input" placeholder="Shipped today (e.g. Published carousel, 5k run)…">
+          <button id="popup-win-save" type="button" class="glass-btn active">Save</button>
+        </div>
+      </div>
+
+      <div id="open-pa" class="tracker-card" role="button" tabindex="0">
+        <div class="feature-left">
+          <div class="tracker-icon">🧭</div>
+          <div>
+            <div class="feature-title">Odyssey Personal PA <span class="pro-badge" id="pa-hud-badge">LIVE</span></div>
+            <div class="feature-sub" id="pa-hud-sub">PR &amp; Craft Brief · Cmd+Shift+J</div>
+          </div>
+        </div>
+        <span style="color:#a1a1aa; font-size:15px;">↗</span>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button id="popup-brief-btn" type="button" class="glass-btn" style="flex:1;">🔔 Trigger Brief</button>
+        <button id="popup-deals-btn" type="button" class="glass-btn" style="flex:1;">💼 Brand Deals</button>
+      </div>
+
       <div class="feature-list" style="margin-bottom:0;">
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">☯</div>
+            <div>
+              <div class="feature-title">Zen mode</div>
+              <div class="feature-sub">Hide public like &amp; view counts</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="zenMode">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">↓</div>
+            <div>
+              <div class="feature-title">Save media</div>
+              <div class="feature-sub">Download visible photos &amp; videos</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="saveMedia">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">▶</div>
+            <div>
+              <div class="feature-title">Video player</div>
+              <div class="feature-sub">Seek, speed, shortcuts &amp; frame PNG</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="videoPlayer">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">⤢</div>
+            <div>
+              <div class="feature-title">Photo viewer</div>
+              <div class="feature-sub">Full-window photos with zoom</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="photoViewer">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">⏱</div>
+            <div>
+              <div class="feature-title">Daily Reels/Explore limit</div>
+              <div class="feature-sub">Auto-grayscale after time-box</div>
+            </div>
+          </div>
+          <select id="popup-focus-timer" aria-label="Daily Reels/Explore focus limit" class="glass-select">
+            <option value="0">Off</option>
+            <option value="10">10m</option>
+            <option value="15">15m</option>
+            <option value="30">30m</option>
+          </select>
+        </div>
+
         <div class="feature-row">
           <div class="feature-left">
             <div class="feature-icon">📱</div>
@@ -478,20 +538,6 @@
           </div>
           <label class="switch">
             <input type="checkbox" class="pref-toggle" data-pref="dmPrivacyBlur">
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="feature-row">
-          <div class="feature-left">
-            <div class="feature-icon">✦</div>
-            <div>
-              <div class="feature-title">Creator drawer</div>
-              <div class="feature-sub">On-page DM &amp; caption drawer (Alt+I)</div>
-            </div>
-          </div>
-          <label class="switch">
-            <input type="checkbox" class="pref-toggle" data-pref="creatorDrawer">
             <span class="slider"></span>
           </label>
         </div>
@@ -533,22 +579,6 @@
         </div>
       </div>
     </details>
-
-    <div id="open-dashboard" class="tracker-card" role="button" tabindex="0">
-      <div class="feature-left">
-        <div class="tracker-icon">👥</div>
-        <div>
-          <div class="feature-title">Audience tracker <span class="pro-badge" id="tracker-badge">PRO</span></div>
-          <div class="feature-sub" id="tracker-sub">New and lost followers, CSV export</div>
-        </div>
-      </div>
-      <span style="color:#a1a1aa; font-size:15px;">↗</span>
-    </div>
-
-    <div id="popup-cmd-row" style="display:none; gap:8px;">
-      <button id="popup-guided-btn" type="button" class="glass-btn" style="flex:1;">🎯 Guided Cleanup</button>
-      <button id="popup-inspect-btn" type="button" class="glass-btn" style="flex:1;">🔎 Inspect 5</button>
-    </div>
   </div>
 
   <div class="footer">

@@ -265,3 +265,10 @@ test('computeReachBaselineStatus distinguishes surge, normal variance, and throt
   const normal = odysseyCore.computeReachBaselineStatus(115, 5, recent);
   assert.equal(normal.status, 'NORMAL');
 });
+
+test('buildResetHudPatch restores creatorDrawer, clears zappedSelectors, and sets balanced density', () => {
+  const patch = odysseyCore.buildResetHudPatch();
+  assert.equal(patch.desktopPrefsPatch.creatorDrawer, true);
+  assert.deepEqual(patch.desktopPrefsPatch.zappedSelectors, []);
+  assert.equal(patch.odysseyPrefsPatch.uiDensity, 'balanced');
+});

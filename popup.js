@@ -3,6 +3,7 @@ import { computeAnalysis } from './src/parser.js';
 import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
 import { applyStatePatch } from './src/state_patch.js';
 import './content/raga_engine.js';
+import './content/odyssey_core.js';
 
 function openExtensionPath(path) {
   const url = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL
@@ -135,6 +136,53 @@ async function initPopup() {
   const state = await loadState();
   const prefs = state.desktopPrefs || {};
   const odyPrefs = state.odysseyPrefs || {};
+
+  const syncPrefToggles = (nextPrefs = {}) => {
+    document.querySelectorAll('.pref-toggle').forEach((input) => {
+      const key = input.dataset.pref;
+      input.checked = Boolean(nextPrefs[key]);
+    });
+  };
+
+  const resetHudBtn = document.getElementById('popup-reset-hud');
+  if (resetHudBtn) {
+    resetHudBtn.addEventListener('click', async () => {
+      const core = globalThis.__odysseyCore;
+      const patch = core?.buildResetHudPatch?.() || {
+        desktopPrefsPatch: { creatorDrawer: true, zappedSelectors: [] },
+        odysseyPrefsPatch: { uiDensity: 'balanced' },
+      };
+      const next = await updateState((latest) => {
+        latest.desktopPrefs = { ...(latest.desktopPrefs || {}), ...patch.desktopPrefsPatch };
+        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), ...patch.odysseyPrefsPatch };
+      });
+      syncPrefToggles(next.desktopPrefs || {});
+      resetHudBtn.textContent = '✓ Restored';
+      setTimeout(() => { resetHudBtn.textContent = '↺ Reset HUD'; }, 1400);
+    });
+  }
+
+  const modeBtns = Array.from(document.querySelectorAll('.popup-mode-btn'));
+  const syncModeBtns = (activeMode) => {
+    modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === activeMode));
+  };
+  syncModeBtns(odyPrefs.userMode || 'creator');
+  modeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const modeId = btn.dataset.mode || 'creator';
+      const core = globalThis.__odysseyCore;
+      const applied = core?.applyOnboardingMode?.(modeId, odyPrefs.nicheKeywords || []) || {
+        odysseyPrefsPatch: { onboardingDone: true, userMode: modeId },
+        desktopPrefsPatch: {},
+      };
+      const next = await updateState((latest) => {
+        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), ...applied.odysseyPrefsPatch };
+        latest.desktopPrefs = { ...(latest.desktopPrefs || {}), ...applied.desktopPrefsPatch };
+      });
+      syncModeBtns(next.odysseyPrefs?.userMode || modeId);
+      syncPrefToggles(next.desktopPrefs || {});
+    });
+  });
 
   const accSelect = document.getElementById('popup-account-select');
   if (accSelect && state.accounts.length > 1) {
@@ -358,6 +406,11 @@ async function initPopup() {
             if (res?.report) report = res.report;
           }
         }
+      } catch {}
+      try {
+        const health = (await chrome.storage.local.get('ig_insights_health_v1'))?.ig_insights_health_v1 || {};
+        const recent = Object.entries(health).map(([task, value]) => `${task}: ${value.ok ? 'OK' : value.message} (${new Date(value.at).toLocaleString()})`);
+        if (recent.length) report += `\n\nRecent background status:\n${recent.join('\n')}`;
       } catch {}
       try {
         await navigator.clipboard.writeText(report);
