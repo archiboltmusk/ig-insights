@@ -1890,7 +1890,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
   if (!isOwnProfile && odyPrefs.signalFirewall !== false && window.__odysseyCore?.evaluateSignalValue) {
     const sigRes = window.__odysseyCore.evaluateSignalValue({
       username,
-      bioText: `${stats.bioText || ''} ${header?.innerText || ''}`,
+      bioText: `${stats.bioText || ''} ${document.querySelector('main header')?.innerText || ''}`,
       externalLinks: stats.externalLinks || [],
       allowlist: [...(activeAcc?.whitelist || []), ...(odyPrefs.signalAllowlist || [])],
       blocklist: odyPrefs.signalBlocklist || [],
