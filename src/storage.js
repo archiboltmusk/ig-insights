@@ -192,6 +192,7 @@ export function normalizeState(raw) {
     weeklyPlan: Array.isArray(raw.weeklyPlan) ? raw.weeklyPlan : structuredClone(DEFAULT_WEEKLY_PLAN),
     captionDraft: typeof raw.captionDraft === 'string' ? raw.captionDraft : '',
     bioDraft: typeof raw.bioDraft === 'string' ? raw.bioDraft : '',
+    pendingCheckUser: typeof raw.pendingCheckUser === 'string' ? raw.pendingCheckUser : '',
     aiApiKey: typeof raw.aiApiKey === 'string' ? raw.aiApiKey : '',
     activityLog: raw.activityLog && typeof raw.activityLog === 'object' ? raw.activityLog : {},
     dismissedPaTips: raw.dismissedPaTips && typeof raw.dismissedPaTips === 'object' ? raw.dismissedPaTips : {},

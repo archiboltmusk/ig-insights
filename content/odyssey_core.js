@@ -77,6 +77,88 @@
     return false;
   }
 
+  async function sendStatePatchWithResult(patchAction) {
+    if (patchAction && typeof patchAction === 'object') {
+      const res = await safeSendMessage({ type: 'ODYSSEY_STATE_PATCH', patch: patchAction });
+      if (res?.ok) return res;
+    }
+    return null;
+  }
+
+  const RESERVED_IG_HANDLES = new Set([
+    'explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications', 'about', 'legal', 'privacy',
+  ]);
+
+  function extractUnfollowDialogTarget({ dialogText = '', links = [], imgAlts = [], fallbackHandle = '', pendingModalHandle = '' } = {}) {
+    const text = String(dialogText || '');
+    const atMatch = text.match(/(?:unfollow|from)\s+@([a-z0-9._]{1,30})|@([a-z0-9._]{1,30})/i);
+    const rawAt = (atMatch?.[1] || atMatch?.[2] || '').toLowerCase();
+    if (rawAt && !RESERVED_IG_HANDLES.has(rawAt)) return rawAt;
+
+    for (const href of Array.isArray(links) ? links : []) {
+      const parts = String(href || '').split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 1) {
+        const u = parts[0].toLowerCase();
+        if (u && !RESERVED_IG_HANDLES.has(u)) return u;
+      }
+    }
+
+    for (const alt of Array.isArray(imgAlts) ? imgAlts : []) {
+      const m = String(alt || '').match(/^([a-z0-9._]{1,30})'s profile picture/i);
+      if (m && m[1] && !RESERVED_IG_HANDLES.has(m[1].toLowerCase())) return m[1].toLowerCase();
+    }
+
+    const pending = String(pendingModalHandle || '').trim().replace(/^@/, '').toLowerCase();
+    if (pending && !RESERVED_IG_HANDLES.has(pending)) return pending;
+
+    const fallback = String(fallbackHandle || '').trim().replace(/^@/, '').toLowerCase();
+    if (fallback && !RESERVED_IG_HANDLES.has(fallback)) return fallback;
+    return '';
+  }
+
+  function evaluateCompleteScanGuard({ capturedCount = 0, expectedHeaderCount = null, snapshotCount = 0, reachedScrollEnd = false } = {}) {
+    const captured = Math.max(0, Number(capturedCount) || 0);
+    const headerExpected = Number(expectedHeaderCount);
+    const snapExpected = Math.max(0, Number(snapshotCount) || 0);
+    const expectedCount = Number.isFinite(headerExpected) && headerExpected > 0 ? headerExpected : snapExpected;
+    const tolerance = Math.max(5, Math.ceil(expectedCount * 0.12));
+    const isCountReconciled = expectedCount === 0 || captured >= expectedCount - tolerance;
+    const allowDestructiveDiff = Boolean(reachedScrollEnd && isCountReconciled);
+    let reason = 'ok';
+    if (!reachedScrollEnd) reason = 'scroll_incomplete';
+    else if (!isCountReconciled) reason = 'count_mismatch';
+    return {
+      allowDestructiveDiff,
+      reason,
+      capturedCount: captured,
+      expectedCount,
+      tolerance,
+      reachedScrollEnd: Boolean(reachedScrollEnd),
+      isCountReconciled,
+    };
+  }
+
+  function computeSnapshotDrift({ headerFollowers = null, headerFollowing = null, snapshotFollowers = 0, snapshotFollowing = 0, threshold = 3 } = {}) {
+    const hf = headerFollowers !== null && headerFollowers !== undefined && Number.isFinite(Number(headerFollowers)) ? Number(headerFollowers) : null;
+    const hfg = headerFollowing !== null && headerFollowing !== undefined && Number.isFinite(Number(headerFollowing)) ? Number(headerFollowing) : null;
+    const sf = Math.max(0, Number(snapshotFollowers) || 0);
+    const sfg = Math.max(0, Number(snapshotFollowing) || 0);
+    const minDrift = Math.max(1, Number(threshold) || 3);
+    const followersDelta = hf !== null ? hf - sf : null;
+    const followingDelta = hfg !== null ? hfg - sfg : null;
+    const hasDrift = (followersDelta !== null && Math.abs(followersDelta) >= minDrift)
+      || (followingDelta !== null && Math.abs(followingDelta) >= minDrift);
+    return {
+      hasDrift,
+      followersDelta,
+      followingDelta,
+      headerFollowers: hf,
+      headerFollowing: hfg,
+      snapshotFollowers: sf,
+      snapshotFollowing: sfg,
+    };
+  }
+
   function detectNegationAwareSentiment(comments = [], opts = {}) {
     const list = Array.isArray(comments) ? comments.filter((c) => typeof c === 'string' && c.trim()) : [];
     if (list.length === 0) return { flagged: false, hits: 0, total: 0, matchedTerms: [] };
@@ -265,6 +347,10 @@
     safeStorageGet,
     safeSendMessage,
     sendStatePatch,
+    sendStatePatchWithResult,
+    extractUnfollowDialogTarget,
+    evaluateCompleteScanGuard,
+    computeSnapshotDrift,
     detectNegationAwareSentiment,
     insertTextIntoComposer,
     createOdysseyShadowHost,

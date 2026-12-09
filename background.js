@@ -10,6 +10,7 @@ import { loadState, updateState, STORAGE_KEY } from './src/storage.js';
 import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
 import { generateCrossPlatformPack } from './src/ai.js';
 import { buildMorningJarvisBrief, formatWebhookPayload } from './src/jarvis.js';
+import { applyStatePatch } from './src/state_patch.js';
 
 const REMINDER_ALARM = 'ig_insights_weekly_reminder';
 const DAILY_SWEEP_ALARM = 'ig_insights_daily_sweep';
@@ -315,35 +316,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   } else if (msg?.type === 'SCHEDULE_EXPORT_REMINDER') {
     chrome.alarms.create(EXPORT_READY_ALARM, { delayInMinutes: Number(msg.minutes) || 15 });
   } else if (msg?.type === 'ODYSSEY_STATE_PATCH' && msg.patch && typeof msg.patch === 'object') {
+    let opResult = null;
     updateState((draft) => {
-      const patch = msg.patch;
-      const accs = Array.isArray(draft.accounts) ? draft.accounts : [];
-      const target = (patch.platform && accs.find((a) => a.platform === patch.platform))
-        || accs.find((a) => a.id === draft.activeAccountId)
-        || accs[0];
-      if (!target) return false;
-      if (patch.ownMonitor && (target.platform === patch.platform || accs.length === 1)) {
-        target.ownMonitor = { ...(target.ownMonitor || {}), ...patch.ownMonitor, updatedAt: Date.now() };
-      }
-      if (patch.lastMonitoredAt) {
-        target.lastMonitoredAt = Number(patch.lastMonitoredAt) || Date.now();
-      }
-      if (patch.proofOfWork && typeof patch.proofOfWork === 'object') {
-        target.proofOfWorkLog = Array.isArray(target.proofOfWorkLog) ? target.proofOfWorkLog : [];
-        target.proofOfWorkLog.unshift({ ...patch.proofOfWork, at: Date.now() });
-        target.proofOfWorkLog = target.proofOfWorkLog.slice(0, 100);
-      }
-      if (patch.wellnessCheck && typeof patch.wellnessCheck === 'string') {
-        const today = getLocalDateKey(Date.now());
-        const wl = target.wellnessLog && target.wellnessLog.date === today
-          ? target.wellnessLog
-          : { date: today, completed: [] };
-        if (!wl.completed.includes(patch.wellnessCheck)) wl.completed.push(patch.wellnessCheck);
-        target.wellnessLog = wl;
-      }
-      return true;
+      const outcome = applyStatePatch(draft, msg.patch, Date.now());
+      opResult = outcome.result;
+      return outcome.changed;
     }).then((next) => {
-      sendResponse({ ok: true, state: next });
+      sendResponse({ ok: true, state: next, result: opResult });
     }).catch(() => {
       sendResponse({ ok: false });
     });

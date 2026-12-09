@@ -643,25 +643,18 @@ function computeFollowerCohortInsights(activeAcc) {
 
 async function purgeProfileFromFeed(username) {
   try {
-    const res = await chrome.storage.local.get(STORAGE_KEY);
-    const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-    const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-    if (!acc) return;
-    acc.tags = acc.tags || {};
-    acc.mutedProfiles = acc.mutedProfiles || {};
-    const alreadyPurged = acc.tags[username] === 'Unfollow' && Boolean(acc.mutedProfiles[username]);
-    if (alreadyPurged) {
-      delete acc.tags[username];
-      delete acc.mutedProfiles[username];
-      showInsightsToast(`↩ Cleared Purge on @${username}`);
-    } else {
-      acc.tags[username] = 'Unfollow';
-      acc.mutedProfiles[username] = Date.now();
+    const res = await window.__odysseyCore?.sendStatePatchWithResult?.({
+      op: 'togglePurgeProfile',
+      username,
+    });
+    if (!res?.ok) return;
+    if (res.result?.purged) {
       highlightNativeFollowingButton();
       sessionCleanedCount += 1;
       showInsightsToast(`👎 Purged & Muted · 🧹 ${sessionCleanedCount} queued`);
+    } else {
+      showInsightsToast(`↩ Cleared Purge on @${username}`);
     }
-    await chrome.storage.local.set({ [STORAGE_KEY]: cur });
   } catch {}
 }
 
@@ -687,30 +680,10 @@ function cacheAvatarBatch(entries) {
     const batch = Array.from(pendingAvatarCache.entries());
     pendingAvatarCache.clear();
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY];
-      const accs = Array.isArray(cur?.accounts) ? cur.accounts : [];
-      const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
-      if (!acc) return;
-      acc.avatars = acc.avatars || {};
-      const now = Date.now();
-      let changed = false;
-      for (const [u, url] of batch) {
-        const existing = acc.avatars[u];
-        if (!existing || existing.url !== url || (now - (existing.updatedAt || 0) > 6 * 3600 * 1000)) {
-          acc.avatars[u] = { url, updatedAt: now };
-          changed = true;
-        }
-      }
-      if (!changed) return;
-      const keys = Object.keys(acc.avatars);
-      if (keys.length > 600) {
-        keys.sort((a, b) => (acc.avatars[a]?.updatedAt || 0) - (acc.avatars[b]?.updatedAt || 0));
-        for (const oldKey of keys.slice(0, keys.length - 600)) {
-          delete acc.avatars[oldKey];
-        }
-      }
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'cacheAvatars',
+        entries: batch,
+      });
     } catch {}
   }, 1500);
 }
@@ -921,31 +894,11 @@ function matchesCustomFilter(text = '') {
 
 async function autoMarkLifeProgress({ habit = '', mission = null } = {}) {
   try {
-    const res = await chrome.storage.local.get(STORAGE_KEY);
-    const cur = res[STORAGE_KEY];
-    const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-    if (!acc) return;
-    const todayKey = new Date().toISOString().slice(0, 10);
-    let changed = false;
-    if (habit) {
-      const lh = acc.lifeHabits || {};
-      const completed = lh.date === todayKey && Array.isArray(lh.completed) ? [...lh.completed] : [];
-      if (!completed.includes(habit)) {
-        completed.push(habit);
-        acc.lifeHabits = { ...lh, date: todayKey, completed };
-        changed = true;
-      }
-    }
-    if (mission !== null && Number.isFinite(Number(mission))) {
-      const dm = acc.dailyMissions || {};
-      const completedM = dm.date === todayKey && Array.isArray(dm.completed) ? [...dm.completed] : [];
-      if (!completedM.includes(Number(mission))) {
-        completedM.push(Number(mission));
-        acc.dailyMissions = { date: todayKey, completed: completedM };
-        changed = true;
-      }
-    }
-    if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+    await window.__odysseyCore?.sendStatePatch?.({
+      op: 'markLifeProgress',
+      habit: habit || null,
+      mission: mission !== null && Number.isFinite(Number(mission)) ? Number(mission) : null,
+    });
   } catch {}
 }
 
@@ -1258,13 +1211,10 @@ function recordAndDiffProfileHistory(username, stats, activeAcc) {
     || deltas.length > 0;
 
   if (shouldWrite) {
-    safeStorageGet(STORAGE_KEY).then((res) => {
-      const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [], profileHistory: {} }], activeAccountId: 'default' };
-      const accs = Array.isArray(cur.accounts) ? cur.accounts : [];
-      const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
-      if (!acc) return;
-      acc.profileHistory = acc.profileHistory || {};
-      acc.profileHistory[username] = {
+    window.__odysseyCore?.sendStatePatch?.({
+      op: 'upsertProfileHistory',
+      username,
+      entry: {
         followers: stats.followers,
         following: stats.following,
         posts: stats.posts,
@@ -1275,16 +1225,7 @@ function recordAndDiffProfileHistory(username, stats, activeAcc) {
         hasMutuals: Boolean(stats.hasMutuals),
         isVerified: Boolean(stats.isVerified),
         isPrRisk: Boolean(prCheck?.isPrRisk),
-        updatedAt: Date.now(),
-      };
-      const keys = Object.keys(acc.profileHistory);
-      if (keys.length > 200) {
-        keys.sort((a, b) => (acc.profileHistory[a].updatedAt || 0) - (acc.profileHistory[b].updatedAt || 0));
-        for (const oldKey of keys.slice(0, keys.length - 200)) {
-          delete acc.profileHistory[oldKey];
-        }
-      }
-      return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      },
     }).catch(() => {});
   }
 
@@ -1868,10 +1809,19 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     const inboundFanCount = (latestSnapOwn?.followers || []).filter((u) => !ownFollowingSet.has(u.username)).length;
     const followingPrCount = (latestSnapOwn?.following || []).filter((u) => knownPrRiskUsers.has(u.username)).length;
     const prSelfScore = Math.max(5, Math.min(99, Math.round(75 + Math.min(15, (stats.ratio || 1) * 10) + Math.min(5, whitelistCnt) - Math.min(35, followingPrCount * 8 + prCnt * 2) - Math.min(15, unfollowTaggedCnt))));
-    verdictTone = followingPrCount > 0 || prCnt > 0 ? 'warn' : 'good';
-    verdictText = `👑 Authority & PR Audit: ${prSelfScore}/100 · ${followingPrCount} PR in Following · ${inboundFanCount} Inbound Fans · ${stats.ratio !== null ? `${stats.ratio.toFixed(1)}x` : ''}`;
+    const drift = window.__odysseyCore?.computeSnapshotDrift?.({
+      headerFollowers: stats.followers,
+      headerFollowing: stats.following,
+      snapshotFollowers: (latestSnapOwn?.followers || []).length,
+      snapshotFollowing: (latestSnapOwn?.following || []).length,
+    });
+    const driftPart = drift?.hasDrift
+      ? ` · ⚠ Drift (${drift.followersDelta !== null && Math.abs(drift.followersDelta) >= 3 ? `${drift.followersDelta > 0 ? '+' : ''}${drift.followersDelta} fol` : ''}${drift.followersDelta !== null && Math.abs(drift.followersDelta) >= 3 && drift.followingDelta !== null && Math.abs(drift.followingDelta) >= 3 ? ' / ' : ''}${drift.followingDelta !== null && Math.abs(drift.followingDelta) >= 3 ? `${drift.followingDelta > 0 ? '+' : ''}${drift.followingDelta} fg` : ''})`
+      : '';
+    verdictTone = followingPrCount > 0 || prCnt > 0 || drift?.hasDrift ? 'warn' : 'good';
+    verdictText = `👑 Authority & PR Audit: ${prSelfScore}/100 · ${followingPrCount} PR in Following · ${inboundFanCount} Inbound Fans · ${stats.ratio !== null ? `${stats.ratio.toFixed(1)}x` : ''}${driftPart}`;
 
-    // Continuous passive own-profile monitoring
+    // Continuous passive own-profile monitoring (serialized via background queue)
     const pinnedOwn = grid.tileEntries.filter((e) => e.isPinned).length;
     const reelsOwnPct = grid.totalTiles > 0 ? Math.round((grid.reels / grid.totalTiles) * 100) : null;
     const prevOwn = activeAcc?.ownMonitor || null;
@@ -1881,12 +1831,9 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       || prevOwn.posts !== stats.posts
       || (Date.now() - (prevOwn.updatedAt || 0) > 10 * 60 * 1000);
     if (ownChanged && stats.followers !== null) {
-      safeStorageGet(STORAGE_KEY).then((res) => {
-        const cur = res[STORAGE_KEY];
-        const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-        if (!acc) return;
-        const oldM = acc.ownMonitor;
-        acc.ownMonitor = {
+      window.__odysseyCore?.sendStatePatch?.({
+        platform: 'instagram',
+        ownMonitor: {
           followers: stats.followers,
           following: stats.following,
           posts: stats.posts,
@@ -1895,14 +1842,8 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
           medianER: grid.medianER,
           reelsPct: reelsOwnPct,
           pinnedCount: pinnedOwn,
-          updatedAt: Date.now(),
-        };
-        acc.lastMonitoredAt = Date.now();
-        if (oldM && oldM.followers !== null && stats.followers !== oldM.followers) {
-          const diff = stats.followers - oldM.followers;
-          acc.liveEvents = [{ type: diff > 0 ? 'own_follower_gain' : 'own_follower_drop', username: `${diff > 0 ? '+' : ''}${diff} followers`, at: Date.now() }, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
-        }
-        return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        },
+        lastMonitoredAt: Date.now(),
       }).catch(() => {});
     }
   } else if (isLockedPrivate) {
@@ -3147,14 +3088,11 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     legacyBtn.title = 'Ignore older bold shoots on this profile when recent posts are clean';
     legacyBtn.addEventListener('click', async () => {
       try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-        if (!acc) return;
-        acc.legacyCleared = acc.legacyCleared || {};
-        if (acc.legacyCleared[username]) delete acc.legacyCleared[username];
-        else acc.legacyCleared[username] = Date.now();
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        await window.__odysseyCore?.sendStatePatch?.({
+          op: 'mergeAccountMap',
+          mapKey: 'legacyCleared',
+          ...(isLegacyCleared ? { remove: [username] } : { set: { [username]: Date.now() } }),
+        });
         onToggleBadges?.('refresh');
       } catch {}
     });
@@ -3174,14 +3112,11 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     trackBtn.title = 'Start/clear 7-day follow-back grace window before flagging Unfollow';
     trackBtn.addEventListener('click', async () => {
       try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-        if (!acc) return;
-        acc.followedAt = acc.followedAt || {};
-        if (acc.followedAt[username]) delete acc.followedAt[username];
-        else acc.followedAt[username] = Date.now();
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        await window.__odysseyCore?.sendStatePatch?.({
+          op: 'mergeAccountMap',
+          mapKey: 'followedAt',
+          ...(followedAtTs ? { remove: [username] } : { set: { [username]: Date.now() } }),
+        });
       } catch {}
     });
     chipsRow.appendChild(trackBtn);
@@ -3209,23 +3144,18 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
         ],
         onSave: async (vals) => {
           const nextReason = String(vals.reason || '').trim();
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-          const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-          if (!acc) return;
-          acc.followReasons = acc.followReasons || {};
-          if (nextReason) acc.followReasons[username] = nextReason;
-          else delete acc.followReasons[username];
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+          await window.__odysseyCore?.sendStatePatch?.({
+            op: 'mergeAccountMap',
+            mapKey: 'followReasons',
+            ...(nextReason ? { set: { [username]: nextReason } } : { remove: [username] }),
+          });
         },
         onDelete: curReason ? async () => {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || {};
-          const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-          if (acc?.followReasons?.[username]) {
-            delete acc.followReasons[username];
-            await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-          }
+          await window.__odysseyCore?.sendStatePatch?.({
+            op: 'mergeAccountMap',
+            mapKey: 'followReasons',
+            remove: [username],
+          });
         } : null,
       });
     });
@@ -3241,20 +3171,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     muteBtn.title = 'Hide this account\'s posts from your Home Feed locally without unfollowing';
     muteBtn.addEventListener('click', async () => {
       try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-        if (!acc) return;
-        acc.mutedProfiles = acc.mutedProfiles || {};
-        acc.tags = acc.tags || {};
-        if (acc.mutedProfiles[username] || acc.tags[username] === 'Muted') {
-          delete acc.mutedProfiles[username];
-          if (acc.tags[username] === 'Muted') delete acc.tags[username];
-        } else {
-          acc.mutedProfiles[username] = Date.now();
-          acc.tags[username] = 'Muted';
-        }
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'toggleMuteProfile', username });
       } catch {}
     });
     chipsRow.appendChild(muteBtn);
@@ -3267,18 +3184,13 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     unfBtn.title = 'Tag as Unfollow & highlight Following button';
     unfBtn.addEventListener('click', async () => {
       try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-        const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-        if (!acc) return;
-        acc.tags = acc.tags || {};
-        if (acc.tags[username] === 'Unfollow') {
-          delete acc.tags[username];
-        } else {
-          acc.tags[username] = 'Unfollow';
-          highlightNativeFollowingButton();
-        }
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        const res = await window.__odysseyCore?.sendStatePatchWithResult?.({
+          op: 'toggleTag',
+          username,
+          tag: 'Unfollow',
+          toggle: true,
+        });
+        if (res?.ok && res.result?.active) highlightNativeFollowingButton();
       } catch {}
     });
     chipsRow.appendChild(unfBtn);
@@ -3303,15 +3215,11 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     : '📅 +7d Follow-Up';
   fuBtn.addEventListener('click', async () => {
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [], followUps: {} }], activeAccountId: 'default' };
-      const accs = Array.isArray(cur.accounts) ? cur.accounts : [];
-      const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
-      if (!acc) return;
-      acc.followUps = acc.followUps || {};
-      if (acc.followUps[username]) delete acc.followUps[username];
-      else acc.followUps[username] = Date.now() + 7 * 86400000;
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'mergeAccountMap',
+        mapKey: 'followUps',
+        ...(followUpTs ? { remove: [username] } : { set: { [username]: Date.now() + 7 * 86400000 } }),
+      });
     } catch {}
   });
   chipsRow.appendChild(fuBtn);
@@ -3575,20 +3483,10 @@ function enhanceStoryViewersSync() {
     if (pendingStoryViewers.size === 0) return;
     const batch = Array.from(pendingStoryViewers);
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-      if (!acc) return;
-      acc.lastInteractionAt = acc.lastInteractionAt || {};
-      const nowTs = Date.now();
-      let changed = false;
-      for (const u of batch) {
-        if (!acc.lastInteractionAt[u] || nowTs - acc.lastInteractionAt[u] > 6 * 3600 * 1000) {
-          acc.lastInteractionAt[u] = nowTs;
-          changed = true;
-        }
-      }
-      if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'recordStoryViewers',
+        usernames: batch,
+      });
     } catch {}
   }, 1800);
 }
@@ -3673,60 +3571,18 @@ function bumpSessionLiveSyncPill(lastMsg = '') {
 async function syncLatestSnapshotUser(username, opts = {}) {
   if (!username) return false;
   try {
-    const res = await chrome.storage.local.get(STORAGE_KEY);
-    const cur = res[STORAGE_KEY];
-    const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-    if (!acc) return false;
-    acc.snapshots = Array.isArray(acc.snapshots) ? acc.snapshots : [];
-    if (acc.snapshots.length === 0) {
-      acc.snapshots.push({
-        id: `live-${Date.now()}`,
-        label: 'Live Snapshot',
-        createdAt: Date.now(),
-        followers: [],
-        following: [],
-      });
-    }
-    const latest = [...acc.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-    if (!latest) return false;
-
-    const entry = {
+    const res = await window.__odysseyCore?.sendStatePatchWithResult?.({
+      op: 'syncSnapshotUser',
       username,
-      href: `https://www.instagram.com/${encodeURIComponent(username)}/`,
-      timestamp: Math.floor(Date.now() / 1000),
-    };
-    let changed = false;
-    latest.followers = Array.isArray(latest.followers) ? latest.followers : [];
-    latest.following = Array.isArray(latest.following) ? latest.following : [];
-
-    if (opts.addFollowing && !latest.following.some((u) => u.username === username)) {
-      latest.following.unshift(entry);
-      acc.liveEvents = [{ type: 'new_following', username, at: Date.now() }, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
-      changed = true;
-    }
+      opts,
+    });
+    if (!res?.ok) return false;
     if (opts.removeFollowing) {
-      const before = latest.following.length;
-      latest.following = latest.following.filter((u) => u.username !== username);
-      if (latest.following.length !== before) {
-        acc.liveEvents = [{ type: 'unfollow', username, at: Date.now() }, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
-        changed = true;
-      }
-      acc.doneUnfollowed = Array.isArray(acc.doneUnfollowed) ? acc.doneUnfollowed : [];
-      if (!acc.doneUnfollowed.includes(username)) acc.doneUnfollowed.push(username);
-      if (acc.tags?.[username] === 'Unfollow') delete acc.tags[username];
-      if (acc.prFlags?.[username]) delete acc.prFlags[username];
-      if (acc.followedAt?.[username]) delete acc.followedAt[username];
-      const nowMs = Date.now();
-      acc.unfollowPaceLog = (Array.isArray(acc.unfollowPaceLog) ? acc.unfollowPaceLog : []).filter((t) => nowMs - t <= 86400000);
-      acc.unfollowPaceLog.push(nowMs);
-      const todayKey = new Date().toISOString().slice(0, 10);
-      cur.activityLog = cur.activityLog || {};
-      cur.activityLog[todayKey] = (Number(cur.activityLog[todayKey]) || 0) + 1;
       try {
         const gs = JSON.parse(sessionStorage.getItem('ig_insights_guided_stats') || '{"unfollowed":0,"kept":0,"skipped":0}');
         gs.unfollowed = (gs.unfollowed || 0) + 1;
         sessionStorage.setItem('ig_insights_guided_stats', JSON.stringify(gs));
-        const cfg = cur?.paceSettings || {};
+        const cfg = res.state?.paceSettings || {};
         const restEvery = Number(cfg.restEvery ?? 5);
         const restMin = Number(cfg.restMinutes ?? 3);
         if (restEvery > 0 && restMin > 0 && gs.unfollowed % restEvery === 0) {
@@ -3734,17 +3590,11 @@ async function syncLatestSnapshotUser(username, opts = {}) {
         }
       } catch {}
     }
-    if (opts.addFollower && !latest.followers.some((u) => u.username === username)) {
-      latest.followers.unshift(entry);
-      acc.liveEvents = [{ type: 'follow_back', username, at: Date.now() }, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
-      changed = true;
-    }
-    if (changed) {
-      acc.liveSyncChanges = (acc.liveSyncChanges || 0) + 1;
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+    const synced = Boolean(res.result?.synced);
+    if (synced) {
       bumpSessionLiveSyncPill(`Synced @${username}`);
     }
-    return changed;
+    return synced;
   } catch {
     return false;
   }
@@ -3825,13 +3675,7 @@ function renderGuidedCleanupHud(username, activeAcc, isFollowing) {
       window.location.href = `https://www.instagram.com/${encodeURIComponent(nextUser)}/?ig_guided=1`;
     } else {
       try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY];
-        const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-        if (acc) {
-          delete acc.guidedCleanupQueue;
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-        }
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'setGuidedCleanupQueue', queue: null });
       } catch {}
       let gs = { unfollowed: 0, kept: 0, skipped: 0 };
       try {
@@ -3876,8 +3720,7 @@ function renderGuidedCleanupHud(username, activeAcc, isFollowing) {
             showInsightsToast('🎉 Cleanup Queue is empty!');
             return;
           }
-          acc.guidedCleanupQueue = nextQueue;
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+          await window.__odysseyCore?.sendStatePatch?.({ op: 'setGuidedCleanupQueue', queue: nextQueue });
           window.location.href = `https://www.instagram.com/${encodeURIComponent(nextQueue[0])}/?ig_guided=1`;
         } catch {}
       });
@@ -3892,15 +3735,7 @@ function renderGuidedCleanupHud(username, activeAcc, isFollowing) {
 
   const keepAndNext = async () => {
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-      if (acc) {
-        acc.whitelist = Array.isArray(acc.whitelist) ? acc.whitelist : [];
-        if (!acc.whitelist.includes(username)) acc.whitelist.push(username);
-        if (acc.tags?.[username] === 'Unfollow') delete acc.tags[username];
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-      }
+      await window.__odysseyCore?.sendStatePatch?.({ op: 'whitelistAndClearUnfollow', username });
     } catch {}
     showInsightsToast(`🛡 Whitelisted @${username}`);
     try {
@@ -3917,13 +3752,7 @@ function renderGuidedCleanupHud(username, activeAcc, isFollowing) {
       guidedAutoNextTimer = null;
     }
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-      if (acc) {
-        delete acc.guidedCleanupQueue;
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-      }
+      await window.__odysseyCore?.sendStatePatch?.({ op: 'setGuidedCleanupQueue', queue: null });
     } catch {}
     hud.remove();
   };
@@ -4293,20 +4122,17 @@ function enhanceProfilePage() {
       quickUnfBtn.title = isTaggedUnf ? 'Tagged Unfollow (click to clear)' : 'Tag Unfollow & highlight Following button';
       quickUnfBtn.addEventListener('click', async () => {
         try {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-          const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-          if (!acc) return;
-          acc.tags = acc.tags || {};
-          if (acc.tags[username] === 'Unfollow') {
-            delete acc.tags[username];
-          } else {
-            acc.tags[username] = 'Unfollow';
+          const res = await window.__odysseyCore?.sendStatePatchWithResult?.({
+            op: 'toggleTag',
+            username,
+            tag: 'Unfollow',
+            toggle: true,
+          });
+          if (res?.ok && res.result?.active) {
             highlightNativeFollowingButton();
             sessionCleanedCount += 1;
             showInsightsToast(`✂ Tagged Unfollow · 🧹 ${sessionCleanedCount} queued this session`);
           }
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
         } catch {}
       });
       bar.appendChild(quickUnfBtn);
@@ -4334,11 +4160,7 @@ function enhanceProfilePage() {
         } else {
           const ownU = getOwnInstagramUsername();
           navigator.clipboard?.writeText(username).catch(() => {});
-          safeStorageGet(STORAGE_KEY).then((r) => {
-            const cur = r[STORAGE_KEY] || {};
-            cur.pendingCheckUser = username;
-            return chrome.storage.local.set({ [STORAGE_KEY]: cur });
-          }).catch(() => {});
+          window.__odysseyCore?.sendStatePatch?.({ rootFields: { pendingCheckUser: username } }).catch(() => {});
           if (ownU) {
             showInsightsToast(`📋 Copied "${username}" — paste in your Followers search!`);
             window.open(`https://www.instagram.com/${encodeURIComponent(ownU)}/followers/`, '_blank', 'noopener');
@@ -4467,32 +4289,25 @@ function enhanceProfilePage() {
   }
   const isCraftAutoGuard = /\b(dr\.|mbbs|md|phd|hospital|surgery|intern|artist|painting|sketch|commissions?|photography|writer|author|engineer|developer)\b/i.test(`${stats.displayName || ''}\n${stats.bioText || ''}`);
   if (prPreBar?.isPrRisk && isFollowing && !isFollower && !isCraftAutoGuard && !isWhitelistedBar && (!activeAcc?.prAutoFlags?.[username] || !activeAcc?.tags?.[username])) {
-    safeStorageGet(STORAGE_KEY).then((res) => {
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-      if (!acc) return;
-      acc.prAutoFlags = acc.prAutoFlags || {};
-      acc.prAutoFlags[username] = acc.prAutoFlags[username] || Date.now();
-      acc.tags = acc.tags || {};
-      if (!acc.tags[username]) {
-        acc.tags[username] = 'Unfollow';
-        acc.autoTaggedUnfollow = acc.autoTaggedUnfollow || {};
-        acc.autoTaggedUnfollow[username] = 1;
-      }
-      return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+    const nowTs = Date.now();
+    window.__odysseyCore?.sendStatePatch?.({
+      op: 'mergeAccountMap',
+      mapKey: 'prAutoFlags',
+      set: { [username]: nowTs },
+      preserveExisting: true,
     }).catch(() => {});
+    if (!activeAcc?.tags?.[username]) {
+      window.__odysseyCore?.sendStatePatch?.({ op: 'toggleTag', username, tag: 'Unfollow', toggle: false }).catch(() => {});
+      window.__odysseyCore?.sendStatePatch?.({ op: 'mergeAccountMap', mapKey: 'autoTaggedUnfollow', set: { [username]: 1 } }).catch(() => {});
+    }
   } else if (!prPreBar?.isPrRisk && activeAcc?.prAutoFlags?.[username]) {
-    safeStorageGet(STORAGE_KEY).then((res) => {
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-      if (!acc) return;
-      if (acc.prAutoFlags?.[username]) delete acc.prAutoFlags[username];
-      if (acc.autoTaggedUnfollow?.[username]) {
-        if (acc.tags?.[username] === 'Unfollow') delete acc.tags[username];
-        delete acc.autoTaggedUnfollow[username];
+    window.__odysseyCore?.sendStatePatch?.({ op: 'mergeAccountMap', mapKey: 'prAutoFlags', remove: [username] }).catch(() => {});
+    if (activeAcc?.autoTaggedUnfollow?.[username]) {
+      if (activeAcc?.tags?.[username] === 'Unfollow') {
+        window.__odysseyCore?.sendStatePatch?.({ op: 'toggleTag', username, tag: 'Unfollow', toggle: true }).catch(() => {});
       }
-      return chrome.storage.local.set({ [STORAGE_KEY]: cur });
-    }).catch(() => {});
+      window.__odysseyCore?.sendStatePatch?.({ op: 'mergeAccountMap', mapKey: 'autoTaggedUnfollow', remove: [username] }).catch(() => {});
+    }
   }
   if (prPreBar?.isPrRisk) knownPrRiskUsers.add(username);
   else if (prPreBar?.isPrReview) knownPrReviewUsers.add(username);
@@ -4506,13 +4321,10 @@ function enhanceProfilePage() {
         updatedAt: Date.now(),
       };
       knownGridRiskCache.set(username, nextRiskEntry);
-      safeStorageGet(STORAGE_KEY).then((res) => {
-        const cur = res[STORAGE_KEY];
-        const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-        if (!acc) return;
-        acc.gridRiskCache = acc.gridRiskCache || {};
-        acc.gridRiskCache[username] = nextRiskEntry;
-        return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      window.__odysseyCore?.sendStatePatch?.({
+        op: 'mergeAccountMap',
+        mapKey: 'gridRiskCache',
+        set: { [username]: nextRiskEntry },
       }).catch(() => {});
     }
   }
@@ -4552,27 +4364,33 @@ function enhanceProfilePage() {
       btn.dataset.igInsightsFollowBound = '1';
       btn.addEventListener('click', async () => {
         try {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-          const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-          if (!acc) return;
-          acc.followedAt = acc.followedAt || {};
-          acc.followedAt[username] = Date.now();
+          const nowTs = Date.now();
           const hrNow = new Date().getHours();
           const isOffHours = hrNow >= 23 || hrNow < 5;
+          await window.__odysseyCore?.sendStatePatch?.({
+            op: 'mergeAccountMap',
+            mapKey: 'followedAt',
+            set: { [username]: nowTs },
+          });
           if (isOffHours && !stats.hasMutuals) {
-            acc.offHoursFollows = acc.offHoursFollows || {};
-            acc.offHoursFollows[username] = Date.now();
+            await window.__odysseyCore?.sendStatePatch?.({
+              op: 'mergeAccountMap',
+              mapKey: 'offHoursFollows',
+              set: { [username]: nowTs },
+            });
             if (currentPrefs.offHoursGuard !== false) {
               showInsightsToast(`🌙 Off-Hours Follow logged: @${username}`);
             }
           }
-          acc.followReasons = acc.followReasons || {};
-          if (!acc.followReasons[username]) {
-            if (isOffHours && !stats.hasMutuals) acc.followReasons[username] = 'Off-Hours Follow';
-            else if (lastFollowSource) acc.followReasons[username] = lastFollowSource;
+          const reason = (isOffHours && !stats.hasMutuals) ? 'Off-Hours Follow' : (lastFollowSource || '');
+          if (reason) {
+            await window.__odysseyCore?.sendStatePatch?.({
+              op: 'mergeAccountMap',
+              mapKey: 'followReasons',
+              set: { [username]: reason },
+              preserveExisting: true,
+            });
           }
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
           await syncLatestSnapshotUser(username, { addFollowing: true });
         } catch {}
       });
@@ -4701,18 +4519,11 @@ function enhanceProfilePage() {
       : 'Save privately to local Watchlist without following publicly';
   saveCrmBtn.addEventListener('click', async () => {
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-      const accs = Array.isArray(cur.accounts) ? cur.accounts : [];
-      const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
-      if (!acc) return;
-      acc.savedProfiles = Array.isArray(acc.savedProfiles) ? acc.savedProfiles : [];
-      const idx = acc.savedProfiles.findIndex((p) => p.username === username);
-      if (idx >= 0) {
-        acc.savedProfiles.splice(idx, 1);
-      } else {
-        const freshGrid = scanVisibleProfileGrid(username, stats.followers);
-        acc.savedProfiles.unshift({
+      const freshGrid = scanVisibleProfileGrid(username, stats.followers);
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'toggleSavedProfile',
+        username,
+        profile: {
           username,
           href: `https://www.instagram.com/${encodeURIComponent(username)}/`,
           timestamp: Math.floor(Date.now() / 1000),
@@ -4721,9 +4532,8 @@ function enhanceProfilePage() {
           avgLikes: freshGrid.avgLikes !== null ? Math.round(freshGrid.avgLikes) : null,
           email: stats.email || '',
           link: stats.externalLinks?.[0]?.href || '',
-        });
-      }
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+        },
+      });
     } catch {
       // ignore
     }
@@ -4745,26 +4555,11 @@ function enhanceProfilePage() {
     tagSel.classList.toggle('has-tag', Boolean(tagSel.value));
     tagSel.title = tagSel.value ? `Tag: ${tagSel.value}` : 'Assign CRM/vibe tag';
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-      const accs = Array.isArray(cur.accounts) ? cur.accounts : [];
-      const acc = accs.find((a) => a.id === cur.activeAccountId) || accs[0];
-      if (!acc) return;
-      acc.tags = acc.tags || {};
-      acc.prFlags = acc.prFlags || {};
-      acc.mutedProfiles = acc.mutedProfiles || {};
-      if (tagSel.value) {
-        acc.tags[username] = tagSel.value;
-        if (tagSel.value === 'PR Risk') acc.prFlags[username] = Date.now();
-        else delete acc.prFlags[username];
-        if (tagSel.value === 'Muted') acc.mutedProfiles[username] = Date.now();
-        else delete acc.mutedProfiles[username];
-      } else {
-        delete acc.tags[username];
-        delete acc.prFlags[username];
-        delete acc.mutedProfiles[username];
-      }
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'setProfileTag',
+        username,
+        tag: tagSel.value,
+      });
     } catch {
       // ignore
     }
@@ -6489,16 +6284,10 @@ function enhanceFollowListModal() {
       syncBtn.title = `Merge visible ${isFollowersModal ? 'followers' : 'following'} into your latest snapshot`;
       syncBtn.addEventListener('click', async () => {
         try {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY];
-          const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-          if (!acc || !Array.isArray(acc.snapshots) || acc.snapshots.length === 0) return;
-          const latest = [...acc.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-          const targetKey = isFollowersModal ? 'followers' : 'following';
-          latest[targetKey] = Array.isArray(latest[targetKey]) ? latest[targetKey] : [];
-          const seen = new Set(latest[targetKey].map((x) => x.username));
+          const targetRole = isFollowersModal ? 'followers' : 'following';
           const reservedSync = new Set(['explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications']);
-          let added = 0;
+          const users = [];
+          const seen = new Set();
           dialog.querySelectorAll('a[href^="/"]').forEach((a) => {
             if (a.querySelector('img')) return;
             const pts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
@@ -6506,17 +6295,18 @@ function enhanceFollowListModal() {
             const uname = pts[0].toLowerCase();
             if (reservedSync.has(uname) || seen.has(uname)) return;
             seen.add(uname);
-            latest[targetKey].unshift({
+            users.push({
               username: uname,
               href: `https://www.instagram.com/${encodeURIComponent(uname)}/`,
               timestamp: Math.floor(Date.now() / 1000),
             });
-            added += 1;
           });
-          if (added > 0) {
-            acc.liveSyncChanges = (acc.liveSyncChanges || 0) + added;
-            await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-          }
+          const res = await window.__odysseyCore?.sendStatePatchWithResult?.({
+            op: 'upsertModalUsers',
+            role: targetRole,
+            users,
+          });
+          const added = Number(res?.result?.added) || 0;
           syncBtn.textContent = added > 0 ? `✓ Synced +${added}` : '✓ Up to date';
           setTimeout(() => { syncBtn.textContent = '🔄 Sync Visible'; }, 1800);
         } catch {}
@@ -6547,7 +6337,7 @@ function enhanceFollowListModal() {
         spotUnfBtn.title = 'Scroll your full Followers list, then click to diff against your snapshot & detect unfollowers';
         spotUnfBtn.addEventListener('click', async () => {
           try {
-            const res = await chrome.storage.local.get(STORAGE_KEY);
+            const res = await safeStorageGet(STORAGE_KEY);
             const cur = res[STORAGE_KEY];
             const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
             if (!acc || !Array.isArray(acc.snapshots) || acc.snapshots.length === 0) return;
@@ -6571,30 +6361,136 @@ function enhanceFollowListModal() {
               const prevObj = prevFollowerMap.get(uname);
               if (prevObj) modalSeen.set(uname, prevObj);
             }
-            if (prevFollowers.length >= 20 && modalSeen.size < Math.floor(prevFollowers.length * 0.75)) {
-              showInsightsToast(`Scroll further first (${modalSeen.size}/${prevFollowers.length} followers loaded)`);
+
+            const headerEl = document.querySelector('main header');
+            const expectedHeaderCount = headerEl ? extractProfileHeaderStats(headerEl)?.followers : null;
+            const scrollEl = Array.from(dialog.querySelectorAll('div')).find((el) => {
+              if (el.scrollHeight <= el.clientHeight + 24) return false;
+              const oy = getComputedStyle(el).overflowY || '';
+              return oy === 'auto' || oy === 'scroll';
+            }) || dialog;
+            const reachedScrollEnd = scrollEl.scrollHeight <= scrollEl.clientHeight + 24
+              || (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 40);
+
+            const guard = window.__odysseyCore?.evaluateCompleteScanGuard?.({
+              capturedCount: modalSeen.size,
+              expectedHeaderCount,
+              snapshotCount: prevFollowers.length,
+              reachedScrollEnd,
+            }) || { allowDestructiveDiff: true, capturedCount: modalSeen.size, expectedCount: prevFollowers.length };
+
+            if (!guard.allowDestructiveDiff) {
+              const upRes = await window.__odysseyCore?.sendStatePatchWithResult?.({
+                op: 'upsertModalUsers',
+                role: 'followers',
+                users: Array.from(modalSeen.values()),
+              });
+              const added = Number(upRes?.result?.added) || 0;
+              const why = guard.reason === 'scroll_incomplete' ? 'Scroll to the very bottom' : 'Count mismatch vs profile header';
+              showInsightsToast(`🛡 Partial scan (${guard.capturedCount}/${guard.expectedCount}) — Upserted${added > 0 ? ` +${added}` : ''} only. ${why} to diff unfollowers.`);
               return;
             }
+
             const missing = prevFollowers.filter((u) => !modalSeen.has(u.username));
             if (missing.length === 0) {
+              await window.__odysseyCore?.sendStatePatch?.({
+                op: 'upsertModalUsers',
+                role: 'followers',
+                users: Array.from(modalSeen.values()),
+              });
               showInsightsToast('✓ 0 unfollowers spotted vs snapshot');
               return;
             }
-            acc.snapshots.push({
-              id: `live_${Date.now()}`,
-              createdAt: Date.now(),
+            await window.__odysseyCore?.sendStatePatch?.({
+              op: 'commitFollowersDiff',
               followers: Array.from(modalSeen.values()),
-              following: latest.following || [],
-              source: 'live-modal-diff',
+              missingUsernames: missing.map((u) => u.username),
             });
-            const spotEvs = missing.slice(0, 20).map((u) => ({ type: 'spot_unfollower', username: u.username, at: Date.now() }));
-            acc.liveEvents = [...spotEvs, ...(Array.isArray(acc.liveEvents) ? acc.liveEvents : [])].slice(0, 50);
-            acc.liveSyncChanges = (acc.liveSyncChanges || 0) + missing.length;
-            await chrome.storage.local.set({ [STORAGE_KEY]: cur });
             showInsightsToast(`⚠ ${missing.length} unfollower(s) spotted: ${missing.slice(0, 3).map((u) => `@${u.username}`).join(', ')}`);
           } catch {}
         });
         fBar.appendChild(spotUnfBtn);
+      } else {
+        const recFgBtn = document.createElement('button');
+        recFgBtn.type = 'button';
+        recFgBtn.className = 'ig-insights-intel-chip warn';
+        recFgBtn.textContent = '🔍 Reconcile Following';
+        recFgBtn.title = 'Scroll your full Following list to the bottom, then click to reconcile unfollows done elsewhere';
+        recFgBtn.addEventListener('click', async () => {
+          try {
+            const res = await safeStorageGet(STORAGE_KEY);
+            const cur = res[STORAGE_KEY];
+            const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
+            if (!acc || !Array.isArray(acc.snapshots) || acc.snapshots.length === 0) return;
+            const latest = [...acc.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+            const reservedFg = new Set(['explore', 'reels', 'direct', 'accounts', 'p', 'reel', 'stories', 'notifications']);
+            const modalSeen = new Map();
+            dialog.querySelectorAll('a[href^="/"]').forEach((a) => {
+              const parts = (a.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+              if (parts.length !== 1) return;
+              const uname = parts[0].toLowerCase();
+              if (reservedFg.has(uname) || modalSeen.has(uname)) return;
+              modalSeen.set(uname, {
+                username: uname,
+                href: `https://www.instagram.com/${encodeURIComponent(uname)}/`,
+                timestamp: Math.floor(Date.now() / 1000),
+              });
+            });
+            const prevFollowing = latest.following || [];
+            const prevFgMap = new Map(prevFollowing.map((u) => [u.username, u]));
+            for (const [uname] of modalSeen.entries()) {
+              const prevObj = prevFgMap.get(uname);
+              if (prevObj) modalSeen.set(uname, prevObj);
+            }
+
+            const headerEl = document.querySelector('main header');
+            const expectedHeaderCount = headerEl ? extractProfileHeaderStats(headerEl)?.following : null;
+            const scrollEl = Array.from(dialog.querySelectorAll('div')).find((el) => {
+              if (el.scrollHeight <= el.clientHeight + 24) return false;
+              const oy = getComputedStyle(el).overflowY || '';
+              return oy === 'auto' || oy === 'scroll';
+            }) || dialog;
+            const reachedScrollEnd = scrollEl.scrollHeight <= scrollEl.clientHeight + 24
+              || (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 40);
+
+            const guard = window.__odysseyCore?.evaluateCompleteScanGuard?.({
+              capturedCount: modalSeen.size,
+              expectedHeaderCount,
+              snapshotCount: prevFollowing.length,
+              reachedScrollEnd,
+            }) || { allowDestructiveDiff: true, capturedCount: modalSeen.size, expectedCount: prevFollowing.length };
+
+            if (!guard.allowDestructiveDiff) {
+              const upRes = await window.__odysseyCore?.sendStatePatchWithResult?.({
+                op: 'upsertModalUsers',
+                role: 'following',
+                users: Array.from(modalSeen.values()),
+              });
+              const added = Number(upRes?.result?.added) || 0;
+              const why = guard.reason === 'scroll_incomplete' ? 'Scroll to the very bottom' : 'Count mismatch vs profile header';
+              showInsightsToast(`🛡 Partial scan (${guard.capturedCount}/${guard.expectedCount}) — Upserted${added > 0 ? ` +${added}` : ''} only. ${why} to reconcile Following.`);
+              return;
+            }
+
+            const missing = prevFollowing.filter((u) => !modalSeen.has(u.username));
+            if (missing.length === 0) {
+              await window.__odysseyCore?.sendStatePatch?.({
+                op: 'upsertModalUsers',
+                role: 'following',
+                users: Array.from(modalSeen.values()),
+              });
+              showInsightsToast('✓ Following list is 100% in sync');
+              return;
+            }
+            await window.__odysseyCore?.sendStatePatch?.({
+              op: 'commitFollowingDiff',
+              following: Array.from(modalSeen.values()),
+              missingUsernames: missing.map((u) => u.username),
+            });
+            showInsightsToast(`✓ Reconciled ${missing.length} unfollowed account(s) from Following`);
+          } catch {}
+        });
+        fBar.appendChild(recFgBtn);
       }
     }
     const exportModalCsvBtn = document.createElement('button');
@@ -7643,6 +7539,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     document.querySelectorAll('[data-ig-insights-avatar-bound]').forEach((el) => delete el.dataset.igInsightsAvatarBound);
     cachedState = changes[STORAGE_KEY].newValue || null;
     applyDesktopPrefs(cachedState?.desktopPrefs || {});
+    requestAnimationFrame(() => {
+      try {
+        enhanceProfilePage();
+        enhanceFollowListModal();
+      } catch {}
+    });
   }
 });
 
@@ -9311,13 +9213,34 @@ document.addEventListener('click', (e) => {
     }
   }
 
-  const btn = e.target?.closest?.('div[role="dialog"] button');
-  if (!btn || btn.closest('.ig-insights-cmd-overlay')) return;
-  if (/^Unfollow$/i.test((btn.textContent || '').trim())) {
-    const profUser = getProfileUsernameFromPath();
-    if (profUser) {
-      syncLatestSnapshotUser(profUser, { removeFollowing: true }).then((ok) => {
-        if (ok) showInsightsToast(`✓ Synced unfollow: @${profUser}`);
+  const btn = e.target?.closest?.('div[role="dialog"] button, div[role="dialog"] div[role="button"]');
+  if (!btn || btn.closest('.ig-insights-cmd-overlay, .ig-insights-follow-bar')) return;
+  const btnTxt = (btn.textContent || '').trim();
+  if (/^(Following|Requested)$/i.test(btnTxt)) {
+    const row = btn.closest('div[role="listitem"], li') || btn.parentElement?.parentElement;
+    const rowLink = row?.querySelector('a[href^="/"]');
+    const rowParts = (rowLink?.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+    if (rowParts.length === 1) {
+      window.__odysseyPendingModalUnfollow = { username: rowParts[0].toLowerCase(), at: Date.now() };
+    }
+  } else if (/^Unfollow$/i.test(btnTxt)) {
+    const dlg = btn.closest('div[role="dialog"]');
+    const pending = window.__odysseyPendingModalUnfollow && (Date.now() - window.__odysseyPendingModalUnfollow.at < 20000)
+      ? window.__odysseyPendingModalUnfollow.username
+      : '';
+    const links = Array.from(dlg?.querySelectorAll('a[href^="/"]') || []).map((a) => a.getAttribute('href') || '');
+    const imgAlts = Array.from(dlg?.querySelectorAll('img[alt]') || []).map((img) => img.getAttribute('alt') || '');
+    const targetUser = window.__odysseyCore?.extractUnfollowDialogTarget?.({
+      dialogText: dlg?.innerText || dlg?.textContent || '',
+      links,
+      imgAlts,
+      fallbackHandle: getProfileUsernameFromPath(),
+      pendingModalHandle: pending,
+    }) || getProfileUsernameFromPath();
+    window.__odysseyPendingModalUnfollow = null;
+    if (targetUser) {
+      syncLatestSnapshotUser(targetUser, { removeFollowing: true }).then((ok) => {
+        if (ok) showInsightsToast(`✓ Synced unfollow: @${targetUser}`);
       });
     }
   }
