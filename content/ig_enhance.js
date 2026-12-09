@@ -8056,6 +8056,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 async function toggleCreatorDrawer() {
+  window.__odysseySessionStart = window.__odysseySessionStart || Date.now();
   const existing = document.querySelector('.ig-insights-drawer');
   if (existing) {
     existing.remove();
@@ -8064,6 +8065,11 @@ async function toggleCreatorDrawer() {
   }
 
   drawerOpen = true;
+  const core = window.__odysseyCore || {};
+  const todayKey = typeof core.getLocalDateKey === 'function'
+    ? core.getLocalDateKey()
+    : new Date().toISOString().slice(0, 10);
+
   let state = {};
   try {
     const res = await chrome.storage.local.get(STORAGE_KEY);
@@ -8072,16 +8078,18 @@ async function toggleCreatorDrawer() {
     state = {};
   }
 
-  const snippets = Array.isArray(state.dmSnippets) ? state.dmSnippets : [];
-  const caption = typeof state.captionDraft === 'string' ? state.captionDraft : '';
+  const accs = Array.isArray(state.accounts) ? state.accounts : [];
+  const activeAcc = accs.find((a) => a.id === state.activeAccountId) || accs[0];
+  const persona = state?.odysseyPrefs?.truthPersona || 'eddie';
 
   const drawer = document.createElement('div');
   drawer.className = 'ig-insights-drawer';
 
+  // Header
   const head = document.createElement('div');
   head.className = 'ig-insights-drawer-head';
   const title = document.createElement('strong');
-  title.textContent = 'IG Insights Toolkit (Alt+I)';
+  title.textContent = '⚡ Odyssey War Room (Alt+I)';
   const headActions = document.createElement('div');
   headActions.style.cssText = 'display:flex;align-items:center;gap:6px;';
   const dashBtn = document.createElement('button');
@@ -8101,41 +8109,54 @@ async function toggleCreatorDrawer() {
     drawerOpen = false;
   });
   headActions.append(dashBtn, closeBtn);
-  head.appendChild(title);
-  head.appendChild(headActions);
+  head.append(title, headActions);
   drawer.appendChild(head);
 
-  const tabBar = document.createElement('div');
-  tabBar.className = 'ig-insights-drawer-tabs';
-  const drawerTabBtns = [];
-  for (const [tKey, tLabel] of [['crm', 'CRM'], ['studio', 'Studio'], ['controls', 'Controls']]) {
-    const tBtn = document.createElement('button');
-    tBtn.type = 'button';
-    tBtn.className = 'ig-insights-drawer-tab';
-    tBtn.dataset.tab = tKey;
-    tBtn.textContent = tLabel;
-    drawerTabBtns.push(tBtn);
-    tabBar.appendChild(tBtn);
-  }
-  drawer.appendChild(tabBar);
+  // Consumption-vs-Output Meter
+  const meterBar = document.createElement('div');
+  meterBar.className = 'odyssey-drawer-meter';
+  const powLog = Array.isArray(activeAcc?.proofOfWorkLog) ? activeAcc.proofOfWorkLog : [];
+  let shippedToday = powLog.filter((w) => w?.date === todayKey).length;
+  const minsOnIg = Math.max(1, Math.round((Date.now() - window.__odysseySessionStart) / 60000));
+  const meterText = document.createElement('span');
+  const updateMeterText = () => {
+    const mins = Math.max(1, Math.round((Date.now() - window.__odysseySessionStart) / 60000));
+    meterText.textContent = `⏱ ${mins}m on IG · ${shippedToday} shipped today`;
+  };
+  updateMeterText();
+  const winBtn = document.createElement('button');
+  winBtn.type = 'button';
+  winBtn.className = 'ig-insights-intel-chip good';
+  winBtn.textContent = '+ Win';
+  winBtn.title = 'Log 1 real-world Proof-of-Work win today';
+  winBtn.addEventListener('click', async () => {
+    const winTitle = window.prompt('What real work did you ship today?', 'Shipped focused work');
+    if (!winTitle || !winTitle.trim()) return;
+    if (typeof core.sendStatePatch === 'function') {
+      await core.sendStatePatch({
+        op: 'logProofOfWork',
+        title: winTitle.trim(),
+        category: 'craft',
+        date: todayKey,
+      });
+    }
+    shippedToday += 1;
+    updateMeterText();
+    showInsightsToast('✅ Win logged to Proof-of-Work');
+  });
+  meterBar.append(meterText, winBtn);
+  drawer.appendChild(meterBar);
 
-  const accs = Array.isArray(state.accounts) ? state.accounts : [];
-  const activeAcc = accs.find((a) => a.id === state.activeAccountId) || accs[0];
+  // Workspace selector (if multiple accounts)
   if (accs.length > 1) {
     const accRow = document.createElement('div');
-    accRow.style.display = 'flex';
-    accRow.style.alignItems = 'center';
-    accRow.style.justifyContent = 'space-between';
-    accRow.style.gap = '8px';
+    accRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
     const accLbl = document.createElement('span');
-    accLbl.style.fontSize = '11px';
-    accLbl.style.color = '#94a3b8';
+    accLbl.style.cssText = 'font-size:11px;color:#94a3b8;';
     accLbl.textContent = 'Workspace:';
     const accSel = document.createElement('select');
     accSel.className = 'ig-insights-seg-select';
-    accSel.style.border = '1px solid #2b313a';
-    accSel.style.borderRadius = '8px';
-    accSel.style.flex = '1';
+    accSel.style.cssText = 'border:1px solid #2b313a;border-radius:8px;flex:1;';
     for (const a of accs) {
       const opt = document.createElement('option');
       opt.value = a.id;
@@ -8157,67 +8178,569 @@ async function toggleCreatorDrawer() {
     accRow.append(accLbl, accSel);
     drawer.appendChild(accRow);
   }
-  if (!activeAcc || !Array.isArray(activeAcc.snapshots) || activeAcc.snapshots.length === 0) {
-    const setupCard = document.createElement('div');
-    setupCard.className = 'ig-insights-drawer-card';
-    setupCard.style.borderColor = '#3dd6b5';
-    const setupTitle = document.createElement('div');
-    setupTitle.style.fontWeight = '700';
-    setupTitle.style.marginBottom = '6px';
-    setupTitle.textContent = 'Unlock Follow-Back Analytics';
-    setupCard.appendChild(setupTitle);
 
-    const step1 = document.createElement('a');
-    step1.href = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
-    step1.target = '_blank';
-    step1.rel = 'noopener noreferrer';
-    step1.className = 'ig-insights-pill-btn';
-    step1.style.display = 'inline-block';
-    step1.style.marginBottom = '6px';
-    step1.style.textDecoration = 'none';
-    step1.textContent = '1. Request Meta JSON Export ↗';
-    setupCard.appendChild(step1);
-
-    const step2 = document.createElement('button');
-    step2.type = 'button';
-    step2.className = 'ig-insights-pill-btn';
-    step2.style.display = 'inline-block';
-    step2.textContent = '2. Drop .zip into IG Insights ↗';
-    step2.addEventListener('click', () => {
-      chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/import' });
-    });
-    setupCard.appendChild(step2);
-
-    drawer.appendChild(setupCard);
+  // 3-Tab Bar
+  const tabBar = document.createElement('div');
+  tabBar.className = 'ig-insights-drawer-tabs';
+  const drawerTabBtns = [];
+  for (const [tKey, tLabel] of [
+    ['xray', '⚡ Live X-Ray'],
+    ['craft', '✍ Craft & Leverage'],
+    ['warroom', '🛡 War Room'],
+  ]) {
+    const tBtn = document.createElement('button');
+    tBtn.type = 'button';
+    tBtn.className = 'ig-insights-drawer-tab';
+    tBtn.dataset.tab = tKey;
+    tBtn.textContent = tLabel;
+    drawerTabBtns.push(tBtn);
+    tabBar.appendChild(tBtn);
   }
+  drawer.appendChild(tabBar);
 
-  // CRM Pipeline, Follow-Ups & CSV Export
+  // Helper: Find active composer & insert or copy
+  const insertOrCopy = async (text, label = 'Text') => {
+    const composer = document.querySelector('[contenteditable="true"][role="textbox"], [contenteditable="true"], textarea:not(.ig-insights-drawer textarea)');
+    if (composer && typeof core.insertTextIntoComposer === 'function' && core.insertTextIntoComposer(composer, text)) {
+      showInsightsToast(`✅ ${label} inserted into composer`);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showInsightsToast(`📋 ${label} copied to clipboard`);
+    } catch {
+      showInsightsToast(`⚠️ Could not copy ${label}`);
+    }
+  };
+
+  // =========================================================================
+  // TAB 1: ⚡ LIVE X-RAY
+  // =========================================================================
+
+  // 1A. Context-Aware DM Counter-Move
+  const dmCard = document.createElement('div');
+  dmCard.className = 'ig-insights-drawer-card';
+  dmCard.dataset.drawerTab = 'xray';
+  const dmHead = document.createElement('div');
+  dmHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
+  const dmTitle = document.createElement('strong');
+  dmTitle.textContent = 'DM Counter-Move';
+  const dmBadge = document.createElement('span');
+  dmBadge.style.cssText = 'font-size:10px;color:#94a3b8;';
+  const isDirect = window.location.pathname.startsWith('/direct');
+  dmBadge.textContent = isDirect ? 'Live Thread' : 'Tactical Simulator';
+  dmHead.append(dmTitle, dmBadge);
+  dmCard.appendChild(dmHead);
+
+  const readLastVisibleDm = () => {
+    if (!isDirect) return '';
+    const nodes = Array.from(document.querySelectorAll('div[role="row"] div[dir="auto"], main div[dir="auto"]'));
+    for (let i = nodes.length - 1; i >= 0; i -= 1) {
+      const t = (nodes[i].textContent || '').trim();
+      if (t.length >= 6 && t.length <= 400 && !/^(Seen|Active|Today|Yesterday|\d{1,2}:\d{2})/i.test(t)) {
+        return t;
+      }
+    }
+    return '';
+  };
+
+  const dmInput = document.createElement('input');
+  dmInput.type = 'text';
+  dmInput.placeholder = 'Last incoming DM (auto-reads on /direct/ or paste here)...';
+  dmInput.value = readLastVisibleDm();
+  dmInput.style.cssText = 'width:100%;box-sizing:border-box;margin-bottom:6px;';
+  dmCard.appendChild(dmInput);
+
+  const dmRepliesBox = document.createElement('div');
+  dmRepliesBox.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
+  const renderDmReplies = () => {
+    dmRepliesBox.innerHTML = '';
+    const replies = typeof core.generateContextDmReplies === 'function'
+      ? core.generateContextDmReplies({ lastIncoming: dmInput.value, persona })
+      : [];
+    for (const r of replies) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'odyssey-dm-reply-btn';
+      const lbl = document.createElement('strong');
+      lbl.style.cssText = 'display:block;font-size:10px;color:#3dd6b5;margin-bottom:2px;';
+      lbl.textContent = r.label;
+      const body = document.createElement('span');
+      body.textContent = r.text;
+      btn.append(lbl, body);
+      btn.addEventListener('click', () => insertOrCopy(r.text, r.label));
+      dmRepliesBox.appendChild(btn);
+    }
+  };
+  dmInput.addEventListener('input', renderDmReplies);
+  renderDmReplies();
+  dmCard.appendChild(dmRepliesBox);
+  drawer.appendChild(dmCard);
+
+  // 1B. Shadow CRM & Warmth Radar
+  const currentProfile = getProfileUsernameFromPath();
+  const latestSnap = activeAcc?.snapshots?.length
+    ? [...activeAcc.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0]
+    : null;
+  const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
+  const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
+  const tagsObj = activeAcc?.tags || {};
+  const notesObj = activeAcc?.notes || {};
+  const reqObj = activeAcc?.requestedProfiles || {};
+  const fuObj = activeAcc?.followUps || {};
+  const followedAtObj = activeAcc?.followedAt || {};
+  const lastIntObj = activeAcc?.lastInteractionAt || {};
+  const savedSet = new Set((activeAcc?.savedProfiles || []).map((p) => p.username));
+
+  const crmRadarCard = document.createElement('div');
+  crmRadarCard.className = 'ig-insights-drawer-card';
+  crmRadarCard.dataset.drawerTab = 'xray';
+  const radarTitle = document.createElement('strong');
+  radarTitle.style.cssText = 'display:block;margin-bottom:6px;';
+  radarTitle.textContent = currentProfile ? `Shadow CRM · @${currentProfile}` : 'Shadow CRM & Warmth Radar';
+  crmRadarCard.appendChild(radarTitle);
+
+  if (!currentProfile) {
+    const hint = document.createElement('div');
+    hint.style.cssText = 'font-size:11px;color:#94a3b8;';
+    hint.textContent = 'Open any Instagram profile to see Follow-Back Odds, Warmth Radar, Watchlist & Receipt Vault.';
+    crmRadarCard.appendChild(hint);
+  } else {
+    const isFollower = followerSet.has(currentProfile);
+    const isFollowing = followingSet.has(currentProfile);
+    const relStatus = isFollower && isFollowing
+      ? 'Mutual'
+      : isFollowing
+        ? 'Not Following Back'
+        : isFollower
+          ? 'Inbound Fan'
+          : 'Not in Snapshot';
+    const lastTs = lastIntObj[currentProfile] || followedAtObj[currentProfile] || reqObj[currentProfile] || 0;
+    const daysSince = lastTs ? Math.max(0, Math.floor((Date.now() - lastTs) / 86400000)) : null;
+
+    const statsLine = document.createElement('div');
+    statsLine.style.cssText = 'font-size:11px;color:#d4d4d8;margin-bottom:6px;line-height:1.4;';
+    const statParts = [`Status: ${relStatus}`];
+    if (activeProfileStats?.followers) statParts.push(`Followers: ${formatCompactCount(activeProfileStats.followers)}`);
+    if (activeProfileStats?.er != null) statParts.push(`Attention: ${activeProfileStats.er}%`);
+    if (daysSince !== null) statParts.push(`Last touch: ${daysSince}d ago`);
+    statsLine.textContent = statParts.join(' · ');
+    crmRadarCard.appendChild(statsLine);
+
+    const actionRow = document.createElement('div');
+    actionRow.className = 'odyssey-drawer-pill-row';
+    actionRow.style.marginBottom = '6px';
+
+    const warmBtn = document.createElement('button');
+    warmBtn.type = 'button';
+    warmBtn.className = 'ig-insights-intel-chip';
+    warmBtn.textContent = '🔥 1-Click Warm-Up';
+    warmBtn.addEventListener('click', async () => {
+      if (typeof core.sendStatePatch === 'function') {
+        await core.sendStatePatch({ op: 'mergeAccountMap', mapKey: 'lastInteractionAt', set: { [currentProfile]: Date.now() } });
+      }
+      warmBtn.textContent = '✓ Warmed Today';
+      showInsightsToast(`🔥 Logged warm-up with @${currentProfile}`);
+    });
+
+    const watchBtn = document.createElement('button');
+    watchBtn.type = 'button';
+    let isSaved = savedSet.has(currentProfile);
+    watchBtn.className = `ig-insights-intel-chip${isSaved ? ' good' : ''}`;
+    watchBtn.textContent = isSaved ? '👁 Watching' : '👁 Watchlist';
+    watchBtn.addEventListener('click', async () => {
+      if (typeof core.sendStatePatch === 'function') {
+        const res = await core.sendStatePatchWithResult({
+          op: 'toggleSavedProfile',
+          username: currentProfile,
+          profile: {
+            username: currentProfile,
+            followers: activeProfileStats?.followers ?? null,
+            er: activeProfileStats?.er ?? null,
+          },
+        });
+        isSaved = Boolean(res?.result?.saved ?? !isSaved);
+      } else {
+        isSaved = !isSaved;
+      }
+      watchBtn.classList.toggle('good', isSaved);
+      watchBtn.textContent = isSaved ? '👁 Watching' : '👁 Watchlist';
+    });
+
+    const tagSel = document.createElement('select');
+    tagSel.className = 'ig-insights-seg-select';
+    tagSel.style.cssText = 'border:1px solid #2b313a;border-radius:8px;font-size:11px;padding:2px 6px;';
+    for (const tOpt of ['', 'Inner Circle', 'Client', 'Vibe', 'PR Risk', 'Unfollow']) {
+      const o = document.createElement('option');
+      o.value = tOpt;
+      o.textContent = tOpt ? `Tag: ${tOpt}` : 'Tag: None';
+      o.selected = (tagsObj[currentProfile] || '') === tOpt;
+      tagSel.appendChild(o);
+    }
+    tagSel.addEventListener('change', async () => {
+      if (typeof core.sendStatePatch === 'function') {
+        await core.sendStatePatch({ op: 'setProfileTag', username: currentProfile, tag: tagSel.value });
+      }
+      showInsightsToast(tagSel.value ? `🏷 Tagged @${currentProfile} as ${tagSel.value}` : `🏷 Cleared tag for @${currentProfile}`);
+    });
+
+    actionRow.append(warmBtn, watchBtn, tagSel);
+    crmRadarCard.appendChild(actionRow);
+
+    // Receipt Vault
+    const receiptArea = document.createElement('textarea');
+    receiptArea.rows = 2;
+    receiptArea.placeholder = `Receipt Vault for @${currentProfile} (context, promises, quotes)...`;
+    receiptArea.value = notesObj[currentProfile] || '';
+    const receiptSave = document.createElement('button');
+    receiptSave.type = 'button';
+    receiptSave.className = 'ig-insights-pill-btn';
+    receiptSave.style.marginTop = '5px';
+    receiptSave.textContent = '🧾 Save Receipt';
+    receiptSave.addEventListener('click', async () => {
+      const rawNote = receiptArea.value.trim();
+      const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const finalNote = rawNote && !rawNote.startsWith('[') ? `[${stamp}] ${rawNote}` : rawNote;
+      receiptArea.value = finalNote;
+      if (typeof core.sendStatePatch === 'function') {
+        if (finalNote) {
+          await core.sendStatePatch({ op: 'mergeAccountMap', mapKey: 'notes', set: { [currentProfile]: finalNote } });
+        } else {
+          await core.sendStatePatch({ op: 'mergeAccountMap', mapKey: 'notes', remove: [currentProfile] });
+        }
+      }
+      showInsightsToast(`🧾 Receipt saved for @${currentProfile}`);
+    });
+    crmRadarCard.append(receiptArea, receiptSave);
+  }
+  drawer.appendChild(crmRadarCard);
+
+  // 1C. Brand-vs-Creator Asymmetry Killer (Pricing + Contract BS Detector)
+  const asymCard = document.createElement('div');
+  asymCard.className = 'ig-insights-drawer-card';
+  asymCard.dataset.drawerTab = 'xray';
+  const asymTitle = document.createElement('strong');
+  asymTitle.style.cssText = 'display:block;margin-bottom:6px;';
+  asymTitle.textContent = 'Brand-vs-Creator Asymmetry Killer';
+  asymCard.appendChild(asymTitle);
+
+  const priceInputs = document.createElement('div');
+  priceInputs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;';
+  const folInput = document.createElement('input');
+  folInput.type = 'number';
+  folInput.min = '500';
+  folInput.placeholder = 'Followers';
+  folInput.value = String(activeProfileStats?.followers || 15000);
+  const viewsInput = document.createElement('input');
+  viewsInput.type = 'number';
+  viewsInput.min = '0';
+  viewsInput.placeholder = 'Avg Views';
+  viewsInput.value = '8000';
+  priceInputs.append(folInput, viewsInput);
+  asymCard.appendChild(priceInputs);
+
+  let wlDays = 0;
+  let exMonths = 0;
+  let isPerp = false;
+
+  const levRow = document.createElement('div');
+  levRow.className = 'odyssey-drawer-pill-row';
+  levRow.style.marginBottom = '6px';
+
+  const wlSel = document.createElement('select');
+  wlSel.className = 'ig-insights-seg-select';
+  wlSel.style.cssText = 'border:1px solid #2b313a;border-radius:8px;font-size:11px;padding:2px 6px;';
+  for (const [d, lbl] of [[0, 'Whitelist: 0d'], [30, 'Whitelist: 30d'], [90, 'Whitelist: 90d']]) {
+    const o = document.createElement('option');
+    o.value = String(d);
+    o.textContent = lbl;
+    wlSel.appendChild(o);
+  }
+  const exSel = document.createElement('select');
+  exSel.className = 'ig-insights-seg-select';
+  exSel.style.cssText = 'border:1px solid #2b313a;border-radius:8px;font-size:11px;padding:2px 6px;';
+  for (const [m, lbl] of [[0, 'Exclusivity: 0m'], [3, 'Exclusivity: 3m'], [6, 'Exclusivity: 6m']]) {
+    const o = document.createElement('option');
+    o.value = String(m);
+    o.textContent = lbl;
+    exSel.appendChild(o);
+  }
+  const perpBtn = document.createElement('button');
+  perpBtn.type = 'button';
+  perpBtn.className = 'ig-insights-intel-chip';
+  perpBtn.textContent = 'Perpetuity Tax';
+
+  const priceOut = document.createElement('div');
+  priceOut.style.cssText = 'font-size:11.5px;font-weight:700;color:#6ee7b7;margin-bottom:8px;';
+  const updatePricing = () => {
+    wlDays = Number(wlSel.value) || 0;
+    exMonths = Number(exSel.value) || 0;
+    const res = typeof core.computeLeveragePricing === 'function'
+      ? core.computeLeveragePricing({
+          followers: Number(folInput.value) || 1000,
+          er: activeProfileStats?.er || 3.5,
+          avgViews: Number(viewsInput.value) || 0,
+          whitelistingDays: wlDays,
+          exclusivityMonths: exMonths,
+          perpetual: isPerp,
+        })
+      : { totalAsk: 0, floorWalkAway: 0, baseReel: 0, storySet: 0 };
+    priceOut.textContent = `Ask: $${res.totalAsk.toLocaleString()} · Floor: $${res.floorWalkAway.toLocaleString()} (Reel $${res.baseReel} · Story $${res.storySet})`;
+  };
+  folInput.addEventListener('input', updatePricing);
+  viewsInput.addEventListener('input', updatePricing);
+  wlSel.addEventListener('change', updatePricing);
+  exSel.addEventListener('change', updatePricing);
+  perpBtn.addEventListener('click', () => {
+    isPerp = !isPerp;
+    perpBtn.classList.toggle('good', isPerp);
+    updatePricing();
+  });
+  levRow.append(wlSel, exSel, perpBtn);
+  asymCard.append(levRow, priceOut);
+  updatePricing();
+
+  // Contract & Brief BS Detector
+  const contractArea = document.createElement('textarea');
+  contractArea.rows = 3;
+  contractArea.placeholder = 'Paste brand brief or contract clause (detects perpetuity, exclusivity, Net-60/90, unlimited revisions)...';
+  const contractMeta = document.createElement('div');
+  contractMeta.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-top:6px;';
+  const riskBadge = document.createElement('span');
+  riskBadge.className = 'odyssey-risk-badge clean';
+  riskBadge.textContent = 'CLEAN';
+  const multLabel = document.createElement('span');
+  multLabel.style.cssText = 'font-size:11px;color:#94a3b8;';
+  multLabel.textContent = 'Scope: 1.00x';
+  contractMeta.append(riskBadge, multLabel);
+
+  const clauseBox = document.createElement('div');
+  clauseBox.className = 'odyssey-clause-box';
+  clauseBox.textContent = 'Paste a brief above to audit predatory clauses.';
+
+  const counterBtn = document.createElement('button');
+  counterBtn.type = 'button';
+  counterBtn.className = 'ig-insights-pill-btn';
+  counterBtn.style.marginTop = '6px';
+  counterBtn.textContent = '⚔️ Insert / Copy Counter-Offer DM';
+
+  let lastCounterDm = '';
+  const runContractAudit = () => {
+    const res = typeof core.analyzeContractClauses === 'function'
+      ? core.analyzeContractClauses(contractArea.value, persona)
+      : { riskLevel: 'CLEAN', recommendedMultiplier: 1, summary: '', counterOfferDm: '' };
+    riskBadge.className = `odyssey-risk-badge ${String(res.riskLevel || 'clean').toLowerCase()}`;
+    riskBadge.textContent = res.riskLevel || 'CLEAN';
+    multLabel.textContent = `Scope: ${Number(res.recommendedMultiplier || 1).toFixed(2)}x`;
+    clauseBox.textContent = res.summary || 'No predatory clauses detected.';
+    lastCounterDm = res.counterOfferDm || '';
+  };
+  contractArea.addEventListener('input', runContractAudit);
+  counterBtn.addEventListener('click', () => {
+    if (!lastCounterDm) runContractAudit();
+    insertOrCopy(lastCounterDm, 'Counter-Offer DM');
+  });
+  asymCard.append(contractArea, contractMeta, clauseBox, counterBtn);
+  drawer.appendChild(asymCard);
+
+  // =========================================================================
+  // TAB 2: ✍ CRAFT & LEVERAGE
+  // =========================================================================
+
+  // 2A. Anti-Slop Hook & Reach Killer Studio
+  const studioCard = document.createElement('div');
+  studioCard.className = 'ig-insights-drawer-card';
+  studioCard.dataset.drawerTab = 'craft';
+  const studioHead = document.createElement('div');
+  studioHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
+  const studioTitle = document.createElement('strong');
+  studioTitle.textContent = 'Anti-Slop Hook & Reach Studio';
+  const gradeBadge = document.createElement('span');
+  gradeBadge.className = 'odyssey-risk-badge clean';
+  gradeBadge.textContent = 'Grade A';
+  studioHead.append(studioTitle, gradeBadge);
+  studioCard.appendChild(studioHead);
+
+  const captionArea = document.createElement('textarea');
+  captionArea.rows = 4;
+  captionArea.placeholder = 'Write your hook (<125 chars) and body...';
+  captionArea.value = typeof state.captionDraft === 'string' ? state.captionDraft : '';
+  studioCard.appendChild(captionArea);
+
+  const auditLine = document.createElement('div');
+  auditLine.style.cssText = 'font-size:11px;color:#d4d4d8;margin-top:6px;line-height:1.4;';
+  studioCard.appendChild(auditLine);
+
+  const runCaptionAudit = () => {
+    const a = typeof core.auditCaptionForReach === 'function'
+      ? core.auditCaptionForReach(captionArea.value)
+      : { grade: 'A', score: 100, firstLineLen: 0, slopHits: [], baitHits: [], hashtags: 0, issues: [] };
+    gradeBadge.textContent = `${a.grade} (${a.score})`;
+    gradeBadge.className = `odyssey-risk-badge ${a.grade === 'A' ? 'clean' : a.grade === 'B' ? 'warn' : a.grade === 'C' ? 'high' : 'critical'}`;
+    const issueTxt = a.issues?.length ? ` · ${a.issues[0]}` : ' · Clean signal';
+    auditLine.textContent = `Hook: ${a.firstLineLen}/125 · Slop: ${a.slopHits.length} · Bait: ${a.baitHits.length} · Tags: ${a.hashtags}${issueTxt}`;
+  };
+  captionArea.addEventListener('input', () => {
+    runCaptionAudit();
+    chrome.storage.local.get(STORAGE_KEY).then((r) => {
+      const cur = r[STORAGE_KEY] || {};
+      cur.captionDraft = captionArea.value;
+      chrome.storage.local.set({ [STORAGE_KEY]: cur }).catch(() => {});
+    }).catch(() => {});
+  });
+  runCaptionAudit();
+
+  const studioBtns = document.createElement('div');
+  studioBtns.className = 'odyssey-drawer-pill-row';
+  studioBtns.style.marginTop = '6px';
+
+  const stripBtn = document.createElement('button');
+  stripBtn.type = 'button';
+  stripBtn.className = 'ig-insights-pill-btn';
+  stripBtn.textContent = '✨ Strip Slop';
+  stripBtn.addEventListener('click', () => {
+    if (typeof core.stripSlopFromCaption === 'function') {
+      captionArea.value = core.stripSlopFromCaption(captionArea.value);
+      runCaptionAudit();
+      showInsightsToast('✨ Stripped AI-slop phrasing');
+    }
+  });
+  const copyCapBtn = document.createElement('button');
+  copyCapBtn.type = 'button';
+  copyCapBtn.className = 'ig-insights-pill-btn';
+  copyCapBtn.textContent = '📋 Copy';
+  copyCapBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(captionArea.value);
+      showInsightsToast('📋 Caption copied');
+    } catch {}
+  });
+  const insCapBtn = document.createElement('button');
+  insCapBtn.type = 'button';
+  insCapBtn.className = 'ig-insights-pill-btn';
+  insCapBtn.textContent = '↗ Insert';
+  insCapBtn.addEventListener('click', () => insertOrCopy(captionArea.value, 'Caption'));
+  studioBtns.append(stripBtn, copyCapBtn, insCapBtn);
+  studioCard.appendChild(studioBtns);
+  drawer.appendChild(studioCard);
+
+  // 2B. 4-Platform Arbitrage Launcher
+  const arbCard = document.createElement('div');
+  arbCard.className = 'ig-insights-drawer-card';
+  arbCard.dataset.drawerTab = 'craft';
+  const arbHead = document.createElement('div');
+  arbHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
+  const arbTitle = document.createElement('strong');
+  arbTitle.textContent = '4-Platform Arbitrage Launcher';
+  const splitBtn = document.createElement('button');
+  splitBtn.type = 'button';
+  splitBtn.className = 'ig-insights-intel-chip good';
+  splitBtn.textContent = '⚡ Split to 4 Platforms';
+  arbHead.append(arbTitle, splitBtn);
+  arbCard.appendChild(arbHead);
+
+  const arbOut = document.createElement('div');
+  arbOut.className = 'odyssey-arbitrage-out';
+  arbOut.hidden = true;
+  const copyArbBtn = document.createElement('button');
+  copyArbBtn.type = 'button';
+  copyArbBtn.className = 'ig-insights-pill-btn';
+  copyArbBtn.style.marginTop = '6px';
+  copyArbBtn.hidden = true;
+  copyArbBtn.textContent = '📋 Copy All 4 Formats';
+  splitBtn.addEventListener('click', () => {
+    const out = typeof core.buildCrossPlatformArbitrage === 'function'
+      ? core.buildCrossPlatformArbitrage(captionArea.value)
+      : captionArea.value;
+    arbOut.textContent = out;
+    arbOut.hidden = false;
+    copyArbBtn.hidden = false;
+  });
+  copyArbBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(arbOut.textContent || '');
+      showInsightsToast('📋 4-platform pack copied');
+    } catch {}
+  });
+  arbCard.append(arbOut, copyArbBtn);
+  drawer.appendChild(arbCard);
+
+  // 2C. Swipe Vault & Principle Extractor
+  const swipeCard = document.createElement('div');
+  swipeCard.className = 'ig-insights-drawer-card';
+  swipeCard.dataset.drawerTab = 'craft';
+  const swipeTitle = document.createElement('strong');
+  swipeTitle.style.cssText = 'display:block;margin-bottom:6px;';
+  swipeTitle.textContent = 'Swipe Vault & Hook Bank';
+  swipeCard.appendChild(swipeTitle);
+
+  const vaultItems = [
+    ...(Array.isArray(activeAcc?.swipeVault) ? activeAcc.swipeVault : []).map((v) => ({
+      handle: v.handle || 'creator',
+      text: v.hook || '',
+      audio: v.audio || '',
+    })),
+    ...(Array.isArray(state.swipeFile) ? state.swipeFile : []).map((s) => ({
+      handle: s.author || 'saved',
+      text: s.caption || s.hook || '',
+      url: s.url || '',
+    })),
+  ].filter((x) => x.text);
+
+  if (vaultItems.length === 0) {
+    const emptySwipe = document.createElement('div');
+    emptySwipe.style.cssText = 'font-size:11px;color:#94a3b8;';
+    emptySwipe.textContent = 'No saved hooks yet. Save any post hook from the feed overlay to load it here.';
+    swipeCard.appendChild(emptySwipe);
+  } else {
+    const swipeListEl = document.createElement('div');
+    swipeListEl.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:170px;overflow-y:auto;';
+    for (const item of vaultItems.slice(0, 20)) {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);font-size:11px;';
+      const meta = document.createElement('div');
+      meta.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;';
+      const who = document.createElement('span');
+      who.style.cssText = 'color:#3dd6b5;font-weight:600;';
+      who.textContent = `@${item.handle}`;
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'ig-insights-intel-chip';
+      loadBtn.textContent = 'Load into Studio';
+      loadBtn.addEventListener('click', () => {
+        captionArea.value = item.text;
+        runCaptionAudit();
+        showInsightsToast('✍ Loaded hook into Studio');
+      });
+      meta.append(who, loadBtn);
+      const txt = document.createElement('div');
+      txt.style.color = '#e4e4e7';
+      txt.textContent = item.text.slice(0, 140);
+      row.append(meta, txt);
+      swipeListEl.appendChild(row);
+    }
+    swipeCard.appendChild(swipeListEl);
+  }
+  drawer.appendChild(swipeCard);
+
+  // =========================================================================
+  // TAB 3: 🛡 WAR ROOM
+  // =========================================================================
+
+  // 3A. CRM Pipeline & Follow-Up Queue
   if (activeAcc) {
-    const crmTitle = document.createElement('strong');
-    crmTitle.textContent = 'CRM Pipeline & Reminders';
-    crmTitle.style.fontSize = '12px';
-    drawer.appendChild(crmTitle);
-
     const crmCard = document.createElement('div');
     crmCard.className = 'ig-insights-drawer-card';
+    crmCard.dataset.drawerTab = 'warroom';
 
-    const savedSet = new Set((activeAcc.savedProfiles || []).map((p) => p.username));
-    const tagsObj = activeAcc.tags || {};
-    const notesObj = activeAcc.notes || {};
-    const reqObj = activeAcc.requestedProfiles || {};
-    const fuObj = activeAcc.followUps || {};
+    const crmHead = document.createElement('strong');
+    crmHead.style.cssText = 'display:block;margin-bottom:6px;';
+    crmHead.textContent = 'CRM Pipeline & Follow-Up Queue';
+    crmCard.appendChild(crmHead);
+
     const dmReplyObj = activeAcc.dmNeedsReply || {};
     const dealsObj = activeAcc.creatorDeals || {};
-    const vibeObj = activeAcc.vibeTimers || {};
-    const followedAtObj = activeAcc.followedAt || {};
-    const offHoursObj = activeAcc.offHoursFollows || {};
     const prFlagsObj = activeAcc.prFlags || {};
-    const latestSnapCrm = activeAcc?.snapshots?.length
-      ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
-      : null;
-    const followerSetCrm = new Set((latestSnapCrm?.followers || []).map((u) => u.username));
-    const followingSetCrm = new Set((latestSnapCrm?.following || []).map((u) => u.username));
-    const inboundFansCrm = (latestSnapCrm?.followers || []).map((u) => u.username).filter((u) => !followingSetCrm.has(u));
     const wlSet = new Set(activeAcc.whitelist || []);
     const allUsers = Array.from(new Set([
       ...savedSet,
@@ -8227,115 +8750,61 @@ async function toggleCreatorDrawer() {
       ...Object.keys(fuObj),
       ...Object.keys(dmReplyObj),
       ...Object.keys(dealsObj),
-      ...Object.keys(vibeObj),
       ...Object.keys(followedAtObj),
-      ...Object.keys(offHoursObj),
       ...Object.keys(prFlagsObj),
     ]));
 
     let activeFilter = 'All';
-    const getFilteredUsers = () => {
-      if (activeFilter === 'Inbound') return inboundFansCrm;
-      return allUsers.filter((u) => {
-        if (activeFilter === 'Unfollow') {
-          const expired7d = followedAtObj[u] && (Date.now() - followedAtObj[u] >= 7 * 86400000) && !followerSetCrm.has(u);
-          return tagsObj[u] === 'Unfollow' || Boolean(expired7d);
-        }
-        if (activeFilter === 'Off-Hours') return Boolean(offHoursObj[u]);
-        if (activeFilter === 'PR Audit') return Boolean(prFlagsObj[u]) && !wlSet.has(u);
-        if (activeFilter === 'Saved') return savedSet.has(u);
-        if (activeFilter === 'Circle') return tagsObj[u] === 'Inner Circle';
-        if (activeFilter === 'Vibe') return tagsObj[u] === 'Vibe' || Boolean(vibeObj[u]);
-        if (activeFilter === 'Clients') return tagsObj[u] === 'Client';
-        if (activeFilter === 'Requested') return Boolean(reqObj[u]);
-        if (activeFilter === 'Due') return Boolean(fuObj[u]);
-        if (activeFilter === 'DM') return Boolean(dmReplyObj[u]);
-        if (activeFilter === 'Deals') return Boolean(dealsObj[u]);
-        return true;
-      });
-    };
+    const getFilteredUsers = () => allUsers.filter((u) => {
+      if (activeFilter === 'Watchlist') return savedSet.has(u);
+      if (activeFilter === 'PR Risk') return Boolean(prFlagsObj[u]) && !wlSet.has(u);
+      if (activeFilter === 'Unfollow') {
+        const expired7d = followedAtObj[u] && (Date.now() - followedAtObj[u] >= 7 * 86400000) && !followerSet.has(u);
+        return tagsObj[u] === 'Unfollow' || Boolean(expired7d);
+      }
+      if (activeFilter === 'Due') return Boolean(fuObj[u]);
+      if (activeFilter === 'Clients') return tagsObj[u] === 'Client';
+      if (activeFilter === 'DM') return Boolean(dmReplyObj[u]);
+      return true;
+    });
+
     const filterRow = document.createElement('div');
     filterRow.className = 'ig-insights-intel-chips';
-    filterRow.style.marginTop = '0';
-    filterRow.style.paddingTop = '0';
-    filterRow.style.borderTop = 'none';
-    filterRow.style.marginBottom = '8px';
+    filterRow.style.cssText = 'margin-top:0;padding-top:0;border-top:none;margin-bottom:8px;';
 
     const listBox = document.createElement('div');
-    listBox.style.display = 'flex';
-    listBox.style.flexDirection = 'column';
-    listBox.style.gap = '6px';
-    listBox.style.maxHeight = '170px';
-    listBox.style.overflowY = 'auto';
+    listBox.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;';
 
     const renderCrmList = () => {
       listBox.innerHTML = '';
-      if (activeFilter === 'Saved') {
-        const privHint = document.createElement('div');
-        privHint.style.cssText = 'font-size:10.5px;color:#3dd6b5;margin-bottom:2px;';
-        privHint.textContent = '👁 Private Watchlist — local only, not on your public Following list';
-        listBox.appendChild(privHint);
-      }
       const filtered = getFilteredUsers();
       if (filtered.length === 0) {
         const empty = document.createElement('div');
-        empty.style.color = '#94a3b8';
+        empty.style.cssText = 'color:#94a3b8;font-size:11px;';
         empty.textContent = 'No profiles in this filter yet.';
         listBox.appendChild(empty);
         return;
       }
       for (const u of filtered.slice(0, 25)) {
         const row = document.createElement('div');
-        row.style.display = 'flex';
-        row.style.alignItems = 'center';
-        row.style.justifyContent = 'space-between';
-        row.style.gap = '6px';
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
         const link = document.createElement('a');
         link.href = `https://www.instagram.com/${encodeURIComponent(u)}/`;
         link.textContent = `@${u}${tagsObj[u] ? ` [${tagsObj[u]}]` : ''}`;
-        link.style.color = '#3dd6b5';
-        link.style.textDecoration = 'none';
-        link.style.fontWeight = '600';
-        row.appendChild(link);
-
+        link.style.cssText = 'color:#3dd6b5;text-decoration:none;font-weight:600;font-size:11.5px;';
         const meta = document.createElement('span');
-        meta.style.color = '#94a3b8';
-        meta.style.fontSize = '11px';
-        const metaParts = [];
-        if (wlSet.has(u)) metaParts.push('🛡');
-        if (dealsObj[u]) {
-          const d = dealsObj[u];
-          metaParts.push(d.paid ? `✓₹${formatCompactCount(d.amount)}` : (d.dueAt < Date.now() ? `🔴₹${formatCompactCount(d.amount)}` : `₹${formatCompactCount(d.amount)}`));
-        }
-        if (reqObj[u]) metaParts.push(`⏳${Math.max(0, Math.floor((Date.now() - reqObj[u]) / 86400000))}d`);
-        if (followedAtObj[u] && tagsObj[u] !== 'Unfollow') metaParts.push(`👋${Math.max(1, Math.floor((Date.now() - followedAtObj[u]) / 86400000))}d`);
-        if (fuObj[u]) metaParts.push(`📅${new Date(fuObj[u]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`);
-        meta.textContent = metaParts.join(' ');
-        row.appendChild(meta);
-        if (activeFilter === 'Saved') {
-          const rmBtn = document.createElement('button');
-          rmBtn.type = 'button';
-          rmBtn.className = 'ig-insights-intel-chip';
-          rmBtn.style.padding = '1px 5px';
-          rmBtn.textContent = '✕';
-          rmBtn.title = `Remove @${u} from Private Watchlist`;
-          rmBtn.addEventListener('click', async () => {
-            try {
-              const res = await chrome.storage.local.get(STORAGE_KEY);
-              const cur = res[STORAGE_KEY] || {};
-              const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-              if (!acc || !Array.isArray(acc.savedProfiles)) return;
-              acc.savedProfiles = acc.savedProfiles.filter((p) => p.username !== u);
-              await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-            } catch {}
-          });
-          row.appendChild(rmBtn);
-        }
+        meta.style.cssText = 'color:#94a3b8;font-size:10.5px;';
+        const parts = [];
+        if (wlSet.has(u)) parts.push('🛡');
+        if (reqObj[u]) parts.push(`⏳${Math.max(0, Math.floor((Date.now() - reqObj[u]) / 86400000))}d`);
+        if (fuObj[u]) parts.push(`📅${new Date(fuObj[u]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`);
+        meta.textContent = parts.join(' ');
+        row.append(link, meta);
         listBox.appendChild(row);
       }
     };
 
-    for (const f of ['All', 'Inbound', 'Unfollow', 'PR Audit', 'Off-Hours', 'Circle', 'Saved', 'Vibe', 'Clients', 'Deals', 'Requested', 'Due', 'DM']) {
+    for (const f of ['All', 'Watchlist', 'PR Risk', 'Unfollow', 'Due', 'Clients', 'DM']) {
       const fBtn = document.createElement('button');
       fBtn.type = 'button';
       fBtn.className = `ig-insights-intel-chip${f === activeFilter ? ' good' : ''}`;
@@ -8352,7 +8821,6 @@ async function toggleCreatorDrawer() {
     nextQueueBtn.type = 'button';
     nextQueueBtn.className = 'ig-insights-intel-chip';
     nextQueueBtn.textContent = 'Next ⏭';
-    nextQueueBtn.title = 'Open next profile in this filtered queue';
     nextQueueBtn.addEventListener('click', () => {
       const list = getFilteredUsers();
       if (!list.length) return;
@@ -8370,7 +8838,7 @@ async function toggleCreatorDrawer() {
     csvBtn.addEventListener('click', () => {
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const savedMap = new Map((activeAcc.savedProfiles || []).map((p) => [p.username, p]));
-      const lines = ['username,tag,followers,er_pct,avg_likes,email,external_link,note,whitelisted,requested_at,followup_due,profile_url'];
+      const lines = ['username,tag,followers,er_pct,note,whitelisted,profile_url'];
       for (const u of allUsers) {
         const sp = savedMap.get(u) || {};
         lines.push([
@@ -8378,13 +8846,8 @@ async function toggleCreatorDrawer() {
           esc(tagsObj[u] || ''),
           esc(sp.followers ?? ''),
           esc(sp.er ?? ''),
-          esc(sp.avgLikes ?? ''),
-          esc(sp.email || ''),
-          esc(sp.link || ''),
           esc(notesObj[u] || ''),
           esc(wlSet.has(u) ? 'yes' : 'no'),
-          esc(reqObj[u] ? new Date(reqObj[u]).toISOString() : ''),
-          esc(fuObj[u] ? new Date(fuObj[u]).toISOString() : ''),
           esc(`https://www.instagram.com/${encodeURIComponent(u)}/`),
         ].join(','));
       }
@@ -8398,551 +8861,49 @@ async function toggleCreatorDrawer() {
     });
     filterRow.appendChild(csvBtn);
 
-    crmCard.appendChild(filterRow);
-    crmCard.appendChild(listBox);
+    crmCard.append(filterRow, listBox);
     renderCrmList();
     drawer.appendChild(crmCard);
   }
 
-  const snipTitle = document.createElement('strong');
-  snipTitle.textContent = 'DM Quick-Reply Snippets';
-  snipTitle.style.fontSize = '12px';
-  drawer.appendChild(snipTitle);
+  // 3B. Quick Stealth & Reset (minimal 1-row toggles)
+  const stealthCard = document.createElement('div');
+  stealthCard.className = 'ig-insights-drawer-card';
+  stealthCard.dataset.drawerTab = 'warroom';
+  const stealthTitle = document.createElement('strong');
+  stealthTitle.style.cssText = 'display:block;margin-bottom:6px;';
+  stealthTitle.textContent = 'Quick Stealth & Reset';
+  stealthCard.appendChild(stealthTitle);
 
-  if (snippets.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'ig-insights-drawer-card';
-    empty.textContent = 'No snippets yet. Add them in Extension Settings → Desktop & Toolkit.';
-    drawer.appendChild(empty);
-  } else {
-    for (const s of snippets) {
-      const card = document.createElement('div');
-      card.className = 'ig-insights-drawer-card';
-      const label = document.createElement('div');
-      label.style.fontWeight = '600';
-      label.style.marginBottom = '4px';
-      label.textContent = s.title || 'Snippet';
-      const body = document.createElement('div');
-      body.style.color = '#94a3b8';
-      body.style.marginBottom = '6px';
-      body.textContent = s.body || '';
-      const btnRow = document.createElement('div');
-      btnRow.style.display = 'flex';
-      btnRow.style.gap = '6px';
+  const stealthRow = document.createElement('div');
+  stealthRow.className = 'odyssey-drawer-pill-row';
 
-      const insertBtn = document.createElement('button');
-      insertBtn.type = 'button';
-      insertBtn.className = 'ig-insights-pill-btn';
-      insertBtn.textContent = 'Insert';
-      insertBtn.addEventListener('click', () => {
-        const box = document.querySelector('div[role="textbox"][contenteditable="true"], textarea[placeholder*="Message"]');
-        if (!box) {
-          insertBtn.textContent = 'Open a DM first';
-          setTimeout(() => { insertBtn.textContent = 'Insert'; }, 1400);
-          return;
-        }
-        box.focus();
-        document.execCommand('insertText', false, s.body || '');
-        insertBtn.textContent = 'Inserted!';
-        setTimeout(() => { insertBtn.textContent = 'Insert'; }, 1200);
-      });
-
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'ig-insights-pill-btn';
-      copyBtn.textContent = 'Copy';
-      copyBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(s.body || '');
-          copyBtn.textContent = 'Copied!';
-          setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
-        } catch {
-          // ignore
-        }
-      });
-      card.appendChild(label);
-      card.appendChild(body);
-      btnRow.appendChild(insertBtn);
-      btnRow.appendChild(copyBtn);
-      card.appendChild(btnRow);
-      drawer.appendChild(card);
-    }
-  }
-
-  const capTitle = document.createElement('strong');
-  capTitle.textContent = 'Caption & Hook Studio';
-  capTitle.style.fontSize = '12px';
-  drawer.appendChild(capTitle);
-
-  const hookRow = document.createElement('div');
-  hookRow.className = 'ig-insights-intel-chips';
-  hookRow.style.marginTop = '0';
-  hookRow.style.paddingTop = '0';
-  hookRow.style.borderTop = 'none';
-  for (const starter of ['Stop doing this…\n\n', '3 mistakes costing you…\n\n', 'How I went from…\n\n']) {
-    const hBtn = document.createElement('button');
-    hBtn.type = 'button';
-    hBtn.className = 'ig-insights-intel-chip';
-    hBtn.textContent = `+ "${starter.trim().slice(0, 14)}…"`;
-    hBtn.addEventListener('click', () => {
-      textarea.value = starter + textarea.value;
-      textarea.dispatchEvent(new Event('input'));
+  const makeStealthToggle = (prefKey, label) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `ig-insights-intel-chip${currentPrefs[prefKey] ? ' good' : ''}`;
+    b.textContent = `${label}: ${currentPrefs[prefKey] ? 'On' : 'Off'}`;
+    b.addEventListener('click', async () => {
+      await togglePrefKey(prefKey);
+      b.classList.toggle('good', Boolean(currentPrefs[prefKey]));
+      b.textContent = `${label}: ${currentPrefs[prefKey] ? 'On' : 'Off'}`;
     });
-    hookRow.appendChild(hBtn);
-  }
-  drawer.appendChild(hookRow);
-
-  const textarea = document.createElement('textarea');
-  textarea.rows = 5;
-  textarea.placeholder = 'Draft your caption...';
-  textarea.value = caption;
-
-  const foldMeta = document.createElement('div');
-  foldMeta.style.fontSize = '11px';
-  foldMeta.style.color = '#94a3b8';
-  const updateFoldMeta = () => {
-    const val = textarea.value || '';
-    const firstLine = val.split('\n')[0] || '';
-    const rawTags = val.match(/#[\w]+/g) || [];
-    const tags = rawTags.length;
-    const dupTags = new Set(rawTags.map((t) => t.toLowerCase())).size < tags;
-    const linesCount = val ? val.split('\n').length : 0;
-    const foldStatus = firstLine.length <= 125 ? '✓ Hook fits' : '⚠ Past 125-char fold';
-    const hasCta = /\?|\b(comment|save|share|reply|dm|drop|tell me|which|agree)\b/i.test(val);
-    const hasPromoCue = /\b(collab|sponsor|brand|partner|code|discount|gifted|link in bio|promo)\b/i.test(val);
-    const hasAsciTag = /#(ad|paidpartnership|gifted|sponsored|collab)\b/i.test(val);
-    let scorePts = 100;
-    if (firstLine.length === 0) scorePts -= 40;
-    else if (firstLine.length > 125) scorePts -= 22;
-    if (!hasCta) scorePts -= 15;
-    if (tags > 30) scorePts -= 20;
-    else if (tags > 10) scorePts -= 8;
-    if (dupTags) scorePts -= 12;
-    if (val.length > 2200) scorePts -= 25;
-    if (hasPromoCue && !hasAsciTag) scorePts -= 15;
-    const grade = scorePts >= 90 ? 'A' : scorePts >= 78 ? 'B' : scorePts >= 62 ? 'C' : scorePts >= 45 ? 'D' : 'F';
-    const extras = [
-      hasCta ? '✓ CTA' : 'Add CTA/?',
-      dupTags ? '⚠ Dup #' : null,
-      hasPromoCue && !hasAsciTag ? '⚠ Add #ad (ASCI)' : null,
-    ].filter(Boolean).join(' · ');
-    foldMeta.textContent = `Grade ${grade} · Hook: ${firstLine.length}/125 (${foldStatus}) · ${tags} # · ${linesCount} lines · ${extras}`;
-    foldMeta.style.color = scorePts < 62 ? '#f87171' : scorePts >= 85 ? '#3dd6b5' : '#fbbf24';
+    return b;
   };
-  updateFoldMeta();
 
-  textarea.addEventListener('input', async () => {
-    updateFoldMeta();
-    try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY] || {};
-      await chrome.storage.local.set({
-        [STORAGE_KEY]: { ...cur, captionDraft: textarea.value },
-      });
-    } catch {
-      // ignore
-    }
-  });
-  drawer.appendChild(textarea);
-  drawer.appendChild(foldMeta);
-
-  const copyCap = document.createElement('button');
-  copyCap.type = 'button';
-  copyCap.className = 'ig-insights-pill-btn';
-  copyCap.textContent = 'Copy Caption';
-  copyCap.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(textarea.value);
-      copyCap.textContent = 'Copied!';
-      setTimeout(() => { copyCap.textContent = 'Copy Caption'; }, 1200);
-    } catch {
-      // ignore
-    }
-  });
-  drawer.appendChild(copyCap);
-
-  const bioTitle = document.createElement('div');
-  bioTitle.style.cssText = 'font-weight:600;font-size:12px;margin-top:12px;margin-bottom:4px;';
-  bioTitle.textContent = '3-Second Bio Builder (150 chars)';
-  const bioL1 = document.createElement('input');
-  bioL1.type = 'text';
-  bioL1.placeholder = 'Line 1: Who you help / What you share...';
-  const bioL2 = document.createElement('input');
-  bioL2.type = 'text';
-  bioL2.placeholder = 'Line 2: Proof / Identity (e.g. MD · 10K+ runner)';
-  const bioL3 = document.createElement('input');
-  bioL3.type = 'text';
-  bioL3.placeholder = 'Line 3: Clear CTA (e.g. Follow for daily breakdowns)';
-  const bioMeta = document.createElement('div');
-  bioMeta.style.cssText = 'font-size:11px;color:#94a3b8;margin-top:4px;';
-  const updateBioMeta = () => {
-    const joined = [bioL1.value, bioL2.value, bioL3.value].filter(Boolean).join('\n');
-    bioMeta.textContent = `${joined.length}/150 chars`;
-    bioMeta.style.color = joined.length > 150 ? '#f87171' : '#3dd6b5';
-  };
-  [bioL1, bioL2, bioL3].forEach((inp) => {
-    inp.style.marginTop = '4px';
-    inp.addEventListener('input', updateBioMeta);
-  });
-  updateBioMeta();
-  const copyBioBtn = document.createElement('button');
-  copyBioBtn.type = 'button';
-  copyBioBtn.className = 'ig-insights-pill-btn';
-  copyBioBtn.textContent = 'Copy 3-Line Bio';
-  copyBioBtn.addEventListener('click', async () => {
-    const joined = [bioL1.value, bioL2.value, bioL3.value].filter(Boolean).join('\n');
-    if (!joined) return;
-    try {
-      await navigator.clipboard.writeText(joined);
-      copyBioBtn.textContent = 'Copied Bio!';
-      autoMarkLifeProgress({ habit: 'create', mission: 1 });
-      setTimeout(() => { copyBioBtn.textContent = 'Copy 3-Line Bio'; }, 1200);
-    } catch {}
-  });
-  drawer.append(bioTitle, bioL1, bioL2, bioL3, bioMeta, copyBioBtn);
-
-  // Swipe File
-  const swipeList = Array.isArray(state.swipeFile) ? state.swipeFile : [];
-  const swipeTitle = document.createElement('strong');
-  swipeTitle.textContent = `Swipe File (${swipeList.length})`;
-  swipeTitle.style.fontSize = '12px';
-  drawer.appendChild(swipeTitle);
-
-  const swipeCard = document.createElement('div');
-  swipeCard.className = 'ig-insights-drawer-card';
-  if (swipeList.length === 0) {
-    swipeCard.textContent = 'Open any Post or Reel and click "💾 Save Hook" to build your Swipe File.';
-  } else {
-    swipeCard.style.display = 'flex';
-    swipeCard.style.flexDirection = 'column';
-    swipeCard.style.gap = '6px';
-    swipeCard.style.maxHeight = '140px';
-    swipeCard.style.overflowY = 'auto';
-    for (const item of swipeList.slice(0, 15)) {
-      const sRow = document.createElement('div');
-      sRow.style.display = 'flex';
-      sRow.style.justifyContent = 'space-between';
-      sRow.style.gap = '6px';
-      const sLink = document.createElement('a');
-      sLink.href = item.url;
-      sLink.target = '_blank';
-      sLink.rel = 'noopener noreferrer';
-      sLink.style.color = '#e2e8f0';
-      sLink.style.textDecoration = 'none';
-      sLink.textContent = `[${item.category}] @${item.author}: ${(item.hook || '').slice(0, 42)}…`;
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'ig-insights-intel-chip';
-      delBtn.textContent = '×';
-      delBtn.title = 'Remove from Swipe File';
-      delBtn.addEventListener('click', async () => {
-        try {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || {};
-          cur.swipeFile = (cur.swipeFile || []).filter((s) => s.url !== item.url);
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-          sRow.remove();
-        } catch {}
-      });
-      sRow.append(sLink, delBtn);
-      swipeCard.appendChild(sRow);
-    }
-  }
-  drawer.appendChild(swipeCard);
-
-  // Full Portable Backup (.json Export & Restore)
-  const backupRow = document.createElement('div');
-  backupRow.style.display = 'flex';
-  backupRow.style.gap = '6px';
-  const exportJsonBtn = document.createElement('button');
-  exportJsonBtn.type = 'button';
-  exportJsonBtn.className = 'ig-insights-pill-btn';
-  exportJsonBtn.textContent = '⬇ Backup .json';
-  exportJsonBtn.addEventListener('click', async () => {
-    try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const blob = new Blob([JSON.stringify(res[STORAGE_KEY] || {}, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ig-insights-backup-${Date.now()}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {}
-  });
-  const restoreInput = document.createElement('input');
-  restoreInput.type = 'file';
-  restoreInput.accept = 'application/json,.json';
-  restoreInput.style.display = 'none';
-  restoreInput.addEventListener('change', async () => {
-    const file = restoreInput.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      if (parsed && typeof parsed === 'object') {
-        await chrome.storage.local.set({ [STORAGE_KEY]: parsed });
-        restoreBtn.textContent = '✓ Restored!';
-        setTimeout(() => { restoreBtn.textContent = '⬆ Restore .json'; }, 1500);
-      }
-    } catch {
-      restoreBtn.textContent = 'Invalid JSON';
-      setTimeout(() => { restoreBtn.textContent = '⬆ Restore .json'; }, 1500);
-    }
-  });
-  const restoreBtn = document.createElement('button');
-  restoreBtn.type = 'button';
-  restoreBtn.className = 'ig-insights-pill-btn';
-  restoreBtn.textContent = '⬆ Restore .json';
-  restoreBtn.addEventListener('click', () => restoreInput.click());
-  backupRow.append(exportJsonBtn, restoreBtn, restoreInput);
-  drawer.appendChild(backupRow);
-
-  // 1-Click UTM & Promo Link Builder
-  const utmCard = document.createElement('div');
-  utmCard.className = 'ig-insights-drawer-card';
-  const utmTitle = document.createElement('div');
-  utmTitle.style.fontWeight = '600';
-  utmTitle.style.marginBottom = '6px';
-  utmTitle.textContent = 'UTM Tracking Link Builder';
-  const utmUrlInput = document.createElement('input');
-  utmUrlInput.type = 'url';
-  utmUrlInput.placeholder = 'https://yourstore.com/product';
-  utmUrlInput.style.cssText = 'width:100%;box-sizing:border-box;background:#0f1216;color:#f8fafc;border:1px solid #2b313a;border-radius:6px;padding:6px 8px;font-size:12px;margin-bottom:6px;';
-  const utmCampInput = document.createElement('input');
-  utmCampInput.type = 'text';
-  utmCampInput.placeholder = 'Campaign / @creator';
-  utmCampInput.value = getProfileUsernameFromPath() || 'ig_creator';
-  utmCampInput.style.cssText = 'width:100%;box-sizing:border-box;background:#0f1216;color:#f8fafc;border:1px solid #2b313a;border-radius:6px;padding:6px 8px;font-size:12px;margin-bottom:6px;';
-  const utmCopyBtn = document.createElement('button');
-  utmCopyBtn.type = 'button';
-  utmCopyBtn.className = 'ig-insights-pill-btn';
-  utmCopyBtn.textContent = 'Copy UTM Link';
-  utmCopyBtn.addEventListener('click', async () => {
-    try {
-      const u = new URL((utmUrlInput.value || 'https://example.com').trim());
-      u.searchParams.set('utm_source', 'instagram');
-      u.searchParams.set('utm_medium', 'creator');
-      u.searchParams.set('utm_campaign', (utmCampInput.value || 'ig_creator').trim());
-      await navigator.clipboard.writeText(u.toString());
-      utmCopyBtn.textContent = '✓ Copied UTM!';
-      setTimeout(() => { utmCopyBtn.textContent = 'Copy UTM Link'; }, 1200);
-    } catch {
-      utmCopyBtn.textContent = 'Invalid URL';
-      setTimeout(() => { utmCopyBtn.textContent = 'Copy UTM Link'; }, 1200);
-    }
-  });
-  utmCard.append(utmTitle, utmUrlInput, utmCampInput, utmCopyBtn);
-  drawer.appendChild(utmCard);
-
-  // Brand Deal ROI & Break-Even Simulator
-  const roiCard = document.createElement('div');
-  roiCard.className = 'ig-insights-drawer-card';
-  const roiTitle = document.createElement('div');
-  roiTitle.style.fontWeight = '600';
-  roiTitle.style.marginBottom = '6px';
-  roiTitle.textContent = 'Brand Deal ROI Calculator';
-  const roiQuote = document.createElement('input');
-  roiQuote.type = 'number';
-  roiQuote.value = '10000';
-  roiQuote.placeholder = 'Creator Quote (₹)';
-  roiQuote.style.cssText = 'width:48%;box-sizing:border-box;background:#0f1216;color:#f8fafc;border:1px solid #2b313a;border-radius:6px;padding:6px 8px;font-size:12px;margin-right:4%;margin-bottom:6px;';
-  const roiAov = document.createElement('input');
-  roiAov.type = 'number';
-  roiAov.value = '999';
-  roiAov.placeholder = 'Product Price (₹)';
-  roiAov.style.cssText = 'width:48%;box-sizing:border-box;background:#0f1216;color:#f8fafc;border:1px solid #2b313a;border-radius:6px;padding:6px 8px;font-size:12px;margin-bottom:6px;';
-  const roiLikes = document.createElement('input');
-  roiLikes.type = 'number';
-  roiLikes.value = '500';
-  roiLikes.placeholder = 'Creator Avg Likes';
-  roiLikes.style.cssText = 'width:100%;box-sizing:border-box;background:#0f1216;color:#f8fafc;border:1px solid #2b313a;border-radius:6px;padding:6px 8px;font-size:12px;margin-bottom:6px;';
-  const roiOut = document.createElement('div');
-  roiOut.style.cssText = 'font-size:11px;color:#3dd6b5;font-weight:600;';
-  const calcRoi = () => {
-    const q = Math.max(1, Number(roiQuote.value) || 0);
-    const aov = Math.max(1, Number(roiAov.value) || 0);
-    const likes = Math.max(0, Number(roiLikes.value) || 0);
-    const breakEven = Math.ceil(q / aov);
-    const estClicks = Math.round(likes * 0.12);
-    const estOrders = Math.round(estClicks * 0.02);
-    const roas = ((estOrders * aov) / q).toFixed(1);
-    roiOut.textContent = `Break-even: ${breakEven} orders · Est. ~${estClicks} clicks (~${estOrders} orders, ${roas}x ROAS)`;
-    roiOut.style.color = Number(roas) >= 1.5 ? '#3dd6b5' : '#f87171';
-  };
-  calcRoi();
-  [roiQuote, roiAov, roiLikes].forEach((inp) => inp.addEventListener('input', calcRoi));
-
-  const cleanBtn = document.createElement('button');
-  cleanBtn.type = 'button';
-  cleanBtn.className = 'ig-insights-pill-btn';
-  cleanBtn.style.marginTop = '8px';
-  cleanBtn.textContent = currentPrefs.cleanView ? '📸 Clean View: On' : '📸 Clean View: Off';
-  cleanBtn.addEventListener('click', async () => {
-    await togglePrefKey('cleanView');
-    cleanBtn.textContent = currentPrefs.cleanView ? '📸 Clean View: On' : '📸 Clean View: Off';
-  });
-
-  const dimBtn = document.createElement('button');
-  dimBtn.type = 'button';
-  dimBtn.className = 'ig-insights-pill-btn';
-  dimBtn.style.marginTop = '8px';
-  dimBtn.style.marginLeft = '6px';
-  dimBtn.textContent = currentPrefs.dimNotBackFeed ? 'Dim Not-Back: On' : 'Dim Not-Back: Off';
-  dimBtn.addEventListener('click', async () => {
-    await togglePrefKey('dimNotBackFeed');
-    dimBtn.textContent = currentPrefs.dimNotBackFeed ? 'Dim Not-Back: On' : 'Dim Not-Back: Off';
-  });
-
-  const autoScanBtn = document.createElement('button');
-  autoScanBtn.type = 'button';
-  autoScanBtn.className = 'ig-insights-pill-btn';
-  autoScanBtn.style.marginTop = '8px';
-  autoScanBtn.style.marginLeft = '6px';
-  autoScanBtn.textContent = currentPrefs.autoScanGrid !== false ? '⚡ Auto-Scan: On' : '⚡ Auto-Scan: Off';
-  autoScanBtn.title = 'Automatically sweep visible grid posts after opening a profile';
-  autoScanBtn.addEventListener('click', async () => {
-    await togglePrefKey('autoScanGrid');
-    autoScanBtn.textContent = currentPrefs.autoScanGrid !== false ? '⚡ Auto-Scan: On' : '⚡ Auto-Scan: Off';
-  });
-
-  const hideAdsBtn = document.createElement('button');
-  hideAdsBtn.type = 'button';
-  hideAdsBtn.className = 'ig-insights-pill-btn';
-  hideAdsBtn.style.marginTop = '8px';
-  hideAdsBtn.style.marginLeft = '6px';
-  hideAdsBtn.textContent = currentPrefs.hideSponsored !== false ? '🚫 Hide Ads: On' : '🚫 Hide Ads: Off';
-  hideAdsBtn.title = 'Collapse Sponsored & Suggested feed posts (hover to expand)';
-  hideAdsBtn.addEventListener('click', async () => {
-    await togglePrefKey('hideSponsored');
-    hideAdsBtn.textContent = currentPrefs.hideSponsored !== false ? '🚫 Hide Ads: On' : '🚫 Hide Ads: Off';
-  });
-
-  const offHoursBtn = document.createElement('button');
-  offHoursBtn.type = 'button';
-  offHoursBtn.className = 'ig-insights-pill-btn';
-  offHoursBtn.style.marginTop = '8px';
-  offHoursBtn.style.marginLeft = '6px';
-  offHoursBtn.textContent = currentPrefs.offHoursGuard !== false ? '🌙 Off-Hours Guard: On' : '🌙 Off-Hours Guard: Off';
-  offHoursBtn.title = 'Flag 0-mutual follows made between 11 PM and 5 AM for review';
-  offHoursBtn.addEventListener('click', async () => {
-    await togglePrefKey('offHoursGuard');
-    offHoursBtn.textContent = currentPrefs.offHoursGuard !== false ? '🌙 Off-Hours Guard: On' : '🌙 Off-Hours Guard: Off';
-  });
-
-  roiCard.append(roiTitle, roiQuote, roiAov, roiLikes, roiOut);
-  drawer.appendChild(roiCard);
-
-  const controlsCard = document.createElement('div');
-  controlsCard.className = 'ig-insights-drawer-card ig-insights-controls-card';
-  controlsCard.dataset.drawerTab = 'controls';
-  const controlsTitle = document.createElement('div');
-  controlsTitle.style.cssText = 'font-weight:600;margin-bottom:8px;font-size:12px;';
-  controlsTitle.textContent = 'Feed & Safety Controls';
-  controlsCard.appendChild(controlsTitle);
-
-  const autoBlurBtn = document.createElement('button');
-  autoBlurBtn.type = 'button';
-  autoBlurBtn.className = 'ig-insights-pill-btn';
-  autoBlurBtn.textContent = currentPrefs.autoBlurPr ? '🙈 Auto-Blur PR: On' : '🙈 Auto-Blur PR: Off';
-  autoBlurBtn.addEventListener('click', async () => {
-    await togglePrefKey('autoBlurPr');
-    autoBlurBtn.textContent = currentPrefs.autoBlurPr ? '🙈 Auto-Blur PR: On' : '🙈 Auto-Blur PR: Off';
-  });
-
-  const strictGuardBtn = document.createElement('button');
-  strictGuardBtn.type = 'button';
-  strictGuardBtn.className = 'ig-insights-pill-btn';
-  strictGuardBtn.textContent = currentPrefs.strictPrGuard ? '🛡 Strict Guard: On' : '🛡 Strict Guard: Off';
-  strictGuardBtn.addEventListener('click', async () => {
-    await togglePrefKey('strictPrGuard');
-    strictGuardBtn.textContent = currentPrefs.strictPrGuard ? '🛡 Strict Guard: On' : '🛡 Strict Guard: Off';
-  });
-
-  const guardSugBtn = document.createElement('button');
-  guardSugBtn.type = 'button';
-  guardSugBtn.className = 'ig-insights-pill-btn';
-  guardSugBtn.textContent = currentPrefs.guardSuggestedLikes ? '🛡 Guard Suggested: On' : '🛡 Guard Suggested: Off';
-  guardSugBtn.addEventListener('click', async () => {
-    await togglePrefKey('guardSuggestedLikes');
-    guardSugBtn.textContent = currentPrefs.guardSuggestedLikes ? '🛡 Guard Suggested: On' : '🛡 Guard Suggested: Off';
-  });
-
-  const hidePrBtn = document.createElement('button');
-  hidePrBtn.type = 'button';
-  hidePrBtn.className = 'ig-insights-pill-btn';
-  hidePrBtn.textContent = currentPrefs.hidePrFeed ? '🫥 Hide PR Posts: On' : '🫥 Hide PR Posts: Off';
-  hidePrBtn.addEventListener('click', async () => {
-    await togglePrefKey('hidePrFeed');
-    hidePrBtn.textContent = currentPrefs.hidePrFeed ? '🫥 Hide PR Posts: On' : '🫥 Hide PR Posts: Off';
-  });
-
-  const addToggleRow = (btn, desc) => {
-    btn.style.marginTop = '0';
-    btn.style.marginLeft = '0';
-    const row = document.createElement('div');
-    row.className = 'ig-insights-drawer-toggle-row';
-    const sub = document.createElement('div');
-    sub.className = 'ig-insights-drawer-toggle-desc';
-    sub.textContent = desc;
-    row.append(btn, sub);
-    controlsCard.appendChild(row);
-  };
-  addToggleRow(cleanBtn, 'Hide sidebars & distractions on desktop.');
-  addToggleRow(dimBtn, 'Subtly dim non-mutual posts in feed.');
-  addToggleRow(autoScanBtn, 'Auto-sweep visible grid posts on profile load.');
-  addToggleRow(hideAdsBtn, 'Collapse Sponsored & Suggested feed posts.');
-  addToggleRow(offHoursBtn, 'Flag 0-mutual late-night (11 PM–5 AM) follows.');
-  addToggleRow(autoBlurBtn, 'Blur PR Risk / PR Review grids automatically.');
-  addToggleRow(strictGuardBtn, 'Also require confirmation on amber PR Review profiles.');
-  addToggleRow(guardSugBtn, 'Block accidental Likes on Suggested for you Reels/posts.');
-  addToggleRow(hidePrBtn, 'Collapse flagged PR Risk posts in feed out of view.');
-
-  const calmBtn = document.createElement('button');
-  calmBtn.type = 'button';
-  calmBtn.className = 'ig-insights-pill-btn';
-  calmBtn.textContent = currentPrefs.calmExplore ? '🧘 Calm Explore: On' : '🧘 Calm Explore: Off';
-  calmBtn.addEventListener('click', async () => {
-    await togglePrefKey('calmExplore');
-    calmBtn.textContent = currentPrefs.calmExplore ? '🧘 Calm Explore: On' : '🧘 Calm Explore: Off';
-  });
-  addToggleRow(calmBtn, 'Desaturate Explore/grid thumbnails until hovered to reduce mindless scrolling.');
-
-  const shieldHeader = document.createElement('div');
-  shieldHeader.style.cssText = 'margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:600;color:#3dd6b5;';
-  shieldHeader.textContent = `🛡 uOrigin Shield · Guarded This Session: ${sessionShieldCount}`;
-  controlsCard.appendChild(shieldHeader);
-
-  const filterInput = document.createElement('textarea');
-  filterInput.id = 'ig-insights-my-filters';
-  filterInput.rows = 3;
-  filterInput.placeholder = 'My Filters (one keyword or @handle per line, # for comments)...';
-  filterInput.value = currentPrefs.customFiltersText || '';
-  filterInput.style.marginTop = '6px';
-  filterInput.addEventListener('change', async () => {
-    currentPrefs.customFiltersText = filterInput.value;
-    try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY] || {};
-      await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, desktopPrefs: { ...(cur.desktopPrefs || {}), customFiltersText: filterInput.value } } });
-      showInsightsToast('🛡 My Filters saved — applied to Feed & Suggestions');
-    } catch {}
-  });
-  controlsCard.appendChild(filterInput);
-
-  const zapRow = document.createElement('div');
-  zapRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;';
   const zapBtn = document.createElement('button');
   zapBtn.type = 'button';
-  zapBtn.className = 'ig-insights-pill-btn';
-  zapBtn.textContent = '⚡ Zap Element (Alt+Z)';
+  zapBtn.className = 'ig-insights-intel-chip';
+  zapBtn.textContent = '⚡ Zap (Alt+Z)';
   zapBtn.addEventListener('click', () => {
     drawer.remove();
     drawerOpen = false;
     startElementZapper();
   });
+
   const resetZapBtn = document.createElement('button');
   resetZapBtn.type = 'button';
-  resetZapBtn.className = 'ig-insights-pill-btn';
+  resetZapBtn.className = 'ig-insights-intel-chip';
   const zapCount = Array.isArray(currentPrefs.zappedSelectors) ? currentPrefs.zappedSelectors.length : 0;
   resetZapBtn.textContent = `↺ Reset Zapped (${zapCount})`;
   resetZapBtn.addEventListener('click', async () => {
@@ -8955,269 +8916,18 @@ async function toggleCreatorDrawer() {
       showInsightsToast('↺ Cleared zapped elements — refresh to restore');
     } catch {}
   });
-  zapRow.append(zapBtn, resetZapBtn);
-  controlsCard.appendChild(zapRow);
 
-  drawer.appendChild(controlsCard);
+  stealthRow.append(
+    makeStealthToggle('cleanView', 'Clean View'),
+    makeStealthToggle('zenMode', 'Zen Zero-Numbers'),
+    makeStealthToggle('dimNonMutuals', 'Dim Not-Back'),
+    zapBtn,
+    resetZapBtn
+  );
+  stealthCard.appendChild(stealthRow);
+  drawer.appendChild(stealthCard);
 
-  if (getProfileUsernameFromPath()) {
-    const gridCard = document.createElement('div');
-    gridCard.className = 'ig-insights-drawer-card';
-    const gridTitle = document.createElement('div');
-    gridTitle.style.fontWeight = '600';
-    gridTitle.style.marginBottom = '6px';
-    gridTitle.textContent = 'Drag & Drop Grid Planner (Up to 9)';
-    gridCard.appendChild(gridTitle);
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = 'image/*';
-    fileInput.multiple = true;
-    fileInput.style.display = 'none';
-
-    const plannerWrap = document.createElement('div');
-    plannerWrap.className = 'ig-insights-grid-planner';
-
-    window.__igInsightsPlannedGrid = window.__igInsightsPlannedGrid || [];
-    const savePlannedGrid = async () => {
-      try {
-        await chrome.storage.local.set({ [PLANNED_GRID_KEY]: window.__igInsightsPlannedGrid.slice(0, 9) });
-      } catch {}
-    };
-    chrome.storage.local.get(PLANNED_GRID_KEY).then((r) => {
-      if (Array.isArray(r[PLANNED_GRID_KEY]) && r[PLANNED_GRID_KEY].length && !window.__igInsightsPlannedGrid.length) {
-        window.__igInsightsPlannedGrid = [...r[PLANNED_GRID_KEY]];
-        renderPlannerThumbs();
-        updateCohesion?.();
-      }
-    }).catch(() => {});
-    const compressGridImage = (file) => new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const maxW = 420;
-          const scale = img.width > maxW ? maxW / img.width : 1;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.8));
-        };
-        img.onerror = () => resolve(String(reader.result || ''));
-        img.src = String(reader.result || '');
-      };
-      reader.onerror = () => resolve(URL.createObjectURL(file));
-      reader.readAsDataURL(file);
-    });
-    const syncLiveGridPreview = () => {
-      document.querySelectorAll('.ig-insights-live-grid-preview').forEach((el) => el.remove());
-      const gridRow = Array.from(document.querySelectorAll('main div')).find((d) => {
-        if (d.closest('header')) return false;
-        const postLinks = d.querySelectorAll(':scope > div a[href*="/p/"], :scope > div a[href*="/reel/"]');
-        return postLinks.length >= 3;
-      });
-      if (!gridRow) return;
-      for (const item of [...window.__igInsightsPlannedGrid].reverse()) {
-        const cell = document.createElement('div');
-        cell.className = 'ig-insights-live-grid-preview';
-        cell.style.cssText = 'aspect-ratio:4/5; overflow:hidden; border:2px solid #0095f6; position:relative;';
-        const previewImg = document.createElement('img');
-        previewImg.src = item.src;
-        previewImg.style.cssText = 'width:100%; height:100%; object-fit:cover; display:block;';
-        cell.appendChild(previewImg);
-        gridRow.prepend(cell);
-      }
-    };
-
-    let dragIdx = -1;
-    const renderPlannerThumbs = () => {
-      plannerWrap.replaceChildren();
-      window.__igInsightsPlannedGrid.forEach((item, idx) => {
-        const tile = document.createElement('div');
-        tile.className = 'ig-insights-planner-tile';
-        tile.draggable = true;
-        const img = document.createElement('img');
-        img.src = item.src;
-        const rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'ig-insights-planner-rm';
-        rm.textContent = '×';
-        rm.addEventListener('click', (e) => {
-          e.stopPropagation();
-          window.__igInsightsPlannedGrid.splice(idx, 1);
-          renderPlannerThumbs();
-          syncLiveGridPreview();
-          savePlannedGrid();
-        });
-        tile.addEventListener('dragstart', () => { dragIdx = idx; tile.style.opacity = '0.5'; });
-        tile.addEventListener('dragend', () => { tile.style.opacity = ''; });
-        tile.addEventListener('dragover', (e) => { e.preventDefault(); });
-        tile.addEventListener('drop', (e) => {
-          e.preventDefault();
-          if (dragIdx < 0 || dragIdx === idx) return;
-          const [moved] = window.__igInsightsPlannedGrid.splice(dragIdx, 1);
-          window.__igInsightsPlannedGrid.splice(idx, 0, moved);
-          dragIdx = -1;
-          renderPlannerThumbs();
-          syncLiveGridPreview();
-          savePlannedGrid();
-        });
-        tile.append(img, rm);
-        plannerWrap.appendChild(tile);
-      });
-    };
-
-    const gridBtnRow = document.createElement('div');
-    gridBtnRow.style.display = 'flex';
-    gridBtnRow.style.gap = '6px';
-
-    const pickBtn = document.createElement('button');
-    pickBtn.type = 'button';
-    pickBtn.className = 'ig-insights-pill-btn';
-    pickBtn.textContent = '+ Add Tiles';
-    pickBtn.addEventListener('click', () => fileInput.click());
-
-    const clearGridBtn = document.createElement('button');
-    clearGridBtn.type = 'button';
-    clearGridBtn.className = 'ig-insights-pill-btn';
-    clearGridBtn.textContent = 'Clear';
-    clearGridBtn.addEventListener('click', () => {
-      window.__igInsightsPlannedGrid = [];
-      renderPlannerThumbs();
-      syncLiveGridPreview();
-      savePlannedGrid();
-      updateCohesion?.();
-    });
-
-    fileInput.addEventListener('change', async () => {
-      const files = Array.from(fileInput.files || []).slice(0, Math.max(0, 9 - window.__igInsightsPlannedGrid.length));
-      for (const f of files) {
-        const compressedSrc = await compressGridImage(f);
-        window.__igInsightsPlannedGrid.push({ src: compressedSrc, name: f.name });
-      }
-      fileInput.value = '';
-      renderPlannerThumbs();
-      syncLiveGridPreview();
-      savePlannedGrid();
-      updateCohesion?.();
-    });
-
-    const cohesionEl = document.createElement('div');
-    cohesionEl.style.cssText = 'margin-top:6px;font-size:11px;color:#a8a8a8;font-weight:600;';
-    const updateCohesion = () => {
-      const items = window.__igInsightsPlannedGrid || [];
-      if (items.length < 2) {
-        cohesionEl.textContent = items.length === 1 ? 'Add 2+ tiles to check tone cohesion' : '';
-        return;
-      }
-      Promise.all(items.map((it) => new Promise((res) => {
-        const im = new Image();
-        im.onload = () => {
-          const c = document.createElement('canvas');
-          c.width = 16;
-          c.height = 16;
-          const x = c.getContext('2d');
-          x?.drawImage(im, 0, 0, 16, 16);
-          try {
-            const d = x.getImageData(0, 0, 16, 16).data;
-            let r = 0; let g = 0; let b = 0;
-            for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-            const px = d.length / 4;
-            res({ lum: (0.299 * r + 0.587 * g + 0.114 * b) / px, warm: (r - b) / px });
-          } catch { res(null); }
-        };
-        im.onerror = () => res(null);
-        im.src = it.src;
-      }))).then((statsArr) => {
-        const valid = statsArr.filter(Boolean);
-        if (valid.length < 2) return;
-        const avgWarm = valid.reduce((a, v) => a + v.warm, 0) / valid.length;
-        const lumSpread = Math.max(...valid.map((v) => v.lum)) - Math.min(...valid.map((v) => v.lum));
-        const toneLbl = avgWarm > 12 ? 'Warm Aesthetic' : avgWarm < -12 ? 'Cool Aesthetic' : 'Neutral Palette';
-        cohesionEl.textContent = lumSpread > 85
-          ? `⚡ High Contrast Mix · ${toneLbl}`
-          : `🎨 Balanced Cohesion · ${toneLbl}`;
-        cohesionEl.style.color = lumSpread > 85 ? '#fcd34d' : '#6ee7b7';
-      });
-    };
-
-    renderPlannerThumbs();
-    updateCohesion();
-    gridBtnRow.appendChild(pickBtn);
-    gridBtnRow.appendChild(clearGridBtn);
-    gridCard.appendChild(fileInput);
-    gridCard.appendChild(gridBtnRow);
-    gridCard.appendChild(plannerWrap);
-    gridCard.appendChild(cohesionEl);
-    drawer.appendChild(gridCard);
-  }
-
-  // Creator Wellness, Shoot-Prep & Work-Life Balance Tracker (Studio Tab)
-  const wellnessCard = document.createElement('div');
-  wellnessCard.className = 'ig-insights-drawer-card';
-  wellnessCard.dataset.drawerTab = 'studio';
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const savedWellness = (state.wellnessLog && state.wellnessLog[todayKey]) || {};
-  const wHead = document.createElement('div');
-  wHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
-  const wTitle = document.createElement('strong');
-  wTitle.textContent = 'Shoot-Ready & Work-Life';
-  const wScore = document.createElement('span');
-  wScore.style.cssText = 'font-size:11px;font-weight:700;color:#0095f6;';
-  wHead.append(wTitle, wScore);
-  wellnessCard.appendChild(wHead);
-
-  const wItems = [
-    ['hydration', '💧 Hydration (2.5L+ & Electrolytes)'],
-    ['diet', '🥗 Clean Protein + Anti-Bloat Meals'],
-    ['workout', '🏋️ Workout / 8k+ Steps + Posture'],
-    ['sunset', '🌙 Digital Sunset (No Scroll <10 PM)'],
-  ];
-  const updateWScore = () => {
-    const done = wItems.filter(([k]) => Boolean(savedWellness[k])).length;
-    wScore.textContent = `${done}/${wItems.length} Ready`;
-    wScore.style.color = done === wItems.length ? '#6ee7b7' : '#0095f6';
-  };
-  for (const [wKey, wLabel] of wItems) {
-    const lbl = document.createElement('label');
-    lbl.style.cssText = 'display:flex;align-items:center;gap:6px;padding:3px 0;font-size:11px;color:#e4e4e7;cursor:pointer;';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = Boolean(savedWellness[wKey]);
-    cb.addEventListener('change', async () => {
-      savedWellness[wKey] = cb.checked;
-      updateWScore();
-      try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY] || {};
-        cur.wellnessLog = cur.wellnessLog || {};
-        cur.wellnessLog[todayKey] = { ...(cur.wellnessLog[todayKey] || {}), [wKey]: cb.checked };
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-      } catch {}
-    });
-    lbl.append(cb, document.createTextNode(wLabel));
-    wellnessCard.appendChild(lbl);
-  }
-  updateWScore();
-  const wTip = document.createElement('div');
-  wTip.style.cssText = 'margin-top:6px;font-size:10px;color:#a8a8a8;border-top:1px solid #262626;padding-top:5px;';
-  wTip.textContent = 'Balance Tip: Batch 2 shoot blocks/wk · Keep DMs to one 45m afternoon window.';
-  wellnessCard.appendChild(wTip);
-  drawer.appendChild(wellnessCard);
-
-  let curAssignTab = 'crm';
-  for (const child of Array.from(drawer.children)) {
-    if (child === head || child === tabBar || child.querySelector?.('select')) continue;
-    const txt = (child.textContent || '').trim();
-    if (/^Caption & Hook Studio$/i.test(txt)) curAssignTab = 'studio';
-    if (child === controlsCard || /Backup \.json/i.test(txt)) {
-      child.dataset.drawerTab = 'controls';
-      continue;
-    }
-    if (!child.dataset.drawerTab) child.dataset.drawerTab = curAssignTab;
-  }
+  // Tab switching
   const applyDrawerTab = (tabKey) => {
     drawer.dataset.activeTab = tabKey;
     for (const tb of drawerTabBtns) {
@@ -9231,11 +8941,10 @@ async function toggleCreatorDrawer() {
   for (const tb of drawerTabBtns) {
     tb.addEventListener('click', () => applyDrawerTab(tb.dataset.tab));
   }
-  applyDrawerTab('crm');
+  applyDrawerTab('xray');
 
   document.body.appendChild(drawer);
 }
-
 function syncCreatorDrawerFab() {
   const existingFab = document.querySelector('.ig-insights-drawer-fab');
   if (!currentPrefs.creatorDrawer) {

@@ -6,8 +6,10 @@ import { evaluateSignalValue } from '../src/signal_firewall.js';
 import { normalizeState, sanitizeBackupState } from '../src/storage.js';
 import { applyStatePatch } from '../src/state_patch.js';
 import '../content/raga_engine.js';
+import '../content/odyssey_core.js';
 
 const ragaEngine = globalThis.__odysseyRaga;
+const odysseyCore = globalThis.__odysseyCore;
 
 test('stripJargon translates social metric jargon into plain human language', () => {
   const input = 'Low ER with PR Risk and Dead Weight from Inbound Fans.';
@@ -134,4 +136,57 @@ test('deliverBrutalTruth covers late_night_scroll and zero_output_day triggers',
   const zero = deliverBrutalTruth('zero_output_day', 'hank');
   assert.ok(late.length > 10);
   assert.ok(zero.length > 10);
+});
+
+test('auditCaptionForReach and stripSlopFromCaption catch and clean AI slop & bait', () => {
+  const dirty = "Let's dive in to this game-changer!\nComment YES and link in bio for more.";
+  const audit = odysseyCore.auditCaptionForReach(dirty);
+  assert.ok(audit.slopHits.length >= 2);
+  assert.ok(audit.baitHits.length >= 2);
+  assert.equal(audit.grade, 'D');
+
+  const cleaned = odysseyCore.stripSlopFromCaption(dirty);
+  assert.doesNotMatch(cleaned, /game-changer/i);
+  assert.doesNotMatch(cleaned, /let's dive in/i);
+});
+
+test('analyzeContractClauses flags perpetuity, exclusivity, and whitelisting with counter-offer', () => {
+  const brief = 'Brand requests worldwide perpetual usage rights, 90 days whitelisting, category exclusivity, and Net-90 payment.';
+  const res = odysseyCore.analyzeContractClauses(brief, 'eddie');
+  assert.equal(res.riskLevel, 'CRITICAL');
+  assert.ok(res.recommendedMultiplier >= 3.0);
+  assert.ok(res.flags.length >= 4);
+  assert.match(res.counterOfferDm, /Net-15/i);
+});
+
+test('computeLeveragePricing scales ask and floor with whitelisting, exclusivity, and perpetuity', () => {
+  const base = odysseyCore.computeLeveragePricing({ followers: 20000, er: 3.5, avgViews: 10000 });
+  const taxed = odysseyCore.computeLeveragePricing({
+    followers: 20000,
+    er: 3.5,
+    avgViews: 10000,
+    whitelistingDays: 30,
+    exclusivityMonths: 3,
+    perpetual: true,
+  });
+  assert.ok(taxed.totalAsk > base.totalAsk);
+  assert.equal(taxed.floorWalkAway, Math.round(taxed.totalAsk * 0.8));
+});
+
+test('generateContextDmReplies adapts to gifted offers and rate inquiries', () => {
+  const gifted = odysseyCore.generateContextDmReplies({ lastIncoming: 'Would you do a gifted collab for exposure?', persona: 'hank' });
+  assert.equal(gifted.length, 3);
+  assert.match(gifted[0].text, /rate card/i);
+
+  const rate = odysseyCore.generateContextDmReplies({ lastIncoming: 'What is your pricing for 1 Reel?', persona: 'eddie' });
+  assert.equal(rate.length, 3);
+  assert.match(rate[0].text, /scope/i);
+});
+
+test('buildCrossPlatformArbitrage generates IG, X, LinkedIn, and YouTube Shorts formats', () => {
+  const out = odysseyCore.buildCrossPlatformArbitrage('Stop chasing vanity metrics and ship daily.');
+  assert.match(out, /\[IG Carousel \/ Reel\]/);
+  assert.match(out, /\[X Thread Opener\]/);
+  assert.match(out, /\[LinkedIn Insight\]/);
+  assert.match(out, /\[YouTube Shorts 2s Hook\]/);
 });

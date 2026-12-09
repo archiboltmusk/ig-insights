@@ -414,6 +414,186 @@
     }, 1000);
   }
 
+  const SLOP_PHRASES = [
+    'game-changer', 'game changer', 'unlock', 'delve', 'tapestry', 'leverage',
+    'synergy', 'elevate your', 'in today\'s fast-paced', 'let\'s dive in', 'dive deep',
+    'secret sauce', 'level up', 'paradigm shift', 'supercharge', 'revolutionize',
+  ];
+
+  const REACH_BAIT_PHRASES = [
+    'comment yes', 'comment below', 'link in bio', 'follow for more', 'dm me',
+    'tag 3 friends', 'share this with', 'save this post', 'double tap',
+  ];
+
+  function auditCaptionForReach(text = '') {
+    const raw = String(text || '');
+    const trimmed = raw.trim();
+    const lines = trimmed ? trimmed.split(/\r?\n/) : [];
+    const firstLine = (lines[0] || '').trim();
+    const firstLineLen = firstLine.length;
+    const hookOk = firstLineLen > 0 && firstLineLen <= 125;
+    const low = raw.toLowerCase();
+    const slopHits = SLOP_PHRASES.filter((p) => low.includes(p));
+    const baitHits = REACH_BAIT_PHRASES.filter((p) => low.includes(p));
+    const hashtags = (raw.match(/#[a-z0-9_]+/gi) || []).length;
+    const issues = [];
+    if (!firstLine) issues.push('Missing opening hook');
+    else if (firstLineLen > 125) issues.push(`Hook truncates at 125 chars (${firstLineLen})`);
+    if (slopHits.length > 0) issues.push(`AI-slop phrasing: ${slopHits.slice(0, 2).join(', ')}`);
+    if (baitHits.length > 0) issues.push(`Reach-throttled bait: ${baitHits.slice(0, 2).join(', ')}`);
+    if (hashtags > 8) issues.push(`Too many hashtags (${hashtags} > 8)`);
+    if (lines.length < 2 && trimmed.length > 180) issues.push('Wall of text — add line breaks');
+
+    let score = 100;
+    if (!firstLine) score -= 35;
+    if (firstLineLen > 125) score -= 18;
+    score -= slopHits.length * 14;
+    score -= baitHits.length * 15;
+    if (hashtags > 8) score -= 12;
+    if (lines.length < 2 && trimmed.length > 180) score -= 10;
+    score = Math.max(0, Math.min(100, score));
+    const grade = score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'D';
+    return { score, grade, issues, slopHits, baitHits, hashtags, firstLineLen, hookOk };
+  }
+
+  function stripSlopFromCaption(text = '') {
+    let out = String(text || '');
+    for (const p of SLOP_PHRASES) {
+      const re = new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+      out = out.replace(re, '').replace(/\s{2,}/g, ' ');
+    }
+    return out.replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function analyzeContractClauses(text = '', persona = 'eddie') {
+    const raw = String(text || '').trim();
+    const low = raw.toLowerCase();
+    const flags = [];
+    let mult = 1.0;
+
+    if (/\b(perpetuity|perpetual|forever|in perpetuity|worldwide perpetual)\b/.test(low)) {
+      flags.push({ level: 'CRITICAL', label: 'Perpetual Rights', advice: 'Never give lifetime ad rights for a flat fee. Cap at 90 days or add +150%.' });
+      mult += 1.5;
+    }
+    if (/\b(exclusiv\w*|non-compete|competitor\w*)\b/.test(low)) {
+      flags.push({ level: 'HIGH', label: 'Category Exclusivity', advice: 'Locks out competing income. Charge +50% per 30 days of exclusivity.' });
+      mult += 0.5;
+    }
+    if (/\b(whitelist\w*|paid media|spark ads|dark post|usage rights|ad spend)\b/.test(low)) {
+      flags.push({ level: 'HIGH', label: 'Paid Ad Usage / Whitelisting', advice: 'They are running paid ads on your face. Add +35% per 30 days.' });
+      mult += 0.35;
+    }
+    if (/\b(net\s*60|net\s*90|net-60|net-90|gifted|exposure|no budget)\b/.test(low)) {
+      flags.push({ level: 'WARN', label: 'Delayed / Unpaid Terms', advice: 'Counter with 50% upfront / Net-15 on delivery (zero free work).' });
+    }
+    if (/\b(unlimited revisions|raw files|raw footage)\b/.test(low)) {
+      flags.push({ level: 'WARN', label: 'Scope Creep Trap', advice: 'Cap at 2 revision rounds; charge +40% for raw source files.' });
+      mult += 0.25;
+    }
+
+    const riskLevel = flags.some((f) => f.level === 'CRITICAL')
+      ? 'CRITICAL'
+      : flags.some((f) => f.level === 'HIGH')
+        ? 'HIGH'
+        : flags.length > 0 ? 'WARN' : 'CLEAN';
+
+    const fixes = flags.map((f) => `• ${f.label}: ${f.advice}`).join('\n');
+    const counterByPersona = {
+      eddie: `Appreciate the brief. To move forward cleanly, we'll cap usage at 30 days, limit revisions to 2 rounds, and set Net-15 payment (50% on kickoff). Adjusted rate reflects a ${mult.toFixed(2)}x scope multiplier.`,
+      hank: `Love the product, hate the fine print. Strip the perpetuity/unlimited revisions, keep usage to 30 days, and pay Net-15—otherwise we're both wasting time.`,
+      stoic: `I value clear boundaries. Let us align on a 30-day usage window, two revision rounds, and Net-15 terms at ${mult.toFixed(2)}x base scope.`,
+    };
+    return {
+      riskLevel,
+      flags,
+      recommendedMultiplier: Number(mult.toFixed(2)),
+      summary: fixes || 'No predatory clauses detected.',
+      counterOfferDm: flags.length > 0 ? (counterByPersona[persona] || counterByPersona.eddie) : 'Terms look clean—confirm deliverable dates and Net-15 invoice.',
+    };
+  }
+
+  function computeLeveragePricing({ followers = 0, er = 3.5, avgViews = 0, whitelistingDays = 0, exclusivityMonths = 0, perpetual = false } = {}) {
+    const f = Math.max(500, Number(followers) || 1000);
+    const e = Math.max(0.5, Number(er) || 3.5);
+    const v = Math.max(0, Number(avgViews) || 0);
+    const baseByReach = Math.round((f / 1000) * 28 * (0.7 + Math.min(2.0, e / 3.5)));
+    const baseByViews = v > 0 ? Math.round((v / 1000) * 18) : 0;
+    const baseReel = Math.max(150, Math.round(Math.max(baseByReach, baseByViews) / 10) * 10);
+    const storySet = Math.max(75, Math.round((baseReel * 0.4) / 10) * 10);
+    const usageFee = Math.round(baseReel * 0.35 * (Math.max(0, Number(whitelistingDays) || 0) / 30));
+    const exclusivityFee = Math.round(baseReel * 0.5 * Math.max(0, Number(exclusivityMonths) || 0));
+    const perpetualTax = perpetual ? Math.round(baseReel * 1.5) : 0;
+    const totalAsk = baseReel + usageFee + exclusivityFee + perpetualTax;
+    const floorWalkAway = Math.round(totalAsk * 0.8);
+    return { baseReel, storySet, usageFee, exclusivityFee, perpetualTax, totalAsk, floorWalkAway };
+  }
+
+  function generateContextDmReplies({ lastIncoming = '', persona = 'eddie' } = {}) {
+    const low = String(lastIncoming || '').toLowerCase();
+    const isGiftedOrLowball = /\b(gift|free|exposure|budget|collab|discount|barter)\b/.test(low);
+    const isRateAsk = /\b(rate|price|pricing|quote|cost|media kit|how much)\b/.test(low);
+
+    if (isGiftedOrLowball) {
+      return [
+        {
+          label: 'Hold Frame (Paid)',
+          text: persona === 'hank'
+            ? 'Flattered, but my rent doesn’t accept exposure. Happy to send my paid Reel + Story rate card if you have real budget.'
+            : 'Thanks for reaching out. I only partner on paid deliverables with clear usage terms—happy to share my rate card if there’s budget.',
+        },
+        {
+          label: 'Hybrid Counter',
+          text: 'I don’t do unpaid gifted posts, but I can offer a discounted UGC-only test clip with 30-day usage. Want the numbers?',
+        },
+        {
+          label: 'Clean Decline',
+          text: 'Appreciate the offer, passing on gifted collaborations right now to focus on core work.',
+        },
+      ];
+    }
+    if (isRateAsk) {
+      return [
+        {
+          label: 'Anchor High + Scope',
+          text: 'Before quoting, let’s lock scope: is this 1 Reel + Story frame, and do you need 30-day paid usage or exclusivity?',
+        },
+        {
+          label: 'Send Media Kit',
+          text: 'My base Reel package starts with organic delivery + 2 revision rounds (Net-15). Happy to tailor a quote once you share target dates.',
+        },
+        {
+          label: 'Quick Call',
+          text: 'Drop the brief & timeline here—if it’s a fit I’ll send a clean 1-page rate breakdown today.',
+        },
+      ];
+    }
+    return [
+      {
+        label: 'Next Step',
+        text: 'Got it. What’s the exact outcome and timeline you’re aiming for?',
+      },
+      {
+        label: 'High-Status Acknowledge',
+        text: 'Solid—let me review my calendar and circle back with a concrete plan.',
+      },
+      {
+        label: 'Keep It Moving',
+        text: 'Makes sense. Send over the specifics whenever you’re ready.',
+      },
+    ];
+  }
+
+  function buildCrossPlatformArbitrage(seedText = '') {
+    const clean = String(seedText || '').trim() || 'One hard-won lesson from shipping real work today.';
+    const firstLine = clean.split(/\r?\n/)[0].slice(0, 110);
+    return [
+      `[IG Carousel / Reel]\nHook: ${firstLine}\nSlide 2: Why most people miss this.\nSlide 3: The exact 3-step fix.\nSave this for your next build.`,
+      `[X Thread Opener]\n${firstLine}\n\nMost people overcomplicate this. Here is the stripped-down playbook (1/5):`,
+      `[LinkedIn Insight]\n${firstLine}\n\nWhat changed when I stopped chasing vanity metrics and focused on proof-of-work:\n→ Cut noise\n→ Shipped daily\n→ Measured real leverage`,
+      `[YouTube Shorts 2s Hook]\n"Stop doing this if you want real results:" → Show the before/after in the first 2 seconds: ${firstLine}`,
+    ].join('\n\n---\n\n');
+  }
+
   const api = {
     STORAGE_KEY,
     getLocalDateKey,
@@ -432,6 +612,12 @@
     insertTextIntoComposer,
     createOdysseyShadowHost,
     triggerSacredPause,
+    auditCaptionForReach,
+    stripSlopFromCaption,
+    analyzeContractClauses,
+    computeLeveragePricing,
+    generateContextDmReplies,
+    buildCrossPlatformArbitrage,
   };
 
   if (root && typeof root === 'object') {
