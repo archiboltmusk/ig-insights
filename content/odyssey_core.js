@@ -647,6 +647,123 @@
     ].join('\n\n---\n\n');
   }
 
+  const LIFE_HABIT_PRESETS = {
+    everyday: [
+      ['move', '🚶 20m Walk / Stretch'],
+      ['water', '💧 2.5L Water'],
+      ['connect', '💬 Message 1 Real Friend'],
+      ['sunset', '🌙 Screen Off 10 PM'],
+    ],
+    creator: [
+      ['workout', '🏋️ Workout + 8k–10k steps'],
+      ['nutrition', '🥩 High protein + 3L water'],
+      ['skincare', '🧴 AM SPF 50 + PM skincare'],
+      ['sleep', '😴 7.5h+ sleep · 45m offline AM'],
+      ['create', '🎬 Ship 1 Reel / Carousel + reply 60m'],
+    ],
+    student: [
+      ['focus', '📚 2x 50m Deep Study Blocks'],
+      ['recall', '🧠 Active Recall / Anki Review'],
+      ['move', '🏋️ 30m Exercise + Walk'],
+      ['sleep', '😴 7.5h+ Sleep · Zero Midnight Scroll'],
+    ],
+    armor: [
+      ['prune', '✂️ Cut 3 Zero-Context Mutuals'],
+      ['vault', '🛡 Weekly .igvault Backup'],
+      ['create', '⚡ Log 1 Real-World Win'],
+      ['sunset', '🌙 Digital Sunset < 10 PM'],
+    ],
+  };
+
+  const ONBOARDING_MODES = {
+    calm: {
+      label: '🧘 Everyday Calm',
+      desc: 'Hide Suggested posts, Ads & Reels. Keep only real friends.',
+      lifePreset: 'everyday',
+      uiDensity: 'balanced',
+      desktopPrefs: { cleanView: true, hideAds: true, hideSuggested: true, hideReels: true },
+      offNicheFilter: true,
+    },
+    creator: {
+      label: '🎨 Creator & Photographer',
+      desc: 'Hook & Reach Studio, 4:5/3:4 safe-crop, and Deal Calculator.',
+      lifePreset: 'creator',
+      uiDensity: 'warroom',
+      desktopPrefs: { cleanView: true, hideAds: true, hideSuggested: true, gridBadges: true, autoSweepGrid: true },
+      offNicheFilter: false,
+    },
+    student: {
+      label: '📚 Student & Deep-Work',
+      desc: 'Lock Reels & Explore, enable Prahar Raga focus, track study wins.',
+      lifePreset: 'student',
+      uiDensity: 'balanced',
+      desktopPrefs: { cleanView: true, hideAds: true, hideSuggested: true, hideReels: true, calmExplore: true, zenMode: true },
+      offNicheFilter: true,
+    },
+    armor: {
+      label: '🛡 Privacy & Account Armor',
+      desc: 'Zero-Context Mutual cleanup, DM Scam Shield & .igvault backups.',
+      lifePreset: 'armor',
+      uiDensity: 'balanced',
+      desktopPrefs: { cleanView: true, hideAds: true, hideSuggested: true, guardSuggestedLikes: true },
+      offNicheFilter: true,
+    },
+  };
+
+  function applyOnboardingMode(modeId = 'creator', customKeywords = []) {
+    const mode = ONBOARDING_MODES[modeId] || ONBOARDING_MODES.creator;
+    const cleanKw = (Array.isArray(customKeywords) ? customKeywords : String(customKeywords || '').split(','))
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 30);
+    return {
+      odysseyPrefsPatch: {
+        onboardingDone: true,
+        userMode: ONBOARDING_MODES[modeId] ? modeId : 'creator',
+        uiDensity: mode.uiDensity,
+        lifePreset: mode.lifePreset,
+        offNicheFilter: mode.offNicheFilter,
+        nicheKeywords: cleanKw,
+        dmScamShield: true,
+      },
+      desktopPrefsPatch: { ...mode.desktopPrefs },
+      lifePreset: mode.lifePreset,
+    };
+  }
+
+  function detectDmScamSignals(text = '') {
+    const raw = String(text || '').trim();
+    const low = raw.toLowerCase();
+    if (!low) return { flagged: false, riskLevel: 'CLEAN', reason: '' };
+    if (/(copyright infringement|account will be (disabled|suspended|deleted)|meta support|instagram support team|appeal form|verify your badge|blue tick fee)/i.test(low)) {
+      return { flagged: true, riskLevel: 'CRITICAL', reason: 'Fake Meta Support / Account Suspension phishing lure' };
+    }
+    if (/(send (me )?(the )?(\d{4,6}|login|recovery) code|screenshot.*link|help me vote|ambassador.*(shipping|paypal|cashapp)|crypto.*guaranteed|whatsapp.*\+\d{7,})/i.test(low)) {
+      return { flagged: true, riskLevel: 'HIGH', reason: 'Account takeover / ambassador fee / off-platform scam pattern' };
+    }
+    if (/(bit\.ly|tinyurl|t\.me\/|wa\.me\/)/i.test(low) && /\b(urgent|click|verify|prize|collab|won)\b/i.test(low)) {
+      return { flagged: true, riskLevel: 'WARN', reason: 'Shortened link + urgency lure — verify sender before clicking' };
+    }
+    return { flagged: false, riskLevel: 'CLEAN', reason: '' };
+  }
+
+  function computeReachBaselineStatus(currentLikes = 0, currentComments = 0, recentPosts = []) {
+    const curScore = Math.max(0, Number(currentLikes) || 0) + Math.max(0, Number(currentComments) || 0) * 4;
+    const scores = (Array.isArray(recentPosts) ? recentPosts : [])
+      .map((p) => Math.max(0, Number(p?.likes) || 0) + Math.max(0, Number(p?.comments) || 0) * 4)
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b);
+    if (scores.length < 3) {
+      return { status: 'NORMAL', ratio: 1, baseline: curScore, summary: 'Need 3+ recent posts for baseline' };
+    }
+    const mid = Math.floor(scores.length / 2);
+    const baseline = scores.length % 2 === 0 ? Math.round((scores[mid - 1] + scores[mid]) / 2) : scores[mid];
+    const ratio = Number((curScore / Math.max(1, baseline)).toFixed(2));
+    if (ratio >= 1.5) return { status: 'SURGE', ratio, baseline, summary: `🚀 ${ratio}x above 30d median (${baseline})` };
+    if (ratio <= 0.45) return { status: 'THROTTLED', ratio, baseline, summary: `⚠ ${ratio}x of median (${baseline}) — possible non-follower throttle` };
+    return { status: 'NORMAL', ratio, baseline, summary: `✓ Normal variance (${ratio}x of ${baseline} median)` };
+  }
+
   const api = {
     STORAGE_KEY,
     getLocalDateKey,
@@ -672,6 +789,11 @@
     computeLeveragePricing,
     generateContextDmReplies,
     buildCrossPlatformArbitrage,
+    LIFE_HABIT_PRESETS,
+    ONBOARDING_MODES,
+    applyOnboardingMode,
+    detectDmScamSignals,
+    computeReachBaselineStatus,
   };
 
   if (root && typeof root === 'object') {

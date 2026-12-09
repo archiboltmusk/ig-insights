@@ -231,3 +231,37 @@ test('evaluateSignalValue offNicheFilter flags personal diary accounts and allow
   });
   assert.equal(craft.blocked, false);
 });
+
+test('applyOnboardingMode returns tailored prefs and life preset for calm and student modes', () => {
+  const calm = odysseyCore.applyOnboardingMode('calm', 'coffee, photography');
+  assert.equal(calm.odysseyPrefsPatch.onboardingDone, true);
+  assert.equal(calm.odysseyPrefsPatch.userMode, 'calm');
+  assert.equal(calm.desktopPrefsPatch.hideReels, true);
+  assert.deepEqual(calm.odysseyPrefsPatch.nicheKeywords, ['coffee', 'photography']);
+  assert.ok(odysseyCore.LIFE_HABIT_PRESETS[calm.lifePreset].length >= 4);
+
+  const student = odysseyCore.applyOnboardingMode('student', []);
+  assert.equal(student.lifePreset, 'student');
+  assert.equal(student.desktopPrefsPatch.zenMode, true);
+});
+
+test('detectDmScamSignals flags fake Meta support and account takeover lures', () => {
+  const phish = odysseyCore.detectDmScamSignals('Urgent from Meta Support: your account will be disabled for copyright infringement.');
+  assert.equal(phish.flagged, true);
+  assert.equal(phish.riskLevel, 'CRITICAL');
+
+  const clean = odysseyCore.detectDmScamSignals('Hey! Loved your latest post, are you free to collaborate next week?');
+  assert.equal(clean.flagged, false);
+});
+
+test('computeReachBaselineStatus distinguishes surge, normal variance, and throttle', () => {
+  const recent = [{ likes: 100, comments: 5 }, { likes: 120, comments: 5 }, { likes: 110, comments: 5 }];
+  const surge = odysseyCore.computeReachBaselineStatus(250, 10, recent);
+  assert.equal(surge.status, 'SURGE');
+
+  const throttled = odysseyCore.computeReachBaselineStatus(20, 1, recent);
+  assert.equal(throttled.status, 'THROTTLED');
+
+  const normal = odysseyCore.computeReachBaselineStatus(115, 5, recent);
+  assert.equal(normal.status, 'NORMAL');
+});

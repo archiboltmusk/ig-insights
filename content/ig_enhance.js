@@ -4845,12 +4845,17 @@ function enhanceStoryMentions() {
 function applyDesktopPrefs(prefs = {}) {
   currentPrefs = { ...currentPrefs, ...prefs };
   const root = document.documentElement;
-  root.classList.toggle('ig-insights-on-direct', window.location.pathname.startsWith('/direct'));
+  const onDirect = window.location.pathname.startsWith('/direct');
+  root.classList.toggle('ig-insights-on-direct', onDirect);
   for (const [key, cls] of Object.entries(CLASS_MAP)) {
     root.classList.toggle(cls, Boolean(currentPrefs[key]));
   }
+  if (document.body) {
+    document.body.classList.toggle('odyssey-density-ghost', cachedState?.odysseyPrefs?.uiDensity === 'ghost');
+  }
   scanMediaElements();
   syncCreatorDrawerFab();
+  if (onDirect && typeof scanDmScamAndCache === 'function') scanDmScamAndCache();
 }
 
 function openPhotoLightbox(srcOrList, startIndex = 0) {
@@ -6935,7 +6940,22 @@ function enhanceFeedAndSuggestedTags() {
     const parts = [];
     let tone = (isTaggedUnf || isPrFeed) ? 'warn' : '';
     if (latestSnap) {
-      if (isF && isFg) { parts.push('Mutual'); tone = 'good'; }
+      if (isF && isFg) {
+        const zcmFeed = window.__odysseyCore?.evaluateZeroContextMutual?.({
+          username: u,
+          isMutual: true,
+          tags: tagsObj,
+          notes: activeAcc?.notes,
+          whitelist: activeAcc?.whitelist,
+          dmNeedsReply: activeAcc?.dmNeedsReply,
+          lastDmAt: activeAcc?.lastDmAt,
+          followReasons: activeAcc?.followReasons,
+          lastInteractionAt: activeAcc?.lastInteractionAt,
+          followedAt: activeAcc?.followedAt,
+        });
+        if (zcmFeed?.isZeroContext) { parts.push('❓ 0-Context'); tone = 'warn'; }
+        else { parts.push('Mutual'); tone = 'good'; }
+      }
       else if (isF) { parts.push('Follows you'); tone = 'good'; }
       else if (isFg) { parts.push('Not back'); tone = 'warn'; }
     }
@@ -6953,7 +6973,23 @@ function enhanceFeedAndSuggestedTags() {
       authorLink.insertAdjacentElement('afterend', pill);
     }
 
-    if (isNotBack && !authorLink.parentElement?.querySelector('.ig-insights-feed-quicktag')) {
+    if (!authorLink.parentElement?.querySelector('.ig-insights-feed-why')) {
+      const whyFeedBtn = document.createElement('button');
+      whyFeedBtn.type = 'button';
+      whyFeedBtn.className = 'ig-insights-modal-pill ig-insights-feed-why';
+      whyFeedBtn.style.cursor = 'pointer';
+      whyFeedBtn.textContent = '?';
+      whyFeedBtn.title = `Why do I follow @${u}?`;
+      whyFeedBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const reason = activeAcc?.followReasons?.[u] || activeAcc?.notes?.[u] || (activeAcc?.followedAt?.[u] ? `Followed ${new Date(activeAcc.followedAt[u]).toLocaleDateString()}` : 'No saved context — pre-snapshot follow');
+        showInsightsToast(`@${u}: ${reason}`);
+      });
+      authorLink.parentElement?.appendChild(whyFeedBtn);
+    }
+
+    if ((isFg || isNotBack) && !authorLink.parentElement?.querySelector('.ig-insights-feed-quicktag')) {
       const qBtn = document.createElement('button');
       qBtn.type = 'button';
       qBtn.className = 'ig-insights-modal-pill ig-insights-feed-quicktag';
@@ -6963,16 +6999,8 @@ function enhanceFeedAndSuggestedTags() {
       qBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        try {
-          const res = await chrome.storage.local.get(STORAGE_KEY);
-          const cur = res[STORAGE_KEY] || { accounts: [{ id: 'default', name: 'Main Account', snapshots: [], whitelist: [], tags: {}, savedProfiles: [] }], activeAccountId: 'default' };
-          const acc = (cur.accounts || []).find((a) => a.id === cur.activeAccountId) || cur.accounts?.[0];
-          if (!acc) return;
-          acc.tags = acc.tags || {};
-          if (acc.tags[u] === 'Unfollow') delete acc.tags[u];
-          else acc.tags[u] = 'Unfollow';
-          await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-        } catch {}
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'toggleTag', username: u, tag: 'Unfollow', toggle: true });
+        showInsightsToast(`✂ Updated Unfollow tag for @${u}`);
       });
       authorLink.parentElement?.appendChild(qBtn);
     }
@@ -7963,29 +7991,237 @@ function renderOdysseyTacticalPill() {
   }
 }
 
+function maybeShowOnboardingWizard(forceOpen = false) {
+  if (document.querySelector('.odyssey-onboard-backdrop')) return;
+  const ody = cachedState?.odysseyPrefs || {};
+  if (!forceOpen && ody.onboardingDone) return;
+
+  const core = window.__odysseyCore || {};
+  const modes = core.ONBOARDING_MODES || {};
+  let selectedMode = ody.userMode || 'creator';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'odyssey-onboard-backdrop';
+  const card = document.createElement('div');
+  card.className = 'odyssey-onboard-card';
+
+  const title = document.createElement('strong');
+  title.style.fontSize = '16px';
+  title.textContent = '⚡ Welcome to Odyssey OS — Pick Your Mode';
+  const sub = document.createElement('div');
+  sub.style.cssText = 'font-size:12px;color:#a1a1aa;line-height:1.45;';
+  sub.textContent = 'Personalize Instagram in 10 seconds. 100% local — you can switch modes anytime.';
+
+  const grid = document.createElement('div');
+  grid.className = 'odyssey-mode-grid';
+  const modeBtns = [];
+  for (const [mId, mInfo] of Object.entries(modes)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `odyssey-mode-card${mId === selectedMode ? ' active' : ''}`;
+    b.dataset.mode = mId;
+    const h = document.createElement('div');
+    h.style.cssText = 'font-weight:700;font-size:12.5px;margin-bottom:3px;';
+    h.textContent = mInfo.label;
+    const d = document.createElement('div');
+    d.style.cssText = 'font-size:11px;color:#a1a1aa;line-height:1.35;';
+    d.textContent = mInfo.desc;
+    b.append(h, d);
+    b.addEventListener('click', () => {
+      selectedMode = mId;
+      modeBtns.forEach((mb) => mb.classList.toggle('active', mb.dataset.mode === mId));
+    });
+    modeBtns.push(b);
+    grid.appendChild(b);
+  }
+
+  const kwInput = document.createElement('input');
+  kwInput.type = 'text';
+  kwInput.placeholder = 'Your interest / niche keywords (comma-separated, e.g. medicine, code, music, photography)...';
+  kwInput.value = Array.isArray(ody.nicheKeywords) ? ody.nicheKeywords.join(', ') : '';
+  kwInput.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(5,6,8,0.6);color:#f5f5f7;font-size:12px;';
+
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+  const skipBtn = document.createElement('button');
+  skipBtn.type = 'button';
+  skipBtn.className = 'ig-insights-pill-btn';
+  skipBtn.textContent = 'Skip';
+  skipBtn.addEventListener('click', async () => {
+    backdrop.remove();
+    if (typeof core.sendStatePatch === 'function') {
+      await core.sendStatePatch({ op: 'setOdysseyPrefs', prefs: { onboardingDone: true } });
+    }
+  });
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'ig-insights-pill-btn';
+  saveBtn.style.cssText = 'background:#f5f5f7;color:#050608;font-weight:700;border-color:#ffffff;';
+  saveBtn.textContent = 'Activate Mode';
+  saveBtn.addEventListener('click', async () => {
+    const applied = typeof core.applyOnboardingMode === 'function'
+      ? core.applyOnboardingMode(selectedMode, kwInput.value)
+      : { odysseyPrefsPatch: { onboardingDone: true, userMode: selectedMode }, desktopPrefsPatch: {} };
+    if (typeof core.sendStatePatch === 'function') {
+      await core.sendStatePatch({ op: 'setOdysseyPrefs', prefs: applied.odysseyPrefsPatch });
+    }
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const cur = res[STORAGE_KEY] || {};
+      cur.desktopPrefs = { ...(cur.desktopPrefs || {}), ...applied.desktopPrefsPatch };
+      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
+      applyDesktopPrefs(cur.desktopPrefs);
+    } catch {}
+    backdrop.remove();
+    showInsightsToast(`⚡ Activated ${modes[selectedMode]?.label || selectedMode}`);
+  });
+
+  actions.append(skipBtn, saveBtn);
+  card.append(title, sub, grid, kwInput, actions);
+  backdrop.appendChild(card);
+  document.body.appendChild(backdrop);
+}
+
+function scanDmScamAndCache() {
+  if (!window.location.pathname.startsWith('/direct')) return;
+  const core = window.__odysseyCore || {};
+  const dmShieldOn = cachedState?.odysseyPrefs?.dmScamShield !== false;
+  const bubbles = Array.from(document.querySelectorAll('div[role="row"] div[dir="auto"], main div[dir="auto"]'));
+  const latestTexts = [];
+  for (const el of bubbles) {
+    const txt = (el.textContent || '').trim();
+    if (txt.length < 10 || txt.length > 600) continue;
+    latestTexts.push(txt);
+    if (dmShieldOn && !el.dataset.odysseyScamChecked && typeof core.detectDmScamSignals === 'function') {
+      el.dataset.odysseyScamChecked = '1';
+      const res = core.detectDmScamSignals(txt);
+      if (res?.flagged && !el.parentElement?.querySelector('.odyssey-dm-scam-badge')) {
+        const badge = document.createElement('div');
+        badge.className = 'odyssey-dm-scam-badge';
+        badge.textContent = `⚠ ${res.riskLevel}: ${res.reason}`;
+        el.insertAdjacentElement('beforebegin', badge);
+      }
+    }
+  }
+  if (latestTexts.length > 0) {
+    try {
+      localStorage.setItem('ig_insights_dm_cache_v1', JSON.stringify({
+        path: window.location.pathname,
+        preview: latestTexts.slice(-5),
+        at: Date.now(),
+      }));
+    } catch {}
+  }
+}
+
+function renderHomeFeedIntentionBar() {
+  if (window.location.pathname !== '/' && window.location.pathname !== '') return;
+  const mainEl = document.querySelector('main');
+  if (!mainEl || mainEl.querySelector('.odyssey-feed-intention-bar')) return;
+
+  const bar = document.createElement('div');
+  bar.className = 'odyssey-feed-intention-bar';
+
+  const left = document.createElement('div');
+  left.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
+  const isFollowingFeed = window.location.search.includes('variant=following');
+
+  const folBtn = document.createElement('button');
+  folBtn.type = 'button';
+  folBtn.className = `ig-insights-intel-chip${isFollowingFeed ? ' good' : ''}`;
+  folBtn.textContent = isFollowingFeed ? '✓ Following Only' : '👥 Following Only';
+  folBtn.addEventListener('click', () => {
+    window.location.href = isFollowingFeed ? 'https://www.instagram.com/' : 'https://www.instagram.com/?variant=following';
+  });
+
+  const dmBtn = document.createElement('button');
+  dmBtn.type = 'button';
+  dmBtn.className = 'ig-insights-intel-chip';
+  dmBtn.textContent = '💬 DM-Only';
+  dmBtn.title = 'Jump straight to DMs without scrolling the feed';
+  dmBtn.addEventListener('click', () => {
+    window.location.href = 'https://www.instagram.com/direct/inbox/';
+  });
+
+  const densities = ['balanced', 'ghost', 'warroom'];
+  let curDensity = cachedState?.odysseyPrefs?.uiDensity || 'balanced';
+  const denBtn = document.createElement('button');
+  denBtn.type = 'button';
+  denBtn.className = 'ig-insights-intel-chip';
+  denBtn.textContent = `👁 ${curDensity}`;
+  denBtn.addEventListener('click', async () => {
+    curDensity = densities[(densities.indexOf(curDensity) + 1) % densities.length];
+    denBtn.textContent = `👁 ${curDensity}`;
+    if (document.body) document.body.classList.toggle('odyssey-density-ghost', curDensity === 'ghost');
+    await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { uiDensity: curDensity } });
+    showInsightsToast(`👁 UI Density: ${curDensity}`);
+  });
+
+  const modeBtn = document.createElement('button');
+  modeBtn.type = 'button';
+  modeBtn.className = 'ig-insights-intel-chip';
+  modeBtn.textContent = '🎛 Mode';
+  modeBtn.addEventListener('click', () => maybeShowOnboardingWizard(true));
+
+  left.append(folBtn, dmBtn, denBtn, modeBtn);
+  bar.appendChild(left);
+  mainEl.prepend(bar);
+}
+
 function renderHomeLifeTodoWidget() {
   if (window.location.pathname !== '/' && window.location.pathname !== '') return;
+  renderHomeFeedIntentionBar();
+  maybeShowOnboardingWizard(false);
+
   const host = Array.from(document.querySelectorAll('div, aside')).find((el) => {
     const t = el.innerText || '';
     const r = el.getBoundingClientRect();
     return t.includes('Suggested for you') && r.width >= 240 && r.width <= 420 && r.left > window.innerWidth * 0.5;
   });
-  if (!host || host.querySelector('.ig-insights-home-todo')) return;
+  if (!host) return;
+
+  // Purge right-sidebar "Suggested for you" clutter when enabled or in Everyday Calm mode
+  const shouldPurgeSug = Boolean(currentPrefs.hideSuggested || cachedState?.odysseyPrefs?.userMode === 'calm');
+  for (const child of Array.from(host.children)) {
+    if (child.classList?.contains('ig-insights-home-todo')) continue;
+    if ((child.innerText || '').includes('Suggested for you')) {
+      child.style.display = shouldPurgeSug ? 'none' : '';
+    }
+  }
+
+  if (host.querySelector('.ig-insights-home-todo')) return;
+
+  const core = window.__odysseyCore || {};
+  const presets = core.LIFE_HABIT_PRESETS || {};
+  let activePreset = cachedState?.odysseyPrefs?.lifePreset || 'creator';
+  let customItems = Array.isArray(cachedState?.odysseyPrefs?.customLifeItems) ? [...cachedState.odysseyPrefs.customLifeItems] : [];
 
   const box = document.createElement('div');
   box.className = 'ig-insights-home-todo';
-  box.style.cssText = 'margin-top:14px;padding:12px 14px;border-radius:12px;background:#121316;border:1px solid rgba(255,255,255,0.1);color:#e4e4e7;font-size:12px;';
+  box.style.cssText = 'margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(18,20,26,0.82);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,0.12);color:#e4e4e7;font-size:12px;';
 
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;';
+  head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;';
   const title = document.createElement('strong');
-  title.textContent = '📋 Daily Life & IG To-Do';
+  title.textContent = '📋 Life & Focus';
+
+  const presetSel = document.createElement('select');
+  presetSel.className = 'ig-insights-seg-select';
+  presetSel.style.cssText = 'border:1px solid rgba(255,255,255,0.14);border-radius:8px;font-size:10.5px;padding:2px 5px;';
+  for (const [pKey, pLbl] of [['everyday', 'Everyday'], ['creator', 'Creator'], ['student', 'Student'], ['armor', 'Armor'], ['custom', 'Custom']]) {
+    const o = document.createElement('option');
+    o.value = pKey;
+    o.textContent = pLbl;
+    o.selected = pKey === activePreset;
+    presetSel.appendChild(o);
+  }
+
   const aiBtn = document.createElement('button');
   aiBtn.type = 'button';
   aiBtn.className = 'ig-insights-intel-chip';
-  aiBtn.textContent = '✨ AI Daily';
-  aiBtn.title = 'Refresh daily life & creator to-do list using Chrome Built-in AI';
-  head.append(title, aiBtn);
+  aiBtn.textContent = '✨ AI';
+  aiBtn.title = 'Refresh daily checklist using Chrome Built-in AI';
+  head.append(title, presetSel, aiBtn);
 
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
@@ -7996,26 +8232,24 @@ function renderHomeLifeTodoWidget() {
   progFill.style.cssText = 'height:100%;width:0%;background:linear-gradient(90deg,#10b981,#34d399);transition:width 0.25s ease;';
   progWrap.appendChild(progFill);
 
-  const defaultItems = [
-    ['workout', '🏋️ Workout + 8k–10k steps'],
-    ['nutrition', '🥩 High protein + 3L water'],
-    ['skincare', '🧴 AM SPF 50 + PM skincare'],
-    ['sleep', '😴 7.5h+ sleep · 45m offline AM'],
-    ['create', '🎬 Ship 1 Reel / Carousel + reply 60m'],
-  ];
-
-  const renderItems = async (customItems = null) => {
+  const renderItems = async (overrideItems = null) => {
     list.replaceChildren();
     const todayKey = new Date().toISOString().slice(0, 10);
     const accs = cachedState?.accounts || [];
     const acc = accs.find((a) => a.id === cachedState?.activeAccountId) || accs[0];
     const done = acc?.lifeHabits?.date === todayKey && Array.isArray(acc.lifeHabits.completed) ? acc.lifeHabits.completed : [];
-    const items = customItems || (acc?.aiDailyTodos?.date === todayKey && Array.isArray(acc.aiDailyTodos.items) ? acc.aiDailyTodos.items : defaultItems);
+    const presetItems = activePreset === 'custom'
+      ? customItems
+      : (presets[activePreset] || presets.creator || []);
+    const items = overrideItems || (acc?.aiDailyTodos?.date === todayKey && Array.isArray(acc.aiDailyTodos.items) ? acc.aiDailyTodos.items : presetItems);
     const doneCount = items.filter(([k]) => done.includes(k)).length;
     progFill.style.width = `${items.length ? Math.round((doneCount / items.length) * 100) : 0}%`;
+
     for (const [k, lbl] of items) {
-      const row = document.createElement('label');
-      row.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
+      const leftLbl = document.createElement('label');
+      leftLbl.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;';
       const chk = document.createElement('input');
       chk.type = 'checkbox';
       chk.checked = done.includes(k);
@@ -8024,21 +8258,68 @@ function renderHomeLifeTodoWidget() {
       });
       const txt = document.createElement('span');
       txt.textContent = lbl;
-      row.append(chk, txt);
+      leftLbl.append(chk, txt);
+      row.appendChild(leftLbl);
+
+      if (activePreset === 'custom') {
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'ig-insights-intel-chip';
+        rm.style.padding = '1px 5px';
+        rm.textContent = '×';
+        rm.addEventListener('click', async () => {
+          customItems = customItems.filter(([ck]) => ck !== k);
+          await core.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { customLifeItems: customItems } });
+          renderItems();
+        });
+        row.appendChild(rm);
+      }
       list.appendChild(row);
     }
   };
   renderItems();
 
+  presetSel.addEventListener('change', async () => {
+    activePreset = presetSel.value;
+    await core.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { lifePreset: activePreset } });
+    renderItems();
+  });
+
+  const addRow = document.createElement('div');
+  addRow.style.cssText = 'display:flex;gap:5px;margin-top:8px;';
+  const addInput = document.createElement('input');
+  addInput.type = 'text';
+  addInput.placeholder = '+ Add personal habit...';
+  addInput.style.cssText = 'flex:1;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:rgba(5,6,8,0.5);color:#f5f5f7;font-size:11px;';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'ig-insights-intel-chip';
+  addBtn.textContent = '+';
+  addBtn.addEventListener('click', async () => {
+    const val = addInput.value.trim();
+    if (!val) return;
+    if (activePreset !== 'custom') {
+      customItems = [...(presets[activePreset] || presets.creator || []), ...customItems];
+      activePreset = 'custom';
+      presetSel.value = 'custom';
+    }
+    customItems.push([`c_${Date.now()}`, val]);
+    customItems = customItems.slice(0, 12);
+    addInput.value = '';
+    await core.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { lifePreset: 'custom', customLifeItems: customItems } });
+    renderItems();
+  });
+  addRow.append(addInput, addBtn);
+
   aiBtn.addEventListener('click', async () => {
     aiBtn.textContent = '✨ …';
-    const raw = await generateOnDeviceReplies('Daily physique, skincare, focus, and Instagram Reel growth checklist for a creator', [
-      '🏋️ 45m strength + 9k steps | 🥩 1.6g/kg protein + 3L water | 🧴 SPF 50 + clean grooming',
+    const raw = await generateOnDeviceReplies(`Daily ${activePreset} habit checklist`, [
+      '🚶 30m walk | 💧 2.5L water | 📚 50m deep work | 🌙 Screen off 10 PM',
     ]);
     const todayKey = new Date().toISOString().slice(0, 10);
     const parsed = raw[0]?.includes('|')
       ? raw[0].split('|').map((s, i) => [`ai_${i}`, s.trim()]).filter(([, s]) => s)
-      : defaultItems;
+      : (presets[activePreset] || presets.creator);
     try {
       const res = await chrome.storage.local.get(STORAGE_KEY);
       const cur = res[STORAGE_KEY];
@@ -8048,12 +8329,12 @@ function renderHomeLifeTodoWidget() {
         await chrome.storage.local.set({ [STORAGE_KEY]: cur });
       }
     } catch {}
-    aiBtn.textContent = '✨ AI Daily';
+    aiBtn.textContent = '✨ AI';
     renderItems(parsed);
-    showInsightsToast('✨ Updated Daily Life & IG To-Do');
+    showInsightsToast('✨ Updated Life & Focus checklist');
   });
 
-  box.append(head, progWrap, list);
+  box.append(head, progWrap, list, addRow);
   host.appendChild(box);
 }
 
@@ -8695,6 +8976,37 @@ async function toggleCreatorDrawer() {
   arbCard.append(arbOut, copyArbBtn);
   drawer.appendChild(arbCard);
 
+  // 2D. Reach Baseline & Photographer Safe-Crop Guard
+  const reachCard = document.createElement('div');
+  reachCard.className = 'ig-insights-drawer-card';
+  reachCard.dataset.drawerTab = 'craft';
+  const reachTitle = document.createElement('strong');
+  reachTitle.style.cssText = 'display:block;margin-bottom:6px;';
+  reachTitle.textContent = 'Reach Baseline & Safe-Crop Guard';
+  const reachLine = document.createElement('div');
+  reachLine.style.cssText = 'font-size:11px;color:#d4d4d8;margin-bottom:6px;';
+  const histEntries = Object.values(activeAcc?.profileHistory || {}).slice(-10);
+  const latestLikes = Number(activeProfileStats?.avgLikes || 0);
+  const reachRes = typeof core.computeReachBaselineStatus === 'function'
+    ? core.computeReachBaselineStatus(latestLikes, 0, histEntries.map((h) => ({ likes: h?.avgLikes || 0, comments: 0 })))
+    : { summary: 'Open your profile to compare 30d reach baseline' };
+  reachLine.textContent = reachRes.summary;
+  const cropRow = document.createElement('div');
+  cropRow.className = 'odyssey-drawer-pill-row';
+  const cropInfo = document.createElement('div');
+  cropInfo.style.cssText = 'font-size:10.5px;color:#94a3b8;margin-top:5px;';
+  cropInfo.textContent = 'Safe-Crop: 4:5 (1080×1350) max feed height · 3:4 (1080×1440) grid · 1:1 center safe zone';
+  for (const [cLbl, cTip] of [['4:5 Feed', '1080×1350px · Max vertical feed real estate'], ['3:4 Grid', '1080×1440px · Matches new IG vertical profile grid'], ['1:1 Safe', '1080×1080px · Keep text/faces inside center square']]) {
+    const cb = document.createElement('button');
+    cb.type = 'button';
+    cb.className = 'ig-insights-intel-chip';
+    cb.textContent = cLbl;
+    cb.addEventListener('click', () => { cropInfo.textContent = cTip; });
+    cropRow.appendChild(cb);
+  }
+  reachCard.append(reachTitle, reachLine, cropRow, cropInfo);
+  drawer.appendChild(reachCard);
+
   // 2C. Swipe Vault & Principle Extractor
   const swipeCard = document.createElement('div');
   swipeCard.className = 'ig-insights-drawer-card';
@@ -8980,13 +9292,45 @@ async function toggleCreatorDrawer() {
     showInsightsToast(offNicheOn ? '🛡 Off-Niche Filter enabled' : 'Off-Niche Filter disabled');
   });
 
+  const modeWizardBtn = document.createElement('button');
+  modeWizardBtn.type = 'button';
+  modeWizardBtn.className = 'ig-insights-intel-chip';
+  modeWizardBtn.textContent = '🎛 Mode / Onboard';
+  modeWizardBtn.addEventListener('click', () => {
+    drawer.remove();
+    drawerOpen = false;
+    maybeShowOnboardingWizard(true);
+  });
+
+  const blackBoxBtn = document.createElement('button');
+  blackBoxBtn.type = 'button';
+  blackBoxBtn.className = 'ig-insights-intel-chip good';
+  blackBoxBtn.textContent = '🛡 Black-Box Backup';
+  blackBoxBtn.title = 'Export local CRM, Receipt Vault & Following snapshot (.json)';
+  blackBoxBtn.addEventListener('click', async () => {
+    try {
+      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const payload = JSON.stringify(res[STORAGE_KEY] || {}, null, 2);
+      const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ig-insights-blackbox-${todayKey}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showInsightsToast('🛡 Exported local Black-Box backup');
+    } catch {}
+  });
+
   stealthRow.append(
     makeStealthToggle('cleanView', 'Clean View'),
     makeStealthToggle('zenMode', 'Zen Zero-Numbers'),
     makeStealthToggle('dimNonMutuals', 'Dim Not-Back'),
     offNicheBtn,
     zapBtn,
-    resetZapBtn
+    resetZapBtn,
+    modeWizardBtn,
+    blackBoxBtn
   );
   stealthCard.appendChild(stealthRow);
   drawer.appendChild(stealthCard);
