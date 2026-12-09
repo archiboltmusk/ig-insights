@@ -9376,7 +9376,7 @@ function syncCreatorDrawerFab() {
     fab.type = 'button';
     fab.className = 'ig-insights-drawer-fab';
     fab.textContent = '✦';
-    fab.title = 'IG Insights Toolkit (Alt+I)';
+    fab.title = 'Odyssey War Room (⌥I on Mac / Alt+I)';
     fab.addEventListener('click', toggleCreatorDrawer);
     document.body.appendChild(fab);
   }
@@ -9545,14 +9545,16 @@ window.addEventListener('keydown', async (e) => {
     return;
   }
 
-  // Alt+I toggles On-Page Creator Drawer
-  if (e.altKey && e.key.toLowerCase() === 'i') {
+  // Option+I (Mac) / Alt+I toggles On-Page Odyssey War Room Drawer
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyI' || e.key.toLowerCase() === 'i')) {
+    e.preventDefault();
     toggleCreatorDrawer();
     return;
   }
 
-  // Alt+F toggles Focus Mode
-  if (e.altKey && e.key.toLowerCase() === 'f') {
+  // Option+F (Mac) / Alt+F toggles Focus Mode
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyF' || e.key.toLowerCase() === 'f')) {
+    e.preventDefault();
     togglePrefKey('focusMode');
     return;
   }
