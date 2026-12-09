@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat, computeTimelineChurnStats } from '../src/pa.js';
+import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat, computeTimelineChurnStats, getLocalDateKey, computeCraftImpactScore, detectEmptyReach, evaluate48LawsStrategy } from '../src/pa.js';
 import { generatePaStrategy, generateCrossPlatformPack } from '../src/ai.js';
 import { parseInstagramExportFiles } from '../src/parser.js';
 
@@ -184,4 +184,31 @@ test('computeTimelineChurnStats tracks 30d/60d retention and serial churners', (
   assert.equal(stats.serialChurners.length, 1);
   assert.equal(stats.serialChurners[0].username, 'churner');
   assert.equal(stats.serialChurners[0].cycles, 2);
+});
+
+test('Odyssey Work-First Craft Score, Empty-Reach detector, 48 Laws, and local date key', () => {
+  const d = getLocalDateKey(new Date(2026, 11, 9, 0, 30, 0).getTime());
+  assert.equal(d, '2026-12-09');
+
+  const craft = computeCraftImpactScore(
+    { proofOfWorkLog: [{ title: 'Guide 1' }, { title: 'Guide 2' }], lifeHabits: { streak: 4 }, tags: { peer1: 'Core Fan' } },
+    { weeklyPlan: [{ done: true }, { done: true }] },
+    { commentDepth: 2.5, engagementRate: 4.0 }
+  );
+  assert.ok(craft >= 60 && craft <= 99);
+
+  const empty = detectEmptyReach({ followers: 50000, er: 8.0, medianEr: 2.0, commentDepth: 0.2 });
+  assert.equal(empty.isEmptyReach, true);
+  assert.ok(empty.reasons.length >= 2);
+
+  const laws = evaluate48LawsStrategy({ proofOfWorkLog: [] }, { captionDraft: 'A'.repeat(950) }, { prRiskCount: 1 });
+  assert.equal(laws.length, 4);
+  assert.equal(laws[0].status, 'warn');
+  assert.equal(laws[1].status, 'warn');
+});
+
+test('Expanded Food KB supports Paneer Tikka and Dal & Grains Bowl', () => {
+  const paneer = estimateFoodIntel({ dish: 'Grilled Paneer Tikka', city: 'Purulia', dietaryRules: ['Vegetarian', 'High Protein'] });
+  assert.equal(paneer.guardrail.status, 'ok');
+  assert.ok(paneer.macros.protein >= 20);
 });

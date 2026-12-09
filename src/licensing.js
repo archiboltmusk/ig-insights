@@ -23,6 +23,20 @@ export const BILLING_CONFIG = {
   demoKey: 'IGPRO-DEMO-2026-LOCAL',
 };
 
+export function getLicensingSecurityStatus() {
+  const warnings = [];
+  if (BILLING_CONFIG.provider === 'offline') {
+    warnings.push('Billing provider is set to offline mode.');
+  }
+  if (BILLING_CONFIG.allowDemoKey) {
+    warnings.push('allowDemoKey is enabled (disable before store release).');
+  }
+  return {
+    productionReady: warnings.length === 0,
+    warnings,
+  };
+}
+
 /**
  * Validate a Pro license key against the configured provider.
  * @param {string} rawKey

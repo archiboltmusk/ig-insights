@@ -6,6 +6,12 @@
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+export function getLocalDateKey(now = Date.now()) {
+  const d = new Date(now);
+  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function computePeakAudienceWindow(account = {}, currentSnapshot = null, now = Date.now()) {
   const buckets = new Map();
   let totalWeight = 0;
@@ -117,7 +123,81 @@ export function analyzeCaptionForPa(text = '') {
   if (str.length > 2200) issues.push(`Caption over 2,200 char limit (+${str.length - 2200})`);
   if (tags.length > 30) issues.push(`Too many hashtags (${tags.length}/30)`);
   if (dupes.size > 0) issues.push(`Duplicate hashtags: ${Array.from(dupes).slice(0, 3).join(', ')}`);
+  if (str.length > 900 && !str.includes('\n\n')) issues.push('Law 4 (Say Less): Break dense text into crisp lines');
   return { issues, clean: issues.length === 0 };
+}
+
+export function computeCraftImpactScore(account = {}, state = {}, ownMonitor = null) {
+  const weeklyDone = (state?.weeklyPlan || []).filter((w) => w.done).length;
+  const weeklyTotal = Math.max(1, (state?.weeklyPlan || []).length);
+  const workShipped = Array.isArray(account?.proofOfWorkLog) ? account.proofOfWorkLog.length : 0;
+  const streak = Number(account?.lifeHabits?.streak) || 0;
+  const commentDepth = Number(ownMonitor?.commentDepth) || 0;
+  const er = Number(ownMonitor?.engagementRate) || 0;
+  const coreFans = Object.values(account?.tags || {}).filter((t) => t === 'Core Fan').length;
+
+  const depthPts = commentDepth > 0 ? Math.min(28, commentDepth * 9) : Math.min(16, er * 4);
+  const workPts = Math.min(26, workShipped * 3 + Math.round((weeklyDone / weeklyTotal) * 14));
+  const consistencyPts = Math.min(20, streak * 3 + (workShipped > 0 ? 4 : 0));
+  const peerPts = Math.min(16, Math.round(Math.log2(coreFans + 1) * 4));
+  return Math.max(5, Math.min(99, Math.round(10 + depthPts + workPts + consistencyPts + peerPts)));
+}
+
+export function detectEmptyReach(metrics = {}) {
+  const followers = Number(metrics.followers) || 0;
+  const er = Number(metrics.er) || 0;
+  const medianEr = Number(metrics.medianEr) || er;
+  const commentDepth = Number(metrics.commentDepth) || 0;
+  const reasons = [];
+  if (followers >= 10000 && commentDepth > 0 && commentDepth < 0.5) {
+    reasons.push('High follower count with shallow comment depth (<0.5%)');
+  }
+  if (medianEr > 0 && er > medianEr * 2.2) {
+    reasons.push('Spike-driven ER (one viral outlier masks weak baseline)');
+  }
+  return {
+    isEmptyReach: reasons.length > 0,
+    reasons,
+    verdict: reasons.length > 0
+      ? 'Vanity Reach Alert — fame comes from consistent craft, not passive follower count'
+      : 'Grounded Reach — engagement aligns with real work',
+  };
+}
+
+export function evaluate48LawsStrategy(account = {}, state = {}, ctx = {}) {
+  const caption = String(state?.captionDraft || '');
+  const prRisks = Number(ctx.prRiskCount) || 0;
+  const offHours = Number(ctx.offHoursCount) || 0;
+  const todayKey = getLocalDateKey(ctx.now || Date.now());
+  const todayWorks = (account?.proofOfWorkLog || []).filter((w) => getLocalDateKey(w.at) === todayKey).length;
+  return [
+    {
+      law: 'Law 4 · Say Less Than Necessary',
+      status: caption.length > 900 && !caption.includes('\n\n') ? 'warn' : 'ok',
+      advice: caption.length > 900 && !caption.includes('\n\n')
+        ? 'Trim your draft—concise clarity commands more authority than over-explaining.'
+        : 'Keep captions crisp, intentional, and free of defensive disclaimers.',
+    },
+    {
+      law: 'Law 5 · Guard Your Reputation',
+      status: prRisks > 0 || offHours > 0 ? 'warn' : 'ok',
+      advice: prRisks > 0
+        ? `Clear ${prRisks} PR-risk association(s) immediately; reputation is your primary moat.`
+        : 'Public associations and like-history are clean.',
+    },
+    {
+      law: 'Law 9 · Win Through Actions, Never Argument',
+      status: 'ok',
+      advice: 'Never debate critics in comment threads—answer by shipping undeniable work.',
+    },
+    {
+      law: 'Law 16 · Use Absence to Increase Respect',
+      status: todayWorks > 2 ? 'warn' : 'ok',
+      advice: todayWorks > 2
+        ? 'Avoid flooding feeds—scarcity and high craft make every release an event.'
+        : 'Publish only worthy work; protect deep offline focus.',
+    },
+  ];
 }
 
 export function computePersonalPaBrief(account = {}, state = {}, profileCache = {}, now = Date.now()) {
@@ -175,7 +255,7 @@ export function computePersonalPaBrief(account = {}, state = {}, profileCache = 
   const prScore = Math.max(5, Math.min(99, Math.round(58 + fbPts + ratioPts + Math.min(10, docBoost) - prPenalty)));
 
   // Popularity & Growth Score (0-100)
-  const todayKey = new Date(now).toISOString().slice(0, 10);
+  const todayKey = getLocalDateKey(now);
   const todayActions = Number(state?.activityLog?.[todayKey]) || 0;
   const weeklyDone = (state?.weeklyPlan || []).filter((w) => w.done).length;
   const weeklyTotal = (state?.weeklyPlan || []).length;
@@ -429,11 +509,23 @@ export function computePersonalPaBrief(account = {}, state = {}, profileCache = 
   const topPr = finalPrSuggestions[0];
   const topGrowth = finalGrowthSuggestions[0];
 
+  const craftScore = computeCraftImpactScore(account, state, ownMonitor);
+  const emptyReach = detectEmptyReach({
+    followers: followersCount,
+    er: ownMonitor?.engagementRate ?? 0,
+    medianEr: ownMonitor?.medianEr ?? ownMonitor?.engagementRate ?? 0,
+    commentDepth: ownMonitor?.commentDepth ?? 0,
+  });
+  const law48 = evaluate48LawsStrategy(account, state, { prRiskCount: prRiskSet.size, offHoursCount, now });
+
   return {
     greeting,
     platform,
     prScore,
     popularityScore,
+    craftScore,
+    emptyReach,
+    law48,
     followersCount,
     followingCount,
     curRatio: Number(curRatio.toFixed(2)),
@@ -485,6 +577,8 @@ const FOOD_KB = [
   { match: /\b(devilled?\s*crab|crab)\b/i, name: 'Devilled Crab', priceMin: 650, priceMax: 950, costForTwo: '₹1,800 – ₹2,600', kcal: 480, protein: 28, carbs: 18, fat: 32, allergens: ['Shellfish', 'Dairy', 'Egg', 'Gluten'], nonVeg: true, steps: ['Sauté onion, garlic, and green chilli in butter until golden.', 'Fold in fresh crab meat, Worcestershire sauce, mustard, and a splash of cream.', 'Spoon back into crab shells, top with breadcrumbs & cheese, and broil until golden.', 'Serve hot with lime wedges.'], swap: 'Use Greek yogurt + light mayo and air-fry with panko to cut ~160 kcal.', groceries: ['250g crab meat', '1 onion', '4 cloves garlic', '2 tbsp butter', '1 tsp mustard', '2 tbsp breadcrumbs', '30g cheese', '1 lime'] },
   { match: /\b(khao\s*suey|khau\s*suey|laksa)\b/i, name: 'Khao Suey', priceMin: 520, priceMax: 780, costForTwo: '₹1,500 – ₹2,200', kcal: 620, protein: 26, carbs: 58, fat: 30, allergens: ['Egg', 'Peanuts', 'Gluten'], nonVeg: false, steps: ['Simmer ginger, garlic, turmeric, and curry paste in coconut milk.', 'Add chicken or tofu and simmer 10 minutes.', 'Ladle over boiled noodles and top with egg, peanuts, and lime.'], swap: 'Use light coconut milk and skip fried noodle crunch to save ~220 kcal.', groceries: ['200g noodles', '400ml coconut milk', 'Ginger-garlic paste', 'Turmeric', '150g chicken or tofu', '2 eggs', 'Roasted peanuts', '1 lime'] },
   { match: /\b(sushi|salmon|tuna|avocado\s*roll|maki|sashimi)\b/i, name: 'Sushi Roll (6–8 pcs)', priceMin: 680, priceMax: 1150, costForTwo: '₹2,000 – ₹3,200', kcal: 360, protein: 22, carbs: 44, fat: 10, allergens: ['Fish', 'Soy', 'Sesame'], nonVeg: true, steps: ['Season sushi rice with rice vinegar and salt.', 'Spread on nori with salmon/tuna and avocado.', 'Roll tightly, slice with a wet knife, and serve with soy and wasabi.'], swap: 'Pick brown rice or cucumber wrap and go light on spicy mayo to save ~140 kcal.', groceries: ['1 cup sushi rice', '3 nori sheets', '150g salmon or tuna', '1 avocado', '1 cucumber', 'Rice vinegar', 'Soy sauce'] },
+  { match: /\b(paneer|cottage\s*cheese)\b/i, name: 'Grilled Paneer Tikka', priceMin: 280, priceMax: 480, costForTwo: '₹900 – ₹1,400', kcal: 360, protein: 24, carbs: 12, fat: 24, allergens: ['Dairy'], nonVeg: false, steps: ['Cube 200g paneer and marinate in hung curd, ajwain, turmeric, and chilli.', 'Grill or air-fry 12 min with bell peppers and onions.', 'Finish with chaat masala and lemon.'], swap: 'Use low-fat paneer + mint chutney for 28g protein under 300 kcal.', groceries: ['200g paneer', 'Hung curd', 'Bell pepper', 'Onion', '1 lemon', 'Spices'] },
+  { match: /\b(khichdi|dal|lentil|poha|idli|sambar|sprouts|chana|oats)\b/i, name: 'High-Protein Dal & Grains Bowl', priceMin: 140, priceMax: 280, costForTwo: '₹400 – ₹750', kcal: 340, protein: 18, carbs: 52, fat: 6, allergens: [], nonVeg: false, steps: ['Simmer moong/masoor dal with turmeric and ginger.', 'Temper lightly with cumin and garlic in 1 tsp ghee.', 'Serve warm with steamed rice, idli, or roasted chana salad.'], swap: 'Add 100g boiled sprouts or Greek yogurt to push protein past 28g.', groceries: ['1 cup moong/masoor dal', 'Turmeric & cumin', 'Ginger & garlic', 'Sprouts or curd'] },
   { match: /\b(skewer|kebab|kabab|tikka|bbq\s*chicken|tandoori)\b/i, name: 'BBQ Chicken Skewers', priceMin: 450, priceMax: 720, costForTwo: '₹1,400 – ₹2,000', kcal: 390, protein: 38, carbs: 16, fat: 18, allergens: ['Dairy'], nonVeg: true, steps: ['Marinate chicken in yogurt, smoked paprika, garlic, and lemon 30 min.', 'Thread with peppers and grill or air-fry 12–14 min at 200°C.', 'Serve over warm flatbread with mint chutney.'], swap: 'Use chicken breast + hung curd marinade for a 42g-protein, ~310 kcal plate.', groceries: ['300g boneless chicken', 'Greek yogurt', 'Smoked paprika', '1 lemon', '1 bell pepper', 'Flatbread', 'Coriander'] },
   { match: /\b(mutton|lamb|kosha|curry|rogan|nihari)\b/i, name: 'Spiced Mutton Curry', priceMin: 580, priceMax: 890, costForTwo: '₹1,500 – ₹2,400', kcal: 590, protein: 32, carbs: 14, fat: 44, allergens: [], nonVeg: true, steps: ['Marinate mutton with yogurt, turmeric, and mustard oil.', 'Caramelize sliced onions, add whole spices and mutton.', 'Slow-braise 45–60 min until tender and finish with garam masala.'], swap: 'Trim visible fat and use 1 tbsp mustard oil instead of ghee to cut ~180 kcal.', groceries: ['350g mutton', '3 onions', 'Mustard oil', 'Ginger-garlic paste', 'Yogurt', 'Garam masala'] },
   { match: /\b(chocolate\s*cake|cake|brownie|tiramisu|dessert|pastry|cheesecake)\b/i, name: 'Artisan Chocolate Cake', priceMin: 350, priceMax: 620, costForTwo: '₹900 – ₹1,600', kcal: 460, protein: 6, carbs: 54, fat: 25, allergens: ['Dairy', 'Gluten', 'Egg', 'Nuts'], nonVeg: false, steps: ['Melt 70% dark chocolate with butter.', 'Fold into whisked eggs, sugar, flour, and cocoa.', 'Bake 22–25 min at 175°C, chill, and glaze.'], swap: 'Share 1 slice for two or pair with black coffee (~230 kcal per half).', groceries: ['150g dark chocolate', '100g butter', '2 eggs', '80g sugar', '60g flour', 'Cocoa powder'] },

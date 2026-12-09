@@ -1,20 +1,16 @@
 /**
- * Jarvis Command Palette (Cmd+Shift+J / Ctrl+Shift+J), Browser-Native Voice Mode,
- * 1-Click Compose Box Draft Injector + Live Caption Hygiene Check,
- * and Passive Comment Sentiment Sentinel across all supported social platforms.
+ * Odyssey Jarvis Command Palette (Cmd+Shift+J / Ctrl+Shift+J), Browser-Native Voice Mode,
+ * 1-Click Compose Box Draft Injector + Law 4 Conciseness & Caption Hygiene Check,
+ * and Negation-Aware No-Argument Sentiment Sentinel (Law 9) across all platforms.
  *
  * 100% policy-safe: never automates Follow, Unfollow, Like, DM, or Publish clicks.
  */
 
 (() => {
-  const STORAGE_KEY = 'ig_insights_state_v2';
+  const core = globalThis.__odysseyCore || {};
+  const STORAGE_KEY = core.STORAGE_KEY || 'ig_insights_state_v2';
   const OVERLAY_ID = 'ig-insights-jarvis-overlay';
   const COMPOSE_PILL_ID = 'ig-insights-jarvis-compose-pill';
-
-  const NEGATIVE_KEYWORDS = [
-    'scam', 'fraud', 'fake', 'trash', 'worst', 'cringe', 'unfollow', 'spam', 'bot',
-    'clickbait', 'liar', 'disappointed', 'terrible', 'horrible', 'sellout', 'blocked',
-  ];
 
   function detectPlatform() {
     const h = window.location.hostname.toLowerCase();
@@ -55,37 +51,28 @@
     if (str.length > 2200) issues.push(`Over 2,200 chars (+${str.length - 2200})`);
     if (tags.length > 30) issues.push(`Too many hashtags (${tags.length}/30)`);
     if (dupes.length > 0) issues.push(`Duplicate hashtags: ${dupes.slice(0, 3).join(', ')}`);
+    // Law 4: Always Say Less Than Necessary
+    if (str.length > 900 && !str.includes('\n\n')) {
+      issues.push('Law 4: Dense wall of text — trim or break into crisp lines');
+    }
     return {
       clean: issues.length === 0,
-      summary: issues.length === 0 ? `✓ Hygiene clean (${str.length} chars · ${tags.length} tags)` : `⚠ ${issues.join(' · ')}`,
+      summary: issues.length === 0 ? `✓ Hygiene & Law 4 clean (${str.length} chars · ${tags.length} tags)` : `⚠ ${issues.join(' · ')}`,
     };
   }
 
   function scanVisibleSentiment() {
     const nodes = document.querySelectorAll('article span, [data-testid="tweetText"], .ytd-comment-renderer #content-text, [role="dialog"] span');
-    let hits = 0;
-    let total = 0;
-    const terms = new Set();
+    const comments = [];
     for (let i = 0; i < Math.min(nodes.length, 60); i += 1) {
       const txt = (nodes[i].textContent || '').trim();
-      if (txt.length < 12 || txt.length > 400) continue;
-      total += 1;
-      const low = txt.toLowerCase();
-      let matched = false;
-      for (const kw of NEGATIVE_KEYWORDS) {
-        if (low.includes(kw)) {
-          terms.add(kw);
-          matched = true;
-        }
-      }
-      if (matched) hits += 1;
+      if (txt.length >= 12 && txt.length <= 400) comments.push(txt);
     }
-    return {
-      flagged: hits >= 3 || (total >= 6 && hits / total >= 0.35),
-      hits,
-      total,
-      terms: Array.from(terms).slice(0, 4),
-    };
+    if (typeof core.detectNegationAwareSentiment === 'function') {
+      const res = core.detectNegationAwareSentiment(comments);
+      return { flagged: res.flagged, hits: res.hits, total: res.total, terms: res.matchedTerms.slice(0, 4) };
+    }
+    return { flagged: false, hits: 0, total: comments.length, terms: [] };
   }
 
   function findActiveComposer() {
@@ -98,7 +85,10 @@
     );
   }
 
-  function insertTextIntoComposer(el, text) {
+  function insertText(el, text) {
+    if (typeof core.insertTextIntoComposer === 'function') {
+      return core.insertTextIntoComposer(el, text);
+    }
     if (!el || !text) return false;
     el.focus();
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
@@ -106,19 +96,16 @@
       el.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
-    try {
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, text);
-    } catch {
-      el.textContent = text;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
-    }
+    el.textContent = text;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
     return true;
   }
 
   async function loadJarvisContext() {
     try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
+      const res = typeof core.safeStorageGet === 'function'
+        ? await core.safeStorageGet(STORAGE_KEY)
+        : await chrome.storage.local.get(STORAGE_KEY);
       const state = res[STORAGE_KEY] || {};
       const accounts = Array.isArray(state.accounts) ? state.accounts : [];
       const acc = accounts.find((a) => a.id === state.activeAccountId) || accounts[0] || {};
@@ -164,7 +151,7 @@
     header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;';
     const title = document.createElement('div');
     title.style.cssText = 'font-weight:700;font-size:15px;';
-    title.textContent = `🎩 Jarvis Command Bar · ${ctx.acc.name || 'Creator'} (${ctx.platform.toUpperCase()})`;
+    title.textContent = `🧭 Odyssey Command Bar · ${ctx.acc.name || 'Creator'} (${ctx.platform.toUpperCase()})`;
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.textContent = '✕';
@@ -174,13 +161,13 @@
 
     const statusLine = document.createElement('div');
     statusLine.style.cssText = 'font-size:12px;color:#94a3b8;background:rgba(30,41,59,0.75);padding:10px 12px;border-radius:10px;margin-bottom:12px;line-height:1.5;';
-    statusLine.textContent = `PR: ${ctx.digest.prScore ?? '—'}/100 · Popularity: ${ctx.digest.popularityScore ?? '—'}/100 · ${ctx.queue.length} queued draft(s) · ${ctx.overdue} overdue deal(s)` +
+    statusLine.textContent = `Craft: ${ctx.digest.craftScore ?? '—'}/100 · PR: ${ctx.digest.prScore ?? '—'}/100 · ${ctx.queue.length} queued draft(s) · ${ctx.overdue} overdue deal(s)` +
       (ctx.digest.topPr ? ` · Top PR: ${ctx.digest.topPr}` : '') +
-      (sentiment.flagged ? ` · ⚠ Comment spike detected (${sentiment.terms.join(', ')})` : '');
+      (sentiment.flagged ? ` · 🛡 Law 9 Sentinel: Heated thread (${sentiment.terms.join(', ')}) — win by shipping work, not arguing` : '');
 
     const cmdInput = document.createElement('input');
     cmdInput.type = 'text';
-    cmdInput.placeholder = 'Ask Jarvis: "brief", "inject", "deals", "pa", "hygiene"...';
+    cmdInput.placeholder = 'Ask Odyssey: "brief", "inject", "deals", "pa", "hygiene", "work"...';
     cmdInput.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.3);background:#020617;color:#f8fafc;font-size:13px;margin-bottom:12px;outline:none;';
 
     const feedback = document.createElement('div');
@@ -200,12 +187,42 @@
       return b;
     };
 
-    const briefScript = `PR score is ${ctx.digest.prScore ?? 70} out of 100. Popularity score is ${ctx.digest.popularityScore ?? 50} out of 100. ${ctx.digest.topPr || ''} ${ctx.digest.topGrowth || ''}`;
+    const briefScript = `Odyssey brief. Craft score is ${ctx.digest.craftScore ?? 65} out of 100. PR score is ${ctx.digest.prScore ?? 70} out of 100. ${ctx.digest.topPr || ''} ${ctx.digest.topGrowth || ''}`;
+
+    const runTextCommand = (raw) => {
+      const q = String(raw || '').toLowerCase();
+      if (q.includes('brief') || q.includes('speak')) {
+        speakText(briefScript);
+        feedback.textContent = briefScript;
+      } else if (q.includes('inject') || q.includes('draft')) {
+        const composer = findActiveComposer();
+        if (composer && platformDraft) {
+          insertText(composer, platformDraft);
+          feedback.textContent = `Injected draft. ${analyzeHygieneLocal(platformDraft).summary}`;
+        } else {
+          feedback.textContent = 'Open a post/caption box first, or click Copy in Personal PA.';
+        }
+      } else if (q.includes('hygiene') || q.includes('check')) {
+        const composer = findActiveComposer();
+        const txt = composer ? (composer.value || composer.textContent || '') : platformDraft;
+        feedback.textContent = analyzeHygieneLocal(txt).summary;
+      } else if (q.includes('work')) {
+        const note = cmdInput.value.replace(/^work\s*/i, '').trim() || 'Shipped original work on ' + ctx.platform;
+        core.sendStatePatch?.({ proofOfWork: { title: note, platform: ctx.platform } });
+        feedback.textContent = `Logged Proof of Work: "${note}"`;
+      } else if (q.includes('deal')) {
+        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
+        overlay.remove();
+      } else {
+        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
+        overlay.remove();
+      }
+    };
 
     btnRow.append(
       makeBtn('🔊 Speak Brief', () => {
         const ok = speakText(briefScript);
-        feedback.textContent = ok ? 'Speaking Jarvis briefing…' : 'Speech synthesis unavailable in this browser.';
+        feedback.textContent = ok ? 'Speaking Odyssey briefing…' : 'Speech synthesis unavailable in this browser.';
       }, true),
       makeBtn('🎙 Voice Cmd', () => {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -230,44 +247,18 @@
           feedback.textContent = 'No open compose box found — copied draft to clipboard instead.';
           return;
         }
-        insertTextIntoComposer(composer, platformDraft || 'Ready to ship today!');
+        insertText(composer, platformDraft || 'Ready to ship today!');
         feedback.textContent = analyzeHygieneLocal(platformDraft).summary;
       }),
-      makeBtn('📋 Open Personal PA ↗', () => {
-        chrome.runtime?.sendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
+      makeBtn('📋 Open Odyssey PA ↗', () => {
+        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
         overlay.remove();
       }),
       makeBtn('💼 Brand Deals ↗', () => {
-        chrome.runtime?.sendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
+        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
         overlay.remove();
       })
     );
-
-    const runTextCommand = (raw) => {
-      const q = String(raw || '').toLowerCase();
-      if (q.includes('brief') || q.includes('speak')) {
-        speakText(briefScript);
-        feedback.textContent = briefScript;
-      } else if (q.includes('inject') || q.includes('draft')) {
-        const composer = findActiveComposer();
-        if (composer && platformDraft) {
-          insertTextIntoComposer(composer, platformDraft);
-          feedback.textContent = `Injected draft. ${analyzeHygieneLocal(platformDraft).summary}`;
-        } else {
-          feedback.textContent = 'Open a post/caption box first, or click Copy in Personal PA.';
-        }
-      } else if (q.includes('hygiene') || q.includes('check')) {
-        const composer = findActiveComposer();
-        const txt = composer ? (composer.value || composer.textContent || '') : platformDraft;
-        feedback.textContent = analyzeHygieneLocal(txt).summary;
-      } else if (q.includes('deal')) {
-        chrome.runtime?.sendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
-        overlay.remove();
-      } else {
-        chrome.runtime?.sendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
-        overlay.remove();
-      }
-    };
 
     cmdInput.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') overlay.remove();
@@ -290,7 +281,7 @@
     const pill = document.createElement('button');
     pill.id = COMPOSE_PILL_ID;
     pill.type = 'button';
-    pill.textContent = '🎩 Jarvis Draft + Hygiene';
+    pill.textContent = '🧭 Odyssey Draft + Law 4 Check';
     pill.style.cssText = 'position:fixed;left:18px;bottom:18px;z-index:9998;padding:7px 12px;border-radius:999px;border:1px solid rgba(56,189,248,0.45);background:rgba(15,23,42,0.92);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
     pill.addEventListener('click', async () => {
       const ctx = await loadJarvisContext();
@@ -298,7 +289,7 @@
       const draft = top ? extractPlatformSection(top.pack, ctx.platform) : (ctx.state.captionDraft || '');
       const target = findActiveComposer();
       if (target && draft) {
-        insertTextIntoComposer(target, draft);
+        insertText(target, draft);
         const h = analyzeHygieneLocal(draft);
         pill.textContent = h.clean ? '✓ Draft Injected (Clean)' : `⚠ ${h.summary}`;
       } else {
@@ -315,7 +306,7 @@
     }
   });
 
-  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  if (core.isExtAlive?.() && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg?.type === 'TOGGLE_JARVIS_PALETTE') {
         toggleJarvisOverlay();

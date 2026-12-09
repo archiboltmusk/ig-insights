@@ -1,11 +1,16 @@
 /**
- * Passive multi-platform Social PA DOM monitor for X, LinkedIn, YouTube, TikTok, and Threads.
+ * Passive multi-platform Odyssey Social PA DOM monitor for X, LinkedIn, YouTube, TikTok, and Threads.
  * Strictly reads already-rendered DOM elements — never accesses cookies, never calls private APIs,
  * and never performs automated follow, unfollow, like, or DM actions.
+ *
+ * Routes state updates through background.js's serialized updateState() queue to prevent race conditions.
  */
 
 (() => {
-  const STORAGE_KEY = 'ig_insights_state_v2';
+  const core = globalThis.__odysseyCore || {};
+  const STORAGE_KEY = core.STORAGE_KEY || 'ig_insights_state_v2';
+  let lastSyncedKey = '';
+  let lastSyncedAt = 0;
 
   function detectPlatform() {
     const h = window.location.hostname.toLowerCase();
@@ -28,8 +33,43 @@
     return Math.round(num * mult);
   }
 
+  function extractFromSelectors(selectors) {
+    for (const sel of selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const txt = el.getAttribute('aria-label') || el.textContent || '';
+        const val = parseCompact(txt);
+        if (val !== null) return val;
+      } catch {}
+    }
+    return null;
+  }
+
   function extractPlatformStats(platform) {
-    const text = (document.body?.innerText || '').slice(0, 6000).replace(/\s+/g, ' ');
+    // 1. Prefer semantic DOM selectors (independent of bio length or localization)
+    if (platform === 'x') {
+      const followers = extractFromSelectors(['a[href$="/verified_followers"]', 'a[href$="/followers"]']);
+      const following = extractFromSelectors(['a[href$="/following"]']);
+      if (followers !== null) {
+        return { followers, following, ratio: following ? followers / Math.max(1, following) : null };
+      }
+    }
+    if (platform === 'youtube') {
+      const followers = extractFromSelectors(['#subscriber-count', 'yt-content-metadata-view-model']);
+      if (followers !== null) return { followers, following: null, ratio: null };
+    }
+    if (platform === 'tiktok') {
+      const followers = extractFromSelectors(['[data-e2e="followers-count"]']);
+      const following = extractFromSelectors(['[data-e2e="following-count"]']);
+      if (followers !== null) {
+        return { followers, following, ratio: following ? followers / Math.max(1, following) : null };
+      }
+    }
+
+    // 2. Fallback to full header/main text (no 6,000-char cutoff)
+    const rootEl = document.querySelector('main') || document.body;
+    const text = (rootEl?.innerText || '').slice(0, 24000).replace(/\s+/g, ' ');
     if (platform === 'x') {
       const fg = text.match(/([\d.,]+\s*[KMB]?)\s+Following\b/i);
       const fl = text.match(/([\d.,]+\s*[KMB]?)\s+Followers?\b/i);
@@ -65,22 +105,23 @@
   }
 
   function renderPaPill(platform, stats) {
-    if (!stats || document.getElementById('ig-insights-social-pa-pill')) return;
+    if (!stats || !document.body) return;
     const labels = { x: 'X', linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', threads: 'Threads' };
-    const pill = document.createElement('button');
-    pill.id = 'ig-insights-social-pa-pill';
-    pill.type = 'button';
-    pill.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9998;padding:8px 13px;border-radius:999px;border:1px solid rgba(61,214,181,0.45);background:rgba(15,23,42,0.92);backdrop-filter:blur(12px);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+    let pill = document.getElementById('ig-insights-social-pa-pill');
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'ig-insights-social-pa-pill';
+      pill.type = 'button';
+      pill.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9998;padding:8px 13px;border-radius:999px;border:1px solid rgba(61,214,181,0.45);background:rgba(15,23,42,0.92);backdrop-filter:blur(12px);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+      pill.title = 'Open Odyssey Personal PA Briefing';
+      pill.addEventListener('click', () => {
+        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
+      });
+      document.body.appendChild(pill);
+    }
     const fStr = stats.followers !== null ? stats.followers.toLocaleString() : '—';
     const rStr = stats.ratio !== null ? ` · ${stats.ratio.toFixed(1)}x` : '';
-    pill.textContent = `🎩 ${labels[platform] || platform} PA: ${fStr}${rStr} ↗`;
-    pill.title = 'Open Personal PA Briefing';
-    pill.addEventListener('click', () => {
-      try {
-        chrome.runtime.sendMessage({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
-      } catch {}
-    });
-    document.body.appendChild(pill);
+    pill.textContent = `🧭 ${labels[platform] || platform} PA: ${fStr}${rStr} ↗`;
   }
 
   async function syncPassiveSnapshot() {
@@ -90,36 +131,29 @@
     if (!stats) return;
     renderPaPill(platform, stats);
 
-    try {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const cur = res[STORAGE_KEY];
-      if (!cur || !Array.isArray(cur.accounts)) return;
-      const acc = cur.accounts.find((a) => a.platform === platform)
-        || cur.accounts.find((a) => a.id === cur.activeAccountId)
-        || cur.accounts[0];
-      if (!acc) return;
+    const key = `${platform}:${stats.followers}:${stats.following}`;
+    if (key === lastSyncedKey && Date.now() - lastSyncedAt < 10 * 60 * 1000) return;
 
-      const prev = acc.ownMonitor;
-      const changed = !prev
-        || prev.followers !== stats.followers
-        || prev.following !== stats.following
-        || (Date.now() - (prev.updatedAt || 0) > 10 * 60 * 1000);
-      if (!changed) return;
-
-      if (acc.platform === platform || cur.accounts.length === 1) {
-        acc.ownMonitor = {
-          ...(acc.ownMonitor || {}),
-          followers: stats.followers,
-          following: stats.following,
-          ratio: stats.ratio,
-          updatedAt: Date.now(),
-        };
+    if (typeof core.sendStatePatch === 'function') {
+      const ok = await core.sendStatePatch({
+        platform,
+        ownMonitor: stats,
+        lastMonitoredAt: Date.now(),
+      });
+      if (ok) {
+        lastSyncedKey = key;
+        lastSyncedAt = Date.now();
       }
-      acc.lastMonitoredAt = Date.now();
-      await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-    } catch {
-      // ignore
+      return;
     }
+
+    try {
+      const res = await core.safeStorageGet?.(STORAGE_KEY);
+      if (res?.[STORAGE_KEY]) {
+        lastSyncedKey = key;
+        lastSyncedAt = Date.now();
+      }
+    } catch {}
   }
 
   let timer = null;

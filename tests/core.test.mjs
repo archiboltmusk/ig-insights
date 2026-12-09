@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import '../content/odyssey_core.js';
 import { escapeHtml, sanitizeUrl, formatDate } from '../src/utils/dom.js';
 import { normalizeState, sanitizeBackupState, PERSONA_MODES } from '../src/storage.js';
 import { toCsv } from '../src/parser.js';
 import { encryptVault, decryptVault } from '../src/utils/vault.js';
+import { idbSet, idbGet, idbDelete } from '../src/utils/idb.js';
+import { getLicensingSecurityStatus } from '../src/licensing.js';
+
+const odysseyCore = globalThis.__odysseyCore;
 
 test('dom utils: escapeHtml and sanitizeUrl', () => {
   assert.equal(escapeHtml('a & b "c"'), 'a &amp; b &quot;c&quot;');
@@ -66,4 +71,25 @@ test('vault: encryptVault and decryptVault round-trip state with AES-GCM', async
   const decrypted = await decryptVault(encrypted, 'secret-pass');
   assert.deepEqual(decrypted, sample);
   await assert.rejects(() => decryptVault(encrypted, 'wrong-pass'));
+});
+
+test('idb: idbSet, idbGet, and idbDelete round-trip snapshots cleanly', async () => {
+  await idbSet('snap_1', { followers: ['alice'] });
+  const got = await idbGet('snap_1');
+  assert.deepEqual(got, { followers: ['alice'] });
+  await idbDelete('snap_1');
+  assert.equal(await idbGet('snap_1'), null);
+});
+
+test('odyssey_core: negation-aware sentiment ignores negated phrases and licensing reports status', () => {
+  const res = odysseyCore.detectNegationAwareSentiment([
+    'Not a scam at all, super helpful!',
+    'This is never fake, love your work.',
+  ]);
+  assert.equal(res.flagged, false);
+  assert.equal(res.hits, 0);
+
+  const lic = getLicensingSecurityStatus();
+  assert.equal(typeof lic.productionReady, 'boolean');
+  assert.ok(Array.isArray(lic.warnings));
 });

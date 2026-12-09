@@ -24,15 +24,15 @@ export async function generateCreatorCopy(topic, apiKey = '', context = {}) {
     savedTags ? `Preferred hashtag pool: ${savedTags}` : '',
   ].filter(Boolean).join('\n');
 
-  const prompt = `You are an Instagram growth strategist for small creators.
+  const prompt = `You are Odyssey, a work-first creator strategist (famous by craft, not follower vanity; Law 4 conciseness).
 Topic: "${cleanTopic}"
 ${contextLines ? `${contextLines}\n` : ''}Return:
-1) 3 punchy 3-second Reel hooks
-2) A short engaging caption (2-3 lines + CTA)
+1) 3 punchy 3-second Reel hooks grounded in real work
+2) A concise, high-signal caption (2-3 lines + genuine question)
 3) 8 relevant hashtags
-Keep it concise and ready to paste.`;
+Keep it crisp and ready to paste.`;
 
-  // 1. Try Chrome Built-in AI (LanguageModel / window.ai)
+  // 1. Try Chrome Built-in AI Suite (LanguageModel / Writer / Gemini Nano)
   try {
     const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
     if (lm && typeof lm.create === 'function') {
@@ -40,6 +40,14 @@ Keep it concise and ready to paste.`;
       const text = await session.prompt(prompt);
       if (text && text.trim()) {
         return { source: 'Chrome Built-In AI', text: text.trim() };
+      }
+    }
+    const writer = globalThis.Writer || globalThis.ai?.writer;
+    if (writer && typeof writer.create === 'function') {
+      const session = await writer.create({ tone: 'neutral', length: 'short' });
+      const text = await session.write(prompt);
+      if (text && text.trim()) {
+        return { source: 'Chrome Built-In Writer AI', text: text.trim() };
       }
     }
   } catch {

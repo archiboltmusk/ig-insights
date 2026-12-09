@@ -34,6 +34,8 @@ const DEFAULT_ACCOUNT = {
   savedProfiles: [],
   doneUnfollowed: [],
   jarvisQueue: [],
+  proofOfWorkLog: [],
+  wellnessLog: { date: '', completed: [] },
 };
 
 const DEFAULT_DESKTOP_PREFS = {
@@ -169,6 +171,8 @@ export function normalizeState(raw) {
         lastMonitoredAt: Number(acc.lastMonitoredAt) || 0,
         paDigest: acc.paDigest && typeof acc.paDigest === 'object' ? acc.paDigest : null,
         jarvisQueue: Array.isArray(acc.jarvisQueue) ? acc.jarvisQueue : [],
+        proofOfWorkLog: Array.isArray(acc.proofOfWorkLog) ? acc.proofOfWorkLog.slice(0, 100) : [],
+        wellnessLog: acc.wellnessLog && typeof acc.wellnessLog === 'object' ? acc.wellnessLog : { date: '', completed: [] },
       }))
     : [structuredClone(DEFAULT_ACCOUNT)];
 
@@ -214,7 +218,7 @@ export function normalizeState(raw) {
       autoDraftTopics: Array.isArray(raw.jarvisPrefs?.autoDraftTopics)
         ? raw.jarvisPrefs.autoDraftTopics
         : ['Creator growth workflow', 'Behind-the-scenes lessons', 'Quick actionable tip'],
-      webhookUrl: typeof raw.jarvisPrefs?.webhookUrl === 'string' ? raw.jarvisPrefs.webhookUrl : '',
+      webhookUrl: typeof raw.jarvisPrefs?.webhookUrl === 'string' && /^https:\/\//i.test(raw.jarvisPrefs.webhookUrl.trim()) ? raw.jarvisPrefs.webhookUrl.trim() : '',
       lastBriefDate: typeof raw.jarvisPrefs?.lastBriefDate === 'string' ? raw.jarvisPrefs.lastBriefDate : '',
       lastBackupAt: Number(raw.jarvisPrefs?.lastBackupAt) || 0,
       lastWebhookAt: Number(raw.jarvisPrefs?.lastWebhookAt) || 0,

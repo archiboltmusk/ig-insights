@@ -1,11 +1,11 @@
-# Social PA & IG Insights — Jarvis Creator Suite (v17.0.0)
+# Social PA & IG Insights — Jarvis Creator Suite (v18.0.0)
 
 [![CI](https://github.com/archiboltmusk/ig-insights/actions/workflows/ci.yml/badge.svg)](https://github.com/archiboltmusk/ig-insights/actions/workflows/ci.yml)
 
 **Social PA & IG Insights** is a **100% local, policy-compliant Chrome Manifest V3 extension** designed to level up every part of your Instagram game — combining **On-Page Profile & ER Audits**, **Food & Place Intel (`🍽 Food` + `#/food`)**, a **3-Tab Creator Studio (`Alt+I`)**, **Jarvis Autonomous PA (`Cmd+Shift+J`)**, **Brand-Safety / PR Risk Guards**, and **Meta-Export Unfollower Tracking** with zero OAuth logins, zero external servers, and zero automated bot actions.
 
 🌐 **Website:** https://archiboltmusk.github.io/ig-insights/ *(enable GitHub Pages from `main` → `/docs`)*  
-📦 **Direct Download:** [`dist/ig-insights-v17.0.0-chromium.zip`](dist/ig-insights-v17.0.0-chromium.zip) · 🦊 [`dist/ig-insights-v17.0.0-firefox.zip`](dist/ig-insights-v17.0.0-firefox.zip)
+📦 **Direct Download:** [`dist/ig-insights-v18.0.0-chromium.zip`](dist/ig-insights-v18.0.0-chromium.zip) · 🦊 [`dist/ig-insights-v18.0.0-firefox.zip`](dist/ig-insights-v18.0.0-firefox.zip)
 
 ---
 
@@ -20,7 +20,7 @@
 ---
 
 ## Quick Installation (Chrome / Edge / Brave)
-1. Download [`dist/ig-insights-v17.0.0-chromium.zip`](dist/ig-insights-v17.0.0-chromium.zip) and unzip it (or clone this repo).
+1. Download [`dist/ig-insights-v18.0.0-chromium.zip`](dist/ig-insights-v18.0.0-chromium.zip) and unzip it (or clone this repo).
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select the folder containing `manifest.json`.
@@ -41,7 +41,7 @@
 ## Development, Tests & Packaging
 ```bash
 npm test    # Syntax checks + 23 ESM unit tests + 9 PR/Intel regression tests
-npm run build   # Builds dist/ig-insights-v17.0.0-chromium.zip & dist/ig-insights-v17.0.0-firefox.zip
+npm run build   # Builds dist/ig-insights-v18.0.0-chromium.zip & dist/ig-insights-v18.0.0-firefox.zip
 ```
 
 ## Privacy & Policy Compliance

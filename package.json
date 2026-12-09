@@ -1,9 +1,9 @@
 {
   "name": "ig-insights",
-  "version": "17.0.0",
+  "version": "18.0.0",
   "type": "module",
   "private": true,
-  "description": "Jarvis-style Social PA & IG Insights Chrome MV3 extension for Instagram PR, growth autopilot, brand deal CRM, and desktop toolkit.",
+  "description": "Odyssey — Work-first Craft & Social PA extension: 48 Laws strategy, Clean/Fit/Active OS, PR guard, and local IG insights.",
   "scripts": {
     "lint": "for f in background.js popup.js content/*.js src/*.js src/utils/*.js src/components/*.js src/views/*.js scripts/*.mjs tests/*.mjs; do node --check \"$f\" || exit 1; done",
     "test": "npm run lint && node --test tests/core.test.mjs tests/ai-licensing.test.mjs tests/views.test.mjs tests/pa.test.mjs tests/jarvis.test.mjs tests/dom.test.mjs && node tests/intel.test.cjs",

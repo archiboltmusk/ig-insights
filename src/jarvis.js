@@ -98,10 +98,12 @@ export function computeDynamicRateCard(account = {}, brief = null, opts = {}) {
   const viewComponent = avgViews > 0 ? avgViews * 0.025 : 0;
   const followerComponent = Math.max(1000, followers) * 0.015 * erMultiplier;
   const usageMult = opts.usageRights ? 1.4 : 1;
+  const workValueScore = Math.max(10, Math.min(100, Math.round((erMultiplier * 35) + ((brief?.craftScore ?? 50) * 0.45) + ((brief?.prScore ?? 70) * 0.2))));
   const base = Math.max(75, Math.round(((followerComponent + viewComponent) * prTrustMult * usageMult) / 10) * 10);
   return {
     followers,
     engagementRate: Number(er.toFixed(2)),
+    workValueScore,
     reelRate: base,
     reelMaxRate: Math.round((base * 1.5) / 10) * 10,
     storySetRate: Math.round((base * 0.45) / 10) * 10,
@@ -209,11 +211,18 @@ export function buildMorningJarvisBrief(account = {}, state = {}, profileCache =
     queueCount > 0 ? `${queueCount} pre-drafted pack(s) queued` : null,
   ].filter(Boolean).join(' · ');
 
+  const socialPrompts = [
+    'Message 1 real friend to meet for a walk or coffee today.',
+    'Leave 3 genuinely helpful comments on peers’ original work.',
+    'Share 1 behind-the-scenes lesson from real craft—skip vanity metrics.',
+  ];
+  const realWorldSocialPrompt = socialPrompts[new Date(now).getDay() % socialPrompts.length];
+
   const spokenScript = [
-    `${brief.greeting}. Here is your Social PA briefing for ${account.name || 'your main account'}.`,
-    `Your PR reputation score is ${brief.prScore} out of 100, and your popularity momentum is ${brief.popularityScore} out of 100.`,
+    `${brief.greeting}. Here is your Odyssey briefing for ${account.name || 'your main account'}.`,
+    `Your craft impact score is ${brief.craftScore} out of 100, and your PR reputation score is ${brief.prScore} out of 100.`,
     `Top PR priority: ${topPr}.`,
-    `Top growth move: ${topGrowth}.`,
+    `Top craft move: ${topGrowth}.`,
     dealFollowUps.length > 0 ? `You have ${dealFollowUps.length} brand deal follow-up${dealFollowUps.length > 1 ? 's' : ''} drafted and ready.` : '',
     vipNudges.length > 0 ? `${vipNudges.length} VIP creator peer${vipNudges.length > 1 ? 's' : ''} haven't heard from you in over two weeks.` : '',
     queueCount > 0 ? `You have ${queueCount} pre-generated multi-platform content pack${queueCount > 1 ? 's' : ''} ready to inject.` : '',
@@ -226,6 +235,7 @@ export function buildMorningJarvisBrief(account = {}, state = {}, profileCache =
     rateCard,
     queueCount,
     urgentCount,
+    realWorldSocialPrompt,
     notificationTitle,
     notificationBody,
     spokenScript,

@@ -7,7 +7,7 @@
  */
 
 import { loadState, updateState, STORAGE_KEY } from './src/storage.js';
-import { computePersonalPaBrief } from './src/pa.js';
+import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
 import { generateCrossPlatformPack } from './src/ai.js';
 import { buildMorningJarvisBrief, formatWebhookPayload } from './src/jarvis.js';
 
@@ -87,6 +87,7 @@ async function runDailyLocalSweep() {
           updatedAt: now,
           prScore: brief.prScore,
           popularityScore: brief.popularityScore,
+          craftScore: brief.craftScore,
           topPr: brief.prSuggestions?.[0]?.title || '',
           topGrowth: brief.growthSuggestions?.[0]?.title || '',
         };
@@ -135,7 +136,7 @@ async function runJarvisAutopilot(forceNotify = false) {
     }
 
     const now = Date.now();
-    const todayStr = new Date(now).toISOString().slice(0, 10);
+    const todayStr = getLocalDateKey(now);
     const curHour = new Date(now).getHours();
     const briefHour = Number.isFinite(Number(state.jarvisPrefs?.morningBriefHour)) ? Number(state.jarvisPrefs.morningBriefHour) : 9;
     const shouldNotify = Boolean(
@@ -306,12 +307,46 @@ if (chrome.commands?.onCommand) {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'OPEN_ROUTE' && msg.path) {
     chrome.tabs.create({ url: chrome.runtime.getURL(msg.path) });
   } else if (msg?.type === 'JARVIS_BRIEF_NOW') {
     runJarvisAutopilot(true);
   } else if (msg?.type === 'SCHEDULE_EXPORT_REMINDER') {
     chrome.alarms.create(EXPORT_READY_ALARM, { delayInMinutes: Number(msg.minutes) || 15 });
+  } else if (msg?.type === 'ODYSSEY_STATE_PATCH' && msg.patch && typeof msg.patch === 'object') {
+    updateState((draft) => {
+      const patch = msg.patch;
+      const accs = Array.isArray(draft.accounts) ? draft.accounts : [];
+      const target = (patch.platform && accs.find((a) => a.platform === patch.platform))
+        || accs.find((a) => a.id === draft.activeAccountId)
+        || accs[0];
+      if (!target) return false;
+      if (patch.ownMonitor && (target.platform === patch.platform || accs.length === 1)) {
+        target.ownMonitor = { ...(target.ownMonitor || {}), ...patch.ownMonitor, updatedAt: Date.now() };
+      }
+      if (patch.lastMonitoredAt) {
+        target.lastMonitoredAt = Number(patch.lastMonitoredAt) || Date.now();
+      }
+      if (patch.proofOfWork && typeof patch.proofOfWork === 'object') {
+        target.proofOfWorkLog = Array.isArray(target.proofOfWorkLog) ? target.proofOfWorkLog : [];
+        target.proofOfWorkLog.unshift({ ...patch.proofOfWork, at: Date.now() });
+        target.proofOfWorkLog = target.proofOfWorkLog.slice(0, 100);
+      }
+      if (patch.wellnessCheck && typeof patch.wellnessCheck === 'string') {
+        const today = getLocalDateKey(Date.now());
+        const wl = target.wellnessLog && target.wellnessLog.date === today
+          ? target.wellnessLog
+          : { date: today, completed: [] };
+        if (!wl.completed.includes(patch.wellnessCheck)) wl.completed.push(patch.wellnessCheck);
+        target.wellnessLog = wl;
+      }
+      return true;
+    }).then((next) => {
+      sendResponse({ ok: true, state: next });
+    }).catch(() => {
+      sendResponse({ ok: false });
+    });
+    return true;
   }
 });

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Social PA & IG Insights — Jarvis Suite",
-  "version": "17.0.0",
-  "description": "Local Instagram audit, 9-tile grid planner, PR risk guard, unfollower tracker & Jarvis PA (Cmd+Shift+J). Zero cookies or servers.",
+  "name": "Odyssey — Craft & Social PA",
+  "version": "18.0.0",
+  "description": "Odyssey: Work-first Social PA, 48 Laws strategy, Clean/Fit/Active habits, PR guard & local IG insights. Zero cookies or servers.",
   "permissions": [
     "storage",
     "alarms",
@@ -20,14 +20,20 @@
         "default": "Ctrl+Shift+J",
         "mac": "Command+Shift+J"
       },
-      "description": "Open Jarvis Command Palette & Voice Briefing"
+      "description": "Open Odyssey Jarvis Command Palette & Voice Briefing"
     }
   },
   "content_scripts": [
     {
       "matches": ["https://www.instagram.com/*"],
       "css": ["content/ig_enhance.css"],
-      "js": ["content/selectors.js", "content/focus_and_zen.js", "content/ig_enhance.js", "content/jarvis_command.js"],
+      "js": [
+        "content/odyssey_core.js",
+        "content/selectors.js",
+        "content/focus_and_zen.js",
+        "content/ig_enhance.js",
+        "content/jarvis_command.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -40,13 +46,13 @@
         "https://www.tiktok.com/*",
         "https://www.threads.net/*"
       ],
-      "js": ["content/social_monitor.js", "content/jarvis_command.js"],
+      "js": ["content/odyssey_core.js", "content/social_monitor.js", "content/jarvis_command.js"],
       "run_at": "document_idle"
     }
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Social PA & IG Insights",
+    "default_title": "Odyssey — Craft & Social PA",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

@@ -1,5 +1,5 @@
 import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
-import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAudienceWindow, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
+import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAudienceWindow, getLocalDateKey, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 
@@ -56,7 +56,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
   return `
     <div class="page-header">
       <div>
-        <h1 class="page-title">🎩 Jarvis Personal PA (${escapeHtml(account.name)}) <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(platLabel)}</span></h1>
+        <h1 class="page-title">🧭 Odyssey Craft &amp; Social PA (${escapeHtml(account.name)}) <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(platLabel)}</span></h1>
         <p class="page-subtitle">
           ${escapeHtml(brief.greeting)} · Press <code>Cmd+Shift+J</code> anywhere on social media ·
           <span style="color:${brief.lastMonitoredAt ? '#30d158' : 'var(--text-muted)'};">
@@ -101,14 +101,14 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         <div class="stat-delta">${brief.prRiskCount} PR risks · ${brief.coldOneWayCount} cold one-way</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Popularity Momentum</div>
-        <div class="stat-value" style="color:${brief.popularityScore >= 70 ? 'var(--success)' : 'var(--accent)'};">${brief.popularityScore}/100</div>
-        <div class="stat-delta">${brief.fansCount} inbound fans · ${brief.followBackPct}% follow-back</div>
+        <div class="stat-label">Craft &amp; Impact Score</div>
+        <div class="stat-value" style="color:${brief.craftScore >= 70 ? 'var(--success)' : 'var(--accent)'};">${brief.craftScore ?? brief.popularityScore}/100</div>
+        <div class="stat-delta">${(account.proofOfWorkLog || []).length} works shipped · ${escapeHtml(brief.emptyReach?.isEmptyReach ? '⚠ Empty Reach' : 'Grounded')}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Dynamic Rate Card (${escapeHtml(jb.rateCard.tierLabel)})</div>
+        <div class="stat-label">Value Rate Card (${escapeHtml(jb.rateCard.tierLabel)})</div>
         <div class="stat-value">$${jb.rateCard.reelRate.toLocaleString()}</div>
-        <div class="stat-delta">Story $${jb.rateCard.storySetRate.toLocaleString()} · Bundle $${jb.rateCard.crossPlatformBundle.toLocaleString()}</div>
+        <div class="stat-delta">Work Value ${jb.rateCard.workValueScore ?? 65}/100 · Story $${jb.rateCard.storySetRate.toLocaleString()}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Autopilot Queue</div>
@@ -139,6 +139,22 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         <textarea id="pa-plan-output" class="input" rows="8" readonly style="width:100%; font-family:inherit;">${escapeHtml(aiStrategy)}</textarea>
       </div>
     ` : ''}
+
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <strong>⚖️ 48 Laws Strategic Guardrails &amp; Real-World Mission</strong>
+        <span class="policy-pill">Famous by Work · Not Follower Vanity</span>
+      </div>
+      <div class="user-meta" style="margin-bottom:10px;">🤝 <strong>Today’s Real-World Social Move:</strong> ${escapeHtml(jb.realWorldSocialPrompt || 'Leave 3 thoughtful comments on peers’ original work.')}</div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
+        ${(brief.law48 || []).map((l) => `
+          <div class="stat-card" style="padding:10px; border-color:${l.status === 'warn' ? 'var(--warning)' : 'var(--border)'};">
+            <div class="stat-label" style="color:${l.status === 'warn' ? 'var(--warning)' : 'var(--success)'};">${escapeHtml(l.law)}</div>
+            <div class="user-meta" style="margin-top:4px;">${escapeHtml(l.advice)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
 
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:20px;">
       <div class="card">
@@ -376,7 +392,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     </div>
 
     ${(() => {
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = getLocalDateKey();
       const lh = account.lifeHabits || {};
       const completed = lh.date === todayKey && Array.isArray(lh.completed) ? lh.completed : [];
       const streak = Number(lh.streak) || 0;
@@ -471,7 +487,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         : followersCount >= 1000
           ? { name: '1K–10K Breakout', missions: ['Warm up 5 Core Fans 15m before posting', 'Publish 1 save-worthy Carousel or Reel', 'Pitch 1 UGC / Gifted-to-Paid brand collab'] }
           : { name: '0–1K Foundation', missions: ['Leave 5 thoughtful comments on niche peers', 'Optimize your 3-Second Bio in Alt+I Studio', 'Save 2 winning hooks to your Swipe Vault'] };
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = getLocalDateKey();
       const dm = account.dailyMissions || {};
       const doneMissions = dm.date === todayKey && Array.isArray(dm.completed) ? dm.completed : [];
       const coreFans = Object.values(account.tags || {}).filter((t) => t === 'Core Fan').length;
@@ -583,7 +599,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     chk.addEventListener('change', async () => {
       const idx = Number(chk.dataset.midx);
       if (!Number.isFinite(idx)) return;
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = getLocalDateKey();
       const prev = account.dailyMissions || {};
       let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
       if (chk.checked && !completed.includes(idx)) completed.push(idx);
@@ -598,7 +614,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     chk.addEventListener('change', async () => {
       const key = chk.dataset.habit;
       if (!key) return;
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = getLocalDateKey();
       const prev = account.lifeHabits || {};
       let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
       if (chk.checked && !completed.includes(key)) completed.push(key);
@@ -606,7 +622,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       let streak = Number(prev.streak) || 0;
       let lastCompletedDate = prev.lastCompletedDate || '';
       if (completed.length === 6 && lastCompletedDate !== todayKey) {
-        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const yesterday = getLocalDateKey(Date.now() - 86400000);
         streak = lastCompletedDate === yesterday ? streak + 1 : 1;
         lastCompletedDate = todayKey;
       }
