@@ -3,6 +3,7 @@ import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAu
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 import { TRUTH_PERSONAS, deliverBrutalTruth, getDayOneChecklist } from '../truth_engine.js';
+import '../../content/raga_engine.js';
 
 function formatRelativeTime(ts) {
   if (!ts) return 'Not yet synced';
@@ -53,8 +54,12 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
   const platLabel = PLATFORM_LABELS[brief.platform] || brief.platform.toUpperCase();
   const queue = (account.jarvisQueue || []).filter((q) => !q.used);
   const playbook = buildPrDeescalationPlaybook(account.name || 'creator');
-  const oPrefs = state.odysseyPrefs || { truthPersona: 'eddie', jargonFree: true, signalFirewall: true, tmdbApiKey: '', customDirectoryUrl: '', customDirectoryKey: '' };
+  const oPrefs = state.odysseyPrefs || { truthPersona: 'eddie', jargonFree: true, signalFirewall: true, ragaAuto: false, ragaVolume: 0.18, ragaMode: 'alap', ragaOverride: 'auto', tmdbApiKey: '', customDirectoryUrl: '', customDirectoryKey: '' };
   const curHour = new Date().getHours();
+  const ragaApi = globalThis.__odysseyRaga;
+  const ragaList = ragaApi?.PRAHAR_RAGAS || [];
+  const activeRaga = ragaApi?.getPraharRaga?.(curHour, oPrefs.ragaOverride || 'auto') || { id: 'ahir_bhairav', name: 'Raga Ahir Bhairav', prahar: 'Prahar', mood: 'Focus' };
+  const ragaPlaying = Boolean(ragaApi?.isRagaPlaying?.());
   const truthSituation = (curHour >= 23 || curHour < 4)
     ? 'late_night_scroll'
     : (brief.coldOneWayCount > 0 ? 'not_following_back' : 'first_run_day1');
@@ -117,6 +122,33 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
             <div class="user-meta">Collapse low-value celebrity, gossip, and distraction accounts behind a monochrome veil.</div>
           </div>
           <input type="checkbox" id="odyssey-firewall-toggle" ${oPrefs.signalFirewall !== false ? 'checked' : ''}>
+        </div>
+        <div class="user-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <div class="username">🎵 Prahar Raga &amp; Focus Audio (${escapeHtml(activeRaga.name)})</div>
+              <div class="user-meta">${escapeHtml(activeRaga.prahar)} · ${escapeHtml(activeRaga.mood)} · 100% local Tanpura &amp; Alap</div>
+            </div>
+            <button id="odyssey-raga-toggle-btn" type="button" class="btn btn-sm ${ragaPlaying ? 'btn-primary' : ''}">${ragaPlaying ? '⏸ Pause Raga' : '▶ Play Raga'}</button>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; align-items:center;">
+            <select id="odyssey-raga-select" class="input">
+              <option value="auto" ${(oPrefs.ragaOverride || 'auto') === 'auto' ? 'selected' : ''}>Auto (Current Prahar)</option>
+              ${ragaList.map((r) => `<option value="${escapeHtml(r.id)}" ${oPrefs.ragaOverride === r.id ? 'selected' : ''}>${escapeHtml(r.name)} (${escapeHtml(r.prahar)})</option>`).join('')}
+            </select>
+            <select id="odyssey-raga-mode" class="input">
+              <option value="alap" ${(oPrefs.ragaMode || 'alap') === 'alap' ? 'selected' : ''}>Tanpura + Raga Alap</option>
+              <option value="drone" ${oPrefs.ragaMode === 'drone' ? 'selected' : ''}>Tanpura Drone Only</option>
+            </select>
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
+              <span>Vol</span>
+              <input id="odyssey-raga-volume" type="range" min="0.04" max="0.45" step="0.02" value="${Number(oPrefs.ragaVolume ?? 0.18)}" style="flex:1;">
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+              <input id="odyssey-raga-auto" type="checkbox" ${oPrefs.ragaAuto ? 'checked' : ''}>
+              <span>Auto-play on IG</span>
+            </label>
+          </div>
         </div>
         <div class="user-row" style="flex-direction:column; align-items:stretch; gap:6px;">
           <div class="username">Optional Directory Enrichment (TMDB / Custom Directory API)</div>
@@ -718,6 +750,72 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       state.odysseyPrefs = { ...(state.odysseyPrefs || {}), customDirectoryKey: oDirKey.value.trim() };
       await saveState(state);
       setBanner('success', 'Saved optional directory key.');
+      render();
+    });
+  }
+  const ragaToggleBtn = document.getElementById('odyssey-raga-toggle-btn');
+  if (ragaToggleBtn) {
+    ragaToggleBtn.addEventListener('click', () => {
+      const rApi = globalThis.__odysseyRaga;
+      if (!rApi) return;
+      const curP = state.odysseyPrefs || {};
+      const out = rApi.toggleRagaAudio(new Date().getHours(), {
+        ragaId: curP.ragaOverride || 'auto',
+        volume: Number.isFinite(Number(curP.ragaVolume)) ? Number(curP.ragaVolume) : 0.18,
+        droneOnly: curP.ragaMode === 'drone',
+      });
+      setBanner('info', out.playing ? `Playing ${out.raga.name} (${out.raga.mood}).` : 'Raga paused.');
+      render();
+    });
+  }
+  const ragaSel = document.getElementById('odyssey-raga-select');
+  if (ragaSel) {
+    ragaSel.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaOverride: ragaSel.value };
+      await saveState(state);
+      const rApi = globalThis.__odysseyRaga;
+      if (rApi?.isRagaPlaying?.()) {
+        rApi.startRagaAudio(new Date().getHours(), {
+          ragaId: ragaSel.value,
+          volume: Number(state.odysseyPrefs.ragaVolume ?? 0.18),
+          droneOnly: state.odysseyPrefs.ragaMode === 'drone',
+        });
+      }
+      render();
+    });
+  }
+  const ragaModeSel = document.getElementById('odyssey-raga-mode');
+  if (ragaModeSel) {
+    ragaModeSel.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaMode: ragaModeSel.value };
+      await saveState(state);
+      const rApi = globalThis.__odysseyRaga;
+      if (rApi?.isRagaPlaying?.()) {
+        rApi.startRagaAudio(new Date().getHours(), {
+          ragaId: state.odysseyPrefs.ragaOverride || 'auto',
+          volume: Number(state.odysseyPrefs.ragaVolume ?? 0.18),
+          droneOnly: ragaModeSel.value === 'drone',
+        });
+      }
+      render();
+    });
+  }
+  const ragaVol = document.getElementById('odyssey-raga-volume');
+  if (ragaVol) {
+    ragaVol.addEventListener('input', () => {
+      globalThis.__odysseyRaga?.setRagaVolume?.(Number(ragaVol.value));
+    });
+    ragaVol.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaVolume: Number(ragaVol.value) };
+      globalThis.__odysseyRaga?.setRagaVolume?.(Number(ragaVol.value));
+      await saveState(state);
+    });
+  }
+  const ragaAutoChk = document.getElementById('odyssey-raga-auto');
+  if (ragaAutoChk) {
+    ragaAutoChk.addEventListener('change', async () => {
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaAuto: ragaAutoChk.checked };
+      await saveState(state);
       render();
     });
   }

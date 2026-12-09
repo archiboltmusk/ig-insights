@@ -7542,11 +7542,35 @@ function renderOdysseyTacticalPill() {
   let pill = document.getElementById('odyssey-tactical-pill');
   const odyPrefs = cachedState?.odysseyPrefs || {};
   const persona = ['eddie', 'hank', 'stoic'].includes(odyPrefs.truthPersona) ? odyPrefs.truthPersona : 'eddie';
-  const raga = window.__odysseyRaga.getPraharRaga(new Date().getHours());
+  const ragaOpts = {
+    ragaId: odyPrefs.ragaOverride || 'auto',
+    volume: Number.isFinite(Number(odyPrefs.ragaVolume)) ? Number(odyPrefs.ragaVolume) : 0.18,
+    droneOnly: odyPrefs.ragaMode === 'drone',
+  };
+  const raga = window.__odysseyRaga.getPraharRaga(new Date().getHours(), ragaOpts.ragaId);
   const playing = window.__odysseyRaga.isRagaPlaying();
   const hr = new Date().getHours();
   const wisdomCtx = hr >= 23 || hr < 4 ? 'late_night' : (window.location.pathname.startsWith('/reels') ? 'scroll_impulse' : 'work_focus');
   const wisdom = window.__odysseyRaga.getContextualWisdom(wisdomCtx, odysseyWisdomIdx);
+
+  if (odyPrefs.ragaAuto && !playing && !window.__odysseyRagaAutoBound) {
+    window.__odysseyRagaAutoBound = true;
+    const autoStart = () => {
+      document.removeEventListener('pointerdown', autoStart, true);
+      document.removeEventListener('keydown', autoStart, true);
+      const curPrefs = cachedState?.odysseyPrefs || {};
+      if (curPrefs.ragaAuto && window.__odysseyRaga && !window.__odysseyRaga.isRagaPlaying()) {
+        const started = window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
+          ragaId: curPrefs.ragaOverride || 'auto',
+          volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+          droneOnly: curPrefs.ragaMode === 'drone',
+        });
+        if (started) renderOdysseyTacticalPill();
+      }
+    };
+    document.addEventListener('pointerdown', autoStart, { capture: true, once: true });
+    document.addEventListener('keydown', autoStart, { capture: true, once: true });
+  }
 
   if (!pill) {
     pill = document.createElement('div');
@@ -7558,10 +7582,50 @@ function renderOdysseyTacticalPill() {
     ragaBtn.className = 'odyssey-tactical-btn';
     ragaBtn.dataset.role = 'raga';
     ragaBtn.addEventListener('click', () => {
-      const out = window.__odysseyRaga.toggleRagaAudio(new Date().getHours());
+      const curPrefs = cachedState?.odysseyPrefs || {};
+      const out = window.__odysseyRaga.toggleRagaAudio(new Date().getHours(), {
+        ragaId: curPrefs.ragaOverride || 'auto',
+        volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+        droneOnly: curPrefs.ragaMode === 'drone',
+      });
       ragaBtn.classList.toggle('active', out.playing);
       ragaBtn.textContent = out.playing ? `◉ ${out.raga.name}` : `◎ ${out.raga.name}`;
       showInsightsToast(out.playing ? `🎵 ${out.raga.name} · ${out.raga.mood}` : '🔇 Raga paused');
+    });
+
+    const modeBtn = document.createElement('button');
+    modeBtn.type = 'button';
+    modeBtn.className = 'odyssey-tactical-btn';
+    modeBtn.dataset.role = 'ragaMode';
+    modeBtn.title = 'Click: Toggle Tanpura+Alap / Drone Only · Shift+Click: Cycle Raga';
+    modeBtn.addEventListener('click', async (e) => {
+      const curPrefs = cachedState?.odysseyPrefs || {};
+      if (e.shiftKey) {
+        const list = ['auto', ...window.__odysseyRaga.PRAHAR_RAGAS.map((r) => r.id)];
+        const nextId = list[(list.indexOf(curPrefs.ragaOverride || 'auto') + 1) % list.length];
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { ragaOverride: nextId } });
+        if (window.__odysseyRaga.isRagaPlaying()) {
+          window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
+            ragaId: nextId,
+            volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+            droneOnly: curPrefs.ragaMode === 'drone',
+          });
+        }
+        const nextRaga = window.__odysseyRaga.getPraharRaga(new Date().getHours(), nextId);
+        showInsightsToast(nextId === 'auto' ? `🎵 Prahar Auto (${nextRaga.name})` : `🎵 ${nextRaga.name}`);
+      } else {
+        const nextMode = curPrefs.ragaMode === 'drone' ? 'alap' : 'drone';
+        await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { ragaMode: nextMode } });
+        if (window.__odysseyRaga.isRagaPlaying()) {
+          window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
+            ragaId: curPrefs.ragaOverride || 'auto',
+            volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+            droneOnly: nextMode === 'drone',
+          });
+        }
+        showInsightsToast(nextMode === 'drone' ? '🎵 Tanpura Drone Only' : '🎵 Tanpura + Raga Alap');
+      }
+      renderOdysseyTacticalPill();
     });
 
     const personaBtn = document.createElement('button');
@@ -7589,17 +7653,21 @@ function renderOdysseyTacticalPill() {
       wisdomEl.textContent = `${w.line} — ${w.source}`;
     });
 
-    pill.append(ragaBtn, personaBtn, wisdomEl);
+    pill.append(ragaBtn, modeBtn, personaBtn, wisdomEl);
     document.body.appendChild(pill);
   }
 
   const ragaBtn = pill.querySelector('[data-role="raga"]');
+  const modeBtn = pill.querySelector('[data-role="ragaMode"]');
   const personaBtn = pill.querySelector('[data-role="persona"]');
   const wisdomEl = pill.querySelector('[data-role="wisdom"]');
   if (ragaBtn) {
     ragaBtn.classList.toggle('active', playing);
     ragaBtn.textContent = playing ? `◉ ${raga.name}` : `◎ ${raga.name}`;
     ragaBtn.title = `${raga.prahar} — ${raga.mood} (100% local Web Audio)`;
+  }
+  if (modeBtn) {
+    modeBtn.textContent = ragaOpts.droneOnly ? 'Drone' : 'Alap';
   }
   if (personaBtn) {
     personaBtn.textContent = persona === 'eddie' ? 'Eddie' : (persona === 'hank' ? 'Hank' : 'Stoic');

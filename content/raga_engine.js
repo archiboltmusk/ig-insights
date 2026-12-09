@@ -1,7 +1,7 @@
 /**
  * Odyssey Prahar Raga & Ancient Wisdom Engine:
  *  - Maps local hour to the traditional Hindustani Prahar Raga
- *  - 100% local Web Audio API Tanpura drone + soft Raga motif (zero external streams)
+ *  - 100% local Web Audio API Tanpura 4-beat pluck + Raga Alap with Meend glides (zero external streams)
  *  - Contextual Bhagavad Gita, Stoic, Upanishad, and Zen wisdom
  */
 (function initOdysseyRaga(root) {
@@ -15,6 +15,7 @@
       rootHz: 146.83,
       droneFifth: 1.5,
       intervals: [1, 1.0667, 1.25, 1.3333, 1.5, 1.6, 1.875, 2],
+      pakad: [0, 1, 2, 3, 2, 1, 0, 4, 5, 4, 3, 2, 1, 0],
     },
     {
       id: 'ahir_bhairav',
@@ -25,6 +26,7 @@
       rootHz: 146.83,
       droneFifth: 1.5,
       intervals: [1, 1.0667, 1.25, 1.3333, 1.5, 1.6667, 1.7778, 2],
+      pakad: [0, 1, 2, 3, 4, 5, 6, 4, 3, 2, 1, 0],
     },
     {
       id: 'bhimpalasi',
@@ -35,6 +37,7 @@
       rootHz: 146.83,
       droneFifth: 1.5,
       intervals: [1, 1.185, 1.3333, 1.5, 1.7778, 2],
+      pakad: [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0],
     },
     {
       id: 'yaman',
@@ -45,6 +48,7 @@
       rootHz: 146.83,
       droneFifth: 1.5,
       intervals: [1, 1.125, 1.25, 1.406, 1.5, 1.6667, 1.875, 2],
+      pakad: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 3, 2, 1, 0],
     },
     {
       id: 'darbari',
@@ -55,6 +59,7 @@
       rootHz: 130.81,
       droneFifth: 1.5,
       intervals: [1, 1.125, 1.185, 1.3333, 1.5, 1.6, 1.7778, 2],
+      pakad: [0, 1, 2, 3, 4, 5, 6, 4, 3, 2, 1, 0],
     },
     {
       id: 'malkauns',
@@ -65,6 +70,7 @@
       rootHz: 130.81,
       droneFifth: 1.3333,
       intervals: [1, 1.185, 1.3333, 1.6, 1.7778, 2],
+      pakad: [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0],
     },
   ];
 
@@ -95,7 +101,11 @@
     ],
   };
 
-  function getPraharRaga(hour = new Date().getHours()) {
+  function getPraharRaga(hour = new Date().getHours(), overrideId = null) {
+    if (overrideId && overrideId !== 'auto') {
+      const found = PRAHAR_RAGAS.find((r) => r.id === overrideId);
+      if (found) return found;
+    }
     const h = ((Number(hour) % 24) + 24) % 24;
     return PRAHAR_RAGAS.find((r) => r.hours.includes(h)) || PRAHAR_RAGAS[0];
   }
@@ -112,105 +122,226 @@
   let masterGain = null;
   let droneNodes = [];
   let motifTimer = null;
+  let tanpuraTimer = null;
   let activeRagaId = null;
+  let currentVolume = 0.18;
+  let currentDroneOnly = false;
+  let lastRagaObj = null;
+
+  function clampVol(v) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) return 0.18;
+    return Math.max(0.02, Math.min(0.5, num));
+  }
 
   function stopRagaAudio() {
     if (motifTimer) {
       clearInterval(motifTimer);
       motifTimer = null;
     }
+    if (tanpuraTimer) {
+      clearInterval(tanpuraTimer);
+      tanpuraTimer = null;
+    }
+    const oldCtx = audioCtx;
+    const oldGain = masterGain;
+    const oldNodes = droneNodes;
+
+    audioCtx = null;
+    masterGain = null;
+    droneNodes = [];
+    activeRagaId = null;
+
+    if (!oldCtx) return false;
     try {
-      if (masterGain && audioCtx) {
-        masterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.25);
+      if (oldGain) {
+        oldGain.gain.setTargetAtTime(0.0001, oldCtx.currentTime, 0.08);
       }
       setTimeout(() => {
-        for (const n of droneNodes) {
+        for (const n of oldNodes) {
           try { n.stop?.(); } catch {}
           try { n.disconnect?.(); } catch {}
         }
-        droneNodes = [];
-        try { audioCtx?.close?.(); } catch {}
-        audioCtx = null;
-        masterGain = null;
-        activeRagaId = null;
-      }, 350);
+        try { oldCtx.close?.(); } catch {}
+      }, 260);
     } catch {
-      droneNodes = [];
-      audioCtx = null;
-      masterGain = null;
-      activeRagaId = null;
+      for (const n of oldNodes) {
+        try { n.stop?.(); } catch {}
+      }
+      try { oldCtx.close?.(); } catch {}
     }
     return false;
   }
 
-  function startRagaAudio(hour = new Date().getHours()) {
+  function pluckTanpuraString(ctx, dest, freqHz, peakGain = 0.24) {
+    try {
+      const osc = ctx.createOscillator();
+      const oscHarm = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      oscHarm.type = 'sine';
+      osc.frequency.setValueAtTime(freqHz, ctx.currentTime);
+      oscHarm.frequency.setValueAtTime(freqHz * 2.002, ctx.currentTime);
+      env.gain.setValueAtTime(0.0001, ctx.currentTime);
+      env.gain.linearRampToValueAtTime(peakGain, ctx.currentTime + 0.045);
+      env.gain.exponentialRampToValueAtTime(0.0008, ctx.currentTime + 2.2);
+      osc.connect(env);
+      oscHarm.connect(env);
+      env.connect(dest);
+      osc.start(ctx.currentTime);
+      oscHarm.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 2.3);
+      oscHarm.stop(ctx.currentTime + 2.3);
+    } catch {}
+  }
+
+  function playAlapNote(ctx, dest, prevFreq, nextFreq) {
+    try {
+      const osc = ctx.createOscillator();
+      const subOsc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      subOsc.type = 'triangle';
+
+      const t = ctx.currentTime;
+      const startFreq = prevFreq || nextFreq;
+      osc.frequency.setValueAtTime(startFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(nextFreq, t + 0.28);
+      subOsc.frequency.setValueAtTime(startFreq * 0.5, t);
+      subOsc.frequency.exponentialRampToValueAtTime(nextFreq * 0.5, t + 0.28);
+
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(0.32, t + 0.24);
+      env.gain.exponentialRampToValueAtTime(0.0006, t + 2.5);
+
+      osc.connect(env);
+      subOsc.connect(env);
+      env.connect(dest);
+      osc.start(t);
+      subOsc.start(t);
+      osc.stop(t + 2.6);
+      subOsc.stop(t + 2.6);
+    } catch {}
+  }
+
+  function startRagaAudio(hour = new Date().getHours(), opts = {}) {
     const AudioCtor = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
     if (!AudioCtor) return null;
     stopRagaAudio();
 
-    const raga = getPraharRaga(hour);
+    const raga = getPraharRaga(hour, opts?.ragaId);
+    currentVolume = clampVol(opts?.volume ?? currentVolume);
+    currentDroneOnly = Boolean(opts?.droneOnly ?? currentDroneOnly);
+    lastRagaObj = raga;
+
     const ctx = new AudioCtor();
+    if (typeof ctx.resume === 'function' && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.setTargetAtTime(0.055, ctx.currentTime, 0.8);
+    gain.gain.setTargetAtTime(currentVolume, ctx.currentTime, 0.28);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(680, ctx.currentTime);
+    filter.frequency.setValueAtTime(1450, ctx.currentTime);
     gain.connect(filter);
     filter.connect(ctx.destination);
 
-    const ratios = [1, raga.droneFifth, 2];
-    const nodes = ratios.map((ratio, idx) => {
+    // Warm continuous Tanpura harmonic bed
+    const droneSpecs = [
+      { ratio: 1, type: 'sine', level: 0.42, detune: 0 },
+      { ratio: raga.droneFifth, type: 'triangle', level: 0.22, detune: 2.5 },
+      { ratio: 2, type: 'sine', level: 0.2, detune: -2.0 },
+    ];
+    const nodes = droneSpecs.map((spec) => {
       const osc = ctx.createOscillator();
       const oscGain = ctx.createGain();
-      osc.type = idx === 1 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(raga.rootHz * ratio, ctx.currentTime);
-      oscGain.gain.setValueAtTime(idx === 0 ? 0.55 : 0.28, ctx.currentTime);
+      osc.type = spec.type;
+      osc.frequency.setValueAtTime(raga.rootHz * spec.ratio, ctx.currentTime);
+      if (osc.detune) osc.detune.setValueAtTime(spec.detune, ctx.currentTime);
+      oscGain.gain.setValueAtTime(spec.level, ctx.currentTime);
       osc.connect(oscGain);
       oscGain.connect(gain);
       osc.start();
       return osc;
     });
 
-    let step = 0;
-    motifTimer = setInterval(() => {
-      if (!audioCtx || audioCtx.state !== 'running') return;
-      try {
-        const noteOsc = ctx.createOscillator();
-        const noteGain = ctx.createGain();
-        const ratio = raga.intervals[step % raga.intervals.length];
-        step += 1;
-        noteOsc.type = 'sine';
-        noteOsc.frequency.setValueAtTime(raga.rootHz * 2 * ratio, ctx.currentTime);
-        noteGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        noteGain.gain.linearRampToValueAtTime(0.18, ctx.currentTime + 0.35);
-        noteGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.6);
-        noteOsc.connect(noteGain);
-        noteGain.connect(gain);
-        noteOsc.start();
-        noteOsc.stop(ctx.currentTime + 2.7);
-      } catch {}
-    }, 3200);
-
     audioCtx = ctx;
     masterGain = gain;
     droneNodes = nodes;
     activeRagaId = raga.id;
+
+    // 4-beat plucked Tanpura cycle (Pa/Ma -> Sa -> Sa -> low Sa)
+    const tanpuraSeq = [raga.droneFifth * 2, 2, 2, 1];
+    let tStep = 0;
+    const tickTanpura = () => {
+      if (audioCtx !== ctx) return;
+      if (ctx.state === 'suspended') ctx.resume?.().catch(() => {});
+      const ratio = tanpuraSeq[tStep % tanpuraSeq.length];
+      tStep += 1;
+      pluckTanpuraString(ctx, gain, raga.rootHz * ratio, 0.22);
+    };
+    setTimeout(tickTanpura, 60);
+    tanpuraTimer = setInterval(tickTanpura, 1450);
+
+    // Expressive Raga Alap motif with Meend glides
+    if (!currentDroneOnly) {
+      const pakad = Array.isArray(raga.pakad) && raga.pakad.length
+        ? raga.pakad
+        : raga.intervals.map((_, i) => i);
+      let mStep = 0;
+      let prevFreq = raga.rootHz * 2;
+      const tickAlap = () => {
+        if (audioCtx !== ctx) return;
+        if (ctx.state === 'suspended') ctx.resume?.().catch(() => {});
+        const idx = pakad[mStep % pakad.length];
+        const ratio = raga.intervals[idx % raga.intervals.length] || 1;
+        const nextFreq = raga.rootHz * 2 * ratio;
+        mStep += 1;
+        playAlapNote(ctx, gain, prevFreq, nextFreq);
+        prevFreq = nextFreq;
+      };
+      setTimeout(tickAlap, 180);
+      motifTimer = setInterval(tickAlap, 2800);
+    }
+
     return raga;
+  }
+
+  function setRagaVolume(vol) {
+    currentVolume = clampVol(vol);
+    if (masterGain && audioCtx) {
+      try {
+        masterGain.gain.setTargetAtTime(currentVolume, audioCtx.currentTime, 0.12);
+      } catch {}
+    }
+    return currentVolume;
   }
 
   function isRagaPlaying() {
     return Boolean(audioCtx && activeRagaId);
   }
 
-  function toggleRagaAudio(hour = new Date().getHours()) {
+  function getRagaState(hour = new Date().getHours(), overrideId = null) {
+    return {
+      playing: isRagaPlaying(),
+      raga: lastRagaObj && isRagaPlaying() ? lastRagaObj : getPraharRaga(hour, overrideId),
+      volume: currentVolume,
+      droneOnly: currentDroneOnly,
+      ragaId: activeRagaId || overrideId || 'auto',
+    };
+  }
+
+  function toggleRagaAudio(hour = new Date().getHours(), opts = {}) {
     if (isRagaPlaying()) {
+      const curRaga = lastRagaObj || getPraharRaga(hour, opts?.ragaId);
       stopRagaAudio();
-      return { playing: false, raga: getPraharRaga(hour) };
+      return { playing: false, raga: curRaga };
     }
-    const raga = startRagaAudio(hour);
-    return { playing: Boolean(raga), raga: raga || getPraharRaga(hour) };
+    const raga = startRagaAudio(hour, opts);
+    return { playing: Boolean(raga), raga: raga || getPraharRaga(hour, opts?.ragaId) };
   }
 
   const api = {
@@ -220,6 +351,8 @@
     startRagaAudio,
     stopRagaAudio,
     toggleRagaAudio,
+    setRagaVolume,
+    getRagaState,
     isRagaPlaying,
   };
 

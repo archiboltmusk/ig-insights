@@ -76,6 +76,9 @@ test('Prahar Raga maps all 6 time-of-day windows and returns contextual wisdom',
   assert.equal(ragaEngine.getPraharRaga(17).id, 'yaman');
   assert.equal(ragaEngine.getPraharRaga(21).id, 'darbari');
   assert.equal(ragaEngine.getPraharRaga(1).id, 'malkauns');
+  assert.equal(ragaEngine.getPraharRaga(9, 'yaman').id, 'yaman');
+  assert.equal(ragaEngine.setRagaVolume(0.25), 0.25);
+  assert.equal(ragaEngine.getRagaState(9, 'yaman').raga.id, 'yaman');
 
   const wisdom = ragaEngine.getContextualWisdom('vanity', 0);
   assert.ok(wisdom.source && wisdom.line);
@@ -87,6 +90,9 @@ test('normalizeState and sanitizeBackupState handle odysseyPrefs and redact API 
       truthPersona: 'hank',
       jargonFree: true,
       signalFirewall: true,
+      ragaVolume: 0.3,
+      ragaMode: 'drone',
+      ragaOverride: 'yaman',
       tmdbApiKey: 'secret-tmdb-key',
       customDirectoryUrl: 'https://example.com/dir',
       customDirectoryKey: 'secret-dir-key',
@@ -94,6 +100,9 @@ test('normalizeState and sanitizeBackupState handle odysseyPrefs and redact API 
     },
   });
   assert.equal(state.odysseyPrefs.truthPersona, 'hank');
+  assert.equal(state.odysseyPrefs.ragaVolume, 0.3);
+  assert.equal(state.odysseyPrefs.ragaMode, 'drone');
+  assert.equal(state.odysseyPrefs.ragaOverride, 'yaman');
   assert.equal(state.odysseyPrefs.tmdbApiKey, 'secret-tmdb-key');
 
   const backup = sanitizeBackupState(state);
