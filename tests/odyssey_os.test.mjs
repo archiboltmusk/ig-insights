@@ -190,3 +190,44 @@ test('buildCrossPlatformArbitrage generates IG, X, LinkedIn, and YouTube Shorts 
   assert.match(out, /\[LinkedIn Insight\]/);
   assert.match(out, /\[YouTube Shorts 2s Hook\]/);
 });
+
+test('evaluateZeroContextMutual flags stranger mutuals and clears when context exists', () => {
+  const stranger = odysseyCore.evaluateZeroContextMutual({
+    username: 'random_stranger',
+    isMutual: true,
+    bioText: 'Cafe vibes and sunsets',
+  });
+  assert.equal(stranger.isZeroContext, true);
+  assert.match(stranger.reason, /0 DMs/);
+
+  const withReason = odysseyCore.evaluateZeroContextMutual({
+    username: 'random_stranger',
+    isMutual: true,
+    followReasons: { random_stranger: 'Met at conference' },
+  });
+  assert.equal(withReason.isZeroContext, false);
+
+  const whitelisted = odysseyCore.evaluateZeroContextMutual({
+    username: 'random_stranger',
+    isMutual: true,
+    whitelist: ['random_stranger'],
+  });
+  assert.equal(whitelisted.isZeroContext, false);
+});
+
+test('evaluateSignalValue offNicheFilter flags personal diary accounts and allows niche craft', () => {
+  const offNiche = odysseyCore.evaluateSignalValue({
+    username: 'acreamymoonx',
+    bioText: 'Farhaaa swan emoji cafe photos',
+    offNicheFilter: true,
+  });
+  assert.equal(offNiche.blocked, true);
+  assert.equal(offNiche.category, 'off_niche');
+
+  const craft = odysseyCore.evaluateSignalValue({
+    username: 'dr_craft',
+    bioText: 'Medical resident building open-source software',
+    offNicheFilter: true,
+  });
+  assert.equal(craft.blocked, false);
+});

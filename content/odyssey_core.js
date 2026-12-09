@@ -166,7 +166,7 @@
     'fan club', 'bollywood updates', 'hollywood updates', 'entertainment news',
   ];
 
-  function evaluateSignalValue({ username = '', bioText = '', externalLinks = [], allowlist = [], blocklist = [], cachedVerdict = null } = {}) {
+  function evaluateSignalValue({ username = '', bioText = '', externalLinks = [], allowlist = [], blocklist = [], cachedVerdict = null, offNicheFilter = false, nicheKeywords = [] } = {}) {
     const handle = String(username || '').trim().replace(/^@/, '').toLowerCase();
     if (!handle) return { blocked: false, category: null, reason: '', source: '' };
     const allowSet = new Set((Array.isArray(allowlist) ? allowlist : []).map((u) => String(u).trim().toLowerCase()));
@@ -188,7 +188,60 @@
         };
       }
     }
+    if (offNicheFilter) {
+      const nicheList = (Array.isArray(nicheKeywords) && nicheKeywords.length > 0)
+        ? nicheKeywords
+        : ['medicine', 'medical', 'doctor', 'clinic', 'code', 'software', 'engineer', 'build', 'music', 'raga', 'art', 'design', 'science', 'research'];
+      const hasNicheMatch = nicheList.some((kw) => combined.includes(String(kw).toLowerCase()));
+      if (!hasNicheMatch) {
+        return {
+          blocked: true,
+          category: 'off_niche',
+          reason: 'Off-niche personal diary — filtered out of focus',
+          source: 'off-niche-filter',
+        };
+      }
+    }
     return { blocked: false, category: null, reason: '', source: '' };
+  }
+
+  function evaluateZeroContextMutual({
+    username = '',
+    isMutual = false,
+    tags = {},
+    notes = {},
+    whitelist = [],
+    dmNeedsReply = {},
+    lastDmAt = {},
+    followReasons = {},
+    lastInteractionAt = {},
+    followedAt = {},
+    bioText = '',
+    nicheKeywords = [],
+  } = {}) {
+    const handle = String(username || '').trim().replace(/^@/, '').toLowerCase();
+    if (!handle || !isMutual) return { isZeroContext: false, reason: '', daysFollowed: null };
+    const wlSet = new Set((Array.isArray(whitelist) ? whitelist : []).map((u) => String(u).trim().toLowerCase()));
+    if (wlSet.has(handle)) return { isZeroContext: false, reason: 'Whitelisted', daysFollowed: null };
+    const tag = String(tags?.[handle] || '');
+    if (tag && tag !== 'Unfollow') return { isZeroContext: false, reason: `Tagged ${tag}`, daysFollowed: null };
+    if (notes?.[handle] || dmNeedsReply?.[handle] || lastDmAt?.[handle] || lastInteractionAt?.[handle] || followReasons?.[handle]) {
+      return { isZeroContext: false, reason: 'Has saved context', daysFollowed: null };
+    }
+    if (Array.isArray(nicheKeywords) && nicheKeywords.length > 0 && bioText) {
+      const lowBio = String(bioText).toLowerCase();
+      if (nicheKeywords.some((kw) => lowBio.includes(String(kw).toLowerCase()))) {
+        return { isZeroContext: false, reason: 'Matches niche keywords', daysFollowed: null };
+      }
+    }
+    const ts = Number(followedAt?.[handle] || 0);
+    const daysFollowed = ts > 0 ? Math.max(0, Math.floor((Date.now() - ts) / 86400000)) : null;
+    const ageStr = daysFollowed !== null ? `${daysFollowed}d ago` : 'Pre-snapshot follow';
+    return {
+      isZeroContext: true,
+      reason: `0 DMs · 0 notes · ${ageStr} · No saved Why? reason`,
+      daysFollowed,
+    };
   }
 
   const JARGON_MAP = [
@@ -606,6 +659,7 @@
     evaluateCompleteScanGuard,
     computeSnapshotDrift,
     evaluateSignalValue,
+    evaluateZeroContextMutual,
     stripJargon,
     deliverBrutalTruth,
     detectNegationAwareSentiment,

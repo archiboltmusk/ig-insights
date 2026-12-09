@@ -1892,6 +1892,8 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       allowlist: [...(activeAcc?.whitelist || []), ...(odyPrefs.signalAllowlist || [])],
       blocklist: odyPrefs.signalBlocklist || [],
       cachedVerdict: cachedState?.signalCache?.[username] || null,
+      offNicheFilter: Boolean(odyPrefs.offNicheFilter),
+      nicheKeywords: odyPrefs.nicheKeywords || [],
     });
     const applyProfileSignalVeil = (verdictObj) => {
       if (!verdictObj?.blocked || card.querySelector('.odyssey-signal-veil')) return;
@@ -4157,8 +4159,28 @@ function enhanceProfilePage() {
     dot.className = 'ig-insights-dot';
     let label = 'New';
     if (isFollower && isFollowing) {
-      dot.classList.add('good');
-      label = 'Mutual';
+      const zcm = window.__odysseyCore?.evaluateZeroContextMutual?.({
+        username,
+        isMutual: true,
+        tags: activeAcc?.tags,
+        notes: activeAcc?.notes,
+        whitelist: activeAcc?.whitelist,
+        dmNeedsReply: activeAcc?.dmNeedsReply,
+        lastDmAt: activeAcc?.lastDmAt,
+        followReasons: activeAcc?.followReasons,
+        lastInteractionAt: activeAcc?.lastInteractionAt,
+        followedAt: activeAcc?.followedAt,
+        bioText: stats.bioText,
+        nicheKeywords: cachedState?.odysseyPrefs?.nicheKeywords || [],
+      });
+      if (zcm?.isZeroContext) {
+        dot.classList.add('review');
+        label = '❓ 0-Context Mutual';
+        statusEl.title = `${zcm.reason} — click ✂ or 👎 to cut`;
+      } else {
+        dot.classList.add('good');
+        label = 'Mutual';
+      }
     } else if (isFollower) {
       dot.classList.add('good');
       label = 'Follows you';
@@ -4178,7 +4200,7 @@ function enhanceProfilePage() {
     statusEl.appendChild(dot);
     statusEl.appendChild(document.createTextNode(label));
     bar.appendChild(statusEl);
-    if (isFollowing && !isFollower) {
+    if (isFollowing) {
       const quickUnfBtn = document.createElement('button');
       quickUnfBtn.type = 'button';
       const isTaggedUnf = activeAcc?.tags?.[username] === 'Unfollow';
@@ -4211,30 +4233,32 @@ function enhanceProfilePage() {
       quickPurgeBtn.addEventListener('click', () => purgeProfileFromFeed(username));
       bar.appendChild(quickPurgeBtn);
 
-      const checkBackBtn = document.createElement('button');
-      checkBackBtn.type = 'button';
-      checkBackBtn.className = 'ig-insights-seg-item';
-      checkBackBtn.textContent = '🔍';
-      checkBackBtn.title = `Check if @${username} follows you back (opens Following list to auto-detect your handle)`;
-      checkBackBtn.addEventListener('click', () => {
-        const fgLink = header.querySelector('a[href*="/following"]');
-        if (fgLink) {
-          fgLink.click();
-          const ownU = getOwnInstagramUsername();
-          showInsightsToast(ownU ? `🔍 Search "@${ownU}" in list — auto-detects Mutual!` : '🔍 Search your handle in Following list');
-        } else {
-          const ownU = getOwnInstagramUsername();
-          navigator.clipboard?.writeText(username).catch(() => {});
-          window.__odysseyCore?.sendStatePatch?.({ rootFields: { pendingCheckUser: username } }).catch(() => {});
-          if (ownU) {
-            showInsightsToast(`📋 Copied "${username}" — paste in your Followers search!`);
-            window.open(`https://www.instagram.com/${encodeURIComponent(ownU)}/followers/`, '_blank', 'noopener');
+      if (!isFollower) {
+        const checkBackBtn = document.createElement('button');
+        checkBackBtn.type = 'button';
+        checkBackBtn.className = 'ig-insights-seg-item';
+        checkBackBtn.textContent = '🔍';
+        checkBackBtn.title = `Check if @${username} follows you back (opens Following list to auto-detect your handle)`;
+        checkBackBtn.addEventListener('click', () => {
+          const fgLink = header.querySelector('a[href*="/following"]');
+          if (fgLink) {
+            fgLink.click();
+            const ownU = getOwnInstagramUsername();
+            showInsightsToast(ownU ? `🔍 Search "@${ownU}" in list — auto-detects Mutual!` : '🔍 Search your handle in Following list');
           } else {
-            showInsightsToast(`📋 Copied "${username}" — open your Followers list & paste!`);
+            const ownU = getOwnInstagramUsername();
+            navigator.clipboard?.writeText(username).catch(() => {});
+            window.__odysseyCore?.sendStatePatch?.({ rootFields: { pendingCheckUser: username } }).catch(() => {});
+            if (ownU) {
+              showInsightsToast(`📋 Copied "${username}" — paste in your Followers search!`);
+              window.open(`https://www.instagram.com/${encodeURIComponent(ownU)}/followers/`, '_blank', 'noopener');
+            } else {
+              showInsightsToast(`📋 Copied "${username}" — open your Followers list & paste!`);
+            }
           }
-        }
-      });
-      bar.appendChild(checkBackBtn);
+        });
+        bar.appendChild(checkBackBtn);
+      }
     }
   } else {
     const importLink = document.createElement('button');
@@ -4436,6 +4460,12 @@ function enhanceProfilePage() {
             op: 'mergeAccountMap',
             mapKey: 'followedAt',
             set: { [username]: nowTs },
+          });
+          await window.__odysseyCore?.sendStatePatch?.({
+            op: 'mergeAccountMap',
+            mapKey: 'followReasons',
+            preserveExisting: true,
+            set: { [username]: `Auto: ${new Date(nowTs).toLocaleDateString()} (${document.referrer ? 'Link' : 'Profile'})` },
           });
           if (isOffHours && !stats.hasMutuals) {
             await window.__odysseyCore?.sendStatePatch?.({
@@ -8755,18 +8785,36 @@ async function toggleCreatorDrawer() {
     ]));
 
     let activeFilter = 'All';
-    const getFilteredUsers = () => allUsers.filter((u) => {
-      if (activeFilter === 'Watchlist') return savedSet.has(u);
-      if (activeFilter === 'PR Risk') return Boolean(prFlagsObj[u]) && !wlSet.has(u);
-      if (activeFilter === 'Unfollow') {
-        const expired7d = followedAtObj[u] && (Date.now() - followedAtObj[u] >= 7 * 86400000) && !followerSet.has(u);
-        return tagsObj[u] === 'Unfollow' || Boolean(expired7d);
+    const getFilteredUsers = () => {
+      if (activeFilter === '0-Context') {
+        return Array.from(followingSet)
+          .filter((u) => followerSet.has(u))
+          .filter((u) => Boolean(core.evaluateZeroContextMutual?.({
+            username: u,
+            isMutual: true,
+            tags: tagsObj,
+            notes: notesObj,
+            whitelist: activeAcc.whitelist,
+            dmNeedsReply: dmReplyObj,
+            lastDmAt: activeAcc.lastDmAt,
+            followReasons: activeAcc.followReasons,
+            lastInteractionAt: lastIntObj,
+            followedAt: followedAtObj,
+          })?.isZeroContext));
       }
-      if (activeFilter === 'Due') return Boolean(fuObj[u]);
-      if (activeFilter === 'Clients') return tagsObj[u] === 'Client';
-      if (activeFilter === 'DM') return Boolean(dmReplyObj[u]);
-      return true;
-    });
+      return allUsers.filter((u) => {
+        if (activeFilter === 'Watchlist') return savedSet.has(u);
+        if (activeFilter === 'PR Risk') return Boolean(prFlagsObj[u]) && !wlSet.has(u);
+        if (activeFilter === 'Unfollow') {
+          const expired7d = followedAtObj[u] && (Date.now() - followedAtObj[u] >= 7 * 86400000) && !followerSet.has(u);
+          return tagsObj[u] === 'Unfollow' || Boolean(expired7d);
+        }
+        if (activeFilter === 'Due') return Boolean(fuObj[u]);
+        if (activeFilter === 'Clients') return tagsObj[u] === 'Client';
+        if (activeFilter === 'DM') return Boolean(dmReplyObj[u]);
+        return true;
+      });
+    };
 
     const filterRow = document.createElement('div');
     filterRow.className = 'ig-insights-intel-chips';
@@ -8804,7 +8852,7 @@ async function toggleCreatorDrawer() {
       }
     };
 
-    for (const f of ['All', 'Watchlist', 'PR Risk', 'Unfollow', 'Due', 'Clients', 'DM']) {
+    for (const f of ['All', '0-Context', 'Watchlist', 'PR Risk', 'Unfollow', 'Due', 'Clients', 'DM']) {
       const fBtn = document.createElement('button');
       fBtn.type = 'button';
       fBtn.className = `ig-insights-intel-chip${f === activeFilter ? ' good' : ''}`;
@@ -8917,10 +8965,26 @@ async function toggleCreatorDrawer() {
     } catch {}
   });
 
+  let offNicheOn = Boolean(state?.odysseyPrefs?.offNicheFilter);
+  const offNicheBtn = document.createElement('button');
+  offNicheBtn.type = 'button';
+  offNicheBtn.className = `ig-insights-intel-chip${offNicheOn ? ' good' : ''}`;
+  offNicheBtn.textContent = `Off-Niche Filter: ${offNicheOn ? 'On' : 'Off'}`;
+  offNicheBtn.addEventListener('click', async () => {
+    offNicheOn = !offNicheOn;
+    offNicheBtn.classList.toggle('good', offNicheOn);
+    offNicheBtn.textContent = `Off-Niche Filter: ${offNicheOn ? 'On' : 'Off'}`;
+    if (typeof core.sendStatePatch === 'function') {
+      await core.sendStatePatch({ op: 'setOdysseyPrefs', prefs: { offNicheFilter: offNicheOn } });
+    }
+    showInsightsToast(offNicheOn ? '🛡 Off-Niche Filter enabled' : 'Off-Niche Filter disabled');
+  });
+
   stealthRow.append(
     makeStealthToggle('cleanView', 'Clean View'),
     makeStealthToggle('zenMode', 'Zen Zero-Numbers'),
     makeStealthToggle('dimNonMutuals', 'Dim Not-Back'),
+    offNicheBtn,
     zapBtn,
     resetZapBtn
   );
