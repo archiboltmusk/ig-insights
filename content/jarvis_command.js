@@ -197,8 +197,15 @@
       } else if (q.includes('inject') || q.includes('draft')) {
         const composer = findActiveComposer();
         if (composer && platformDraft) {
-          insertText(composer, platformDraft);
-          feedback.textContent = `Injected draft. ${analyzeHygieneLocal(platformDraft).summary}`;
+          const doInject = () => {
+            insertText(composer, platformDraft);
+            feedback.textContent = `Injected draft. ${analyzeHygieneLocal(platformDraft).summary}`;
+          };
+          if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
+            core.triggerSacredPause('Heated thread detected — does replying here build who you are becoming?', doInject);
+          } else {
+            doInject();
+          }
         } else {
           feedback.textContent = 'Open a post/caption box first, or click Copy in Personal PA.';
         }
@@ -224,6 +231,11 @@
         const ok = speakText(briefScript);
         feedback.textContent = ok ? 'Speaking Odyssey briefing…' : 'Speech synthesis unavailable in this browser.';
       }, true),
+      makeBtn('⚡ 2-Min Craft', () => {
+        const note = cmdInput.value.trim() || `2-Min Craft Sprint on ${ctx.platform}`;
+        core.sendStatePatch?.({ proofOfWork: { title: note, platform: ctx.platform } });
+        feedback.textContent = `✓ Atomic Habit logged: "${note}"`;
+      }),
       makeBtn('🎙 Voice Cmd', () => {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
@@ -247,8 +259,24 @@
           feedback.textContent = 'No open compose box found — copied draft to clipboard instead.';
           return;
         }
-        insertText(composer, platformDraft || 'Ready to ship today!');
-        feedback.textContent = analyzeHygieneLocal(platformDraft).summary;
+        const doInject = () => {
+          insertText(composer, platformDraft || 'Ready to ship today!');
+          feedback.textContent = analyzeHygieneLocal(platformDraft).summary;
+        };
+        if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
+          core.triggerSacredPause('Heated thread detected — breathe 3s before replying.', doInject);
+        } else {
+          doInject();
+        }
+      }),
+      makeBtn('🧘 Zero-Number Zen (Alt+Z)', () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', altKey: true, bubbles: true }));
+        const on = document.documentElement.classList.contains('odyssey-zero-number-zen');
+        feedback.textContent = on ? 'Karma Yoga Zero-Number Zen: ON (counts hidden)' : 'Karma Yoga Zero-Number Zen: OFF';
+      }),
+      makeBtn('🚪 Deep Work Gate (Alt+G)', () => {
+        overlay.remove();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', altKey: true, bubbles: true }));
       }),
       makeBtn('📋 Open Odyssey PA ↗', () => {
         core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
@@ -289,9 +317,17 @@
       const draft = top ? extractPlatformSection(top.pack, ctx.platform) : (ctx.state.captionDraft || '');
       const target = findActiveComposer();
       if (target && draft) {
-        insertText(target, draft);
-        const h = analyzeHygieneLocal(draft);
-        pill.textContent = h.clean ? '✓ Draft Injected (Clean)' : `⚠ ${h.summary}`;
+        const sentiment = scanVisibleSentiment();
+        const doInject = () => {
+          insertText(target, draft);
+          const h = analyzeHygieneLocal(draft);
+          pill.textContent = h.clean ? '✓ Draft Injected (Clean)' : `⚠ ${h.summary}`;
+        };
+        if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
+          core.triggerSacredPause('Heated thread detected — breathe 3s before posting.', doInject);
+        } else {
+          doInject();
+        }
       } else {
         toggleJarvisOverlay();
       }

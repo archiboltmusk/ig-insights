@@ -200,6 +200,62 @@ export function evaluate48LawsStrategy(account = {}, state = {}, ctx = {}) {
   ];
 }
 
+export function computeNeverMissTwiceStatus(lifeHabits = {}, now = Date.now()) {
+  const todayKey = getLocalDateKey(now);
+  const yesterdayKey = getLocalDateKey(now - 86400000);
+  const twoDaysAgoKey = getLocalDateKey(now - 2 * 86400000);
+  const completedToday = lifeHabits?.date === todayKey && Array.isArray(lifeHabits.completed) ? lifeHabits.completed.length : 0;
+  const last = lifeHabits?.lastCompletedDate || '';
+
+  if (completedToday >= 6 || last === todayKey) {
+    return { status: 'on_track', badge: '✓ Chain Intact', message: 'Today locked in — keep the chain unbroken.', missedDays: 0 };
+  }
+  if (last === yesterdayKey) {
+    return { status: 'due_today', badge: '🔥 Protect Streak', message: 'Yesterday done — finish today’s habits to extend your streak.', missedDays: 0 };
+  }
+  if (last === twoDaysAgoKey) {
+    return { status: 'never_miss_twice', badge: '⚡ Never Miss Twice', message: 'Missed 1 day — Atomic Habits rule: never miss twice! Reclaim momentum today.', missedDays: 1 };
+  }
+  return { status: 'fresh_start', badge: '🌱 2-Min Start', message: 'Begin with one 2-minute Clean · Fit · Craft habit today.', missedDays: last ? 2 : 0 };
+}
+
+export function computeDichotomyOfControl(brief = {}, account = {}) {
+  const shipped = Array.isArray(account?.proofOfWorkLog) ? account.proofOfWorkLog.length : 0;
+  return {
+    inYourControl: [
+      `Daily Craft & Proof of Work (${shipped} shipped)`,
+      `PR Hygiene & Following Quality (Score ${brief?.prScore ?? 0}/100)`,
+      'Clean · Fit · Socially Active daily habits',
+      'Calm, concise communication (Law 4 & Law 9)',
+    ],
+    outsideYourControl: [
+      'Algorithmic reach spikes & Explore placement',
+      'Day-to-day unfollow noise (use Weekly Unfollow Veil)',
+      'Passive follower count fluctuations',
+    ],
+  };
+}
+
+export function computeQuadrantTwoPriorities(account = {}, state = {}) {
+  const items = [];
+  const nextSlot = (state?.weeklyPlan || []).find((w) => !w.done);
+  if (nextSlot) {
+    items.push({ title: `Ship Quadrant II Craft: ${nextSlot.day} — ${nextSlot.topic}`, reason: 'High-leverage creation compounds long-term authority.' });
+  } else {
+    items.push({ title: 'Ship 1 evergreen Proof-of-Work asset (guide, reel, or project)', reason: 'Compounding work outlasts daily feed noise.' });
+  }
+  const coreFans = Object.values(account?.tags || {}).filter((t) => t === 'Core Fan').length;
+  items.push({
+    title: coreFans > 0 ? `Nurture ${Math.min(5, coreFans)} Core Fan peer relationships` : 'Tag 3 respected peers as Core Fans & leave thoughtful notes',
+    reason: 'Real-world social capital beats passive follower volume.',
+  });
+  items.push({
+    title: 'Protect 45m offline health & deep focus block before opening feeds',
+    reason: 'Clean physique and clear mind fuel sharper creative output.',
+  });
+  return items.slice(0, 3);
+}
+
 export function computePersonalPaBrief(account = {}, state = {}, profileCache = {}, now = Date.now()) {
   const snaps = Array.isArray(account?.snapshots)
     ? [...account.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
@@ -518,6 +574,10 @@ export function computePersonalPaBrief(account = {}, state = {}, profileCache = 
   });
   const law48 = evaluate48LawsStrategy(account, state, { prRiskCount: prRiskSet.size, offHoursCount, now });
 
+  const neverMissTwice = computeNeverMissTwiceStatus(account?.lifeHabits || {}, now);
+  const dichotomy = computeDichotomyOfControl({ prScore }, account);
+  const quadrant2 = computeQuadrantTwoPriorities(account, state);
+
   return {
     greeting,
     platform,
@@ -526,6 +586,9 @@ export function computePersonalPaBrief(account = {}, state = {}, profileCache = 
     craftScore,
     emptyReach,
     law48,
+    neverMissTwice,
+    dichotomy,
+    quadrant2,
     followersCount,
     followingCount,
     curRatio: Number(curRatio.toFixed(2)),

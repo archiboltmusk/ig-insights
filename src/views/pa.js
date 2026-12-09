@@ -156,6 +156,34 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       </div>
     </div>
 
+    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-bottom:16px;">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <strong>🎯 Quadrant II Priorities (7 Habits)</strong>
+          <span class="policy-pill">Important · Not Urgent</span>
+        </div>
+        <div class="user-list">
+          ${(brief.quadrant2 || []).map((q, idx) => `
+            <div class="user-row">
+              <div>
+                <div class="username">${idx + 1}. ${escapeHtml(q.title)}</div>
+                <div class="user-meta">${escapeHtml(q.reason)}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <strong>🏛 Stoic Dichotomy of Control</strong>
+          <span class="policy-pill">Marcus Aurelius</span>
+        </div>
+        <div class="user-meta" style="margin-bottom:6px;"><strong style="color:var(--success);">In Your Control:</strong> ${escapeHtml((brief.dichotomy?.inYourControl || []).join(' · '))}</div>
+        <div class="user-meta"><strong style="color:var(--text-muted);">Release Noise:</strong> ${escapeHtml((brief.dichotomy?.outsideYourControl || []).join(' · '))}</div>
+      </div>
+    </div>
+
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:20px;">
       <div class="card">
         <h3 style="margin-top:0;">🛡 Maintain PR (${brief.prSuggestions.length})</h3>
@@ -284,8 +312,8 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ` : ''}
 
     <div class="card" style="margin-bottom:20px;">
-      <h3 style="margin-top:0;">📌 Saved Swipe File (${(state.swipeFile || []).length})</h3>
-      <p class="user-meta" style="margin-top:0;">Bookmarked hooks and posts from Instagram — repurpose or send straight to Caption Draft.</p>
+      <h3 style="margin-top:0;">📌 Saved Swipe File &amp; Timeless Principle Vault (${(state.swipeFile || []).length})</h3>
+      <p class="user-meta" style="margin-top:0;">Naval Ravikant rule: extract the timeless principle behind each saved post—repurpose or send to Draft.</p>
       ${(state.swipeFile || []).length === 0 ? '<p class="user-meta">No saved posts yet. Click "Save to Swipe File" on any Instagram post.</p>' : `
         <div class="user-list">
           ${(state.swipeFile || []).slice(0, 8).map((s, idx) => `
@@ -293,6 +321,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
               <div style="min-width:0; flex:1;">
                 <div class="username">${escapeHtml(s.author ? `@${s.author}` : 'Saved Post')}</div>
                 <div class="user-meta">${escapeHtml((s.caption || s.hook || s.url || '').slice(0, 160))}</div>
+                <input type="text" class="input pa-swipe-principle-input" data-idx="${idx}" value="${escapeHtml(s.principle || '')}" placeholder="💡 Timeless principle (e.g., Specific knowledge beats generic hustle)" style="margin-top:6px; width:100%; font-size:12px;">
               </div>
               <div class="user-actions">
                 <button type="button" class="btn btn-sm btn-primary pa-swipe-repurpose-btn" data-idx="${idx}">Repurpose</button>
@@ -388,6 +417,16 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
             <span>${paPrefs.badgeAlerts !== false ? 'On' : 'Off'}</span>
           </label>
         </div>
+        <div class="user-row">
+          <div>
+            <div class="username">Weekly Unfollow Veil (Stoic Detachment)</div>
+            <div class="user-meta">Batch unfollow/churn reviews once a week instead of reacting to daily follower noise.</div>
+          </div>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="pa-unfollow-veil-toggle" ${paPrefs.weeklyUnfollowVeil ? 'checked' : ''}>
+            <span>${paPrefs.weeklyUnfollowVeil ? 'On' : 'Off'}</span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -409,7 +448,10 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       <div class="card" style="margin-top:16px;">
         <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span>🏆 Best-Life &amp; Creator Operating System</span>
-          <span class="badge badge-success" style="font-size:12px;">Today: ${pct}% (${completed.length}/${habits.length}) · 🔥 ${streak}d Streak</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="policy-pill" title="${escapeHtml(brief.neverMissTwice?.message || '')}">${escapeHtml(brief.neverMissTwice?.badge || '🌱 2-Min Start')}</span>
+            <span class="badge badge-success" style="font-size:12px;">Today: ${pct}% (${completed.length}/${habits.length}) · 🔥 ${streak}d Streak</span>
+          </div>
         </div>
         <div style="display:flex; gap:4px; align-items:center; margin-bottom:10px;" title="7-Day Integrity & Focus Streak">
           ${Array.from({ length: 7 }, (_, i) => {
@@ -921,6 +963,26 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       render();
     });
   }
+
+  const veilToggle = document.getElementById('pa-unfollow-veil-toggle');
+  if (veilToggle) {
+    veilToggle.addEventListener('change', async () => {
+      state.paPrefs = { ...(state.paPrefs || {}), weeklyUnfollowVeil: veilToggle.checked };
+      await saveState(state);
+      render();
+    });
+  }
+
+  document.querySelectorAll('.pa-swipe-principle-input').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const idx = Number(inp.dataset.idx);
+      if (!Array.isArray(state.swipeFile) || !state.swipeFile[idx]) return;
+      state.swipeFile[idx].principle = inp.value.trim();
+      await saveState(state);
+      setBanner('success', 'Saved timeless principle to Swipe Vault.');
+      render();
+    });
+  });
 
   const clearBenchBtn = document.getElementById('pa-bench-clear-btn');
   if (clearBenchBtn) {

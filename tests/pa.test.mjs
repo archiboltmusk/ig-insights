@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat, computeTimelineChurnStats, getLocalDateKey, computeCraftImpactScore, detectEmptyReach, evaluate48LawsStrategy } from '../src/pa.js';
+import { computePersonalPaBrief, computeCrossPlatformPaSummary, analyzeCaptionForPa, computePeakAudienceWindow, computeDeadWeightBreakdown, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute, extractFoodDumpFormat, computeTimelineChurnStats, getLocalDateKey, computeCraftImpactScore, detectEmptyReach, evaluate48LawsStrategy, computeNeverMissTwiceStatus, computeDichotomyOfControl, computeQuadrantTwoPriorities } from '../src/pa.js';
 import { generatePaStrategy, generateCrossPlatformPack } from '../src/ai.js';
 import { parseInstagramExportFiles } from '../src/parser.js';
 
@@ -211,4 +211,25 @@ test('Expanded Food KB supports Paneer Tikka and Dal & Grains Bowl', () => {
   const paneer = estimateFoodIntel({ dish: 'Grilled Paneer Tikka', city: 'Purulia', dietaryRules: ['Vegetarian', 'High Protein'] });
   assert.equal(paneer.guardrail.status, 'ok');
   assert.ok(paneer.macros.protein >= 20);
+});
+
+test('Book-to-UX helpers: Never Miss Twice, Dichotomy of Control, and Quadrant II Priorities', () => {
+  const now = new Date('2026-12-09T10:00:00').getTime();
+  const twoDaysAgo = getLocalDateKey(now - 2 * 86400000);
+  const nmt = computeNeverMissTwiceStatus({ lastCompletedDate: twoDaysAgo }, now);
+  assert.equal(nmt.status, 'never_miss_twice');
+  assert.equal(nmt.missedDays, 1);
+
+  const doc = computeDichotomyOfControl({ prScore: 88 }, { proofOfWorkLog: [{ title: 'Ship 1' }] });
+  assert.ok(doc.inYourControl.length >= 3);
+  assert.ok(doc.outsideYourControl.length >= 2);
+
+  const q2 = computeQuadrantTwoPriorities({ tags: { alice: 'Core Fan' } }, { weeklyPlan: [{ day: 'Wed', topic: 'Deep Guide', done: false }] });
+  assert.equal(q2.length, 3);
+  assert.match(q2[0].title, /Deep Guide/);
+
+  const brief = computePersonalPaBrief({ name: 'Anupam', lifeHabits: { lastCompletedDate: twoDaysAgo }, snapshots: [] }, { weeklyPlan: [] }, {}, now);
+  assert.equal(brief.neverMissTwice.status, 'never_miss_twice');
+  assert.ok(Array.isArray(brief.quadrant2) && brief.quadrant2.length === 3);
+  assert.ok(brief.dichotomy && Array.isArray(brief.dichotomy.inYourControl));
 });

@@ -61,6 +61,8 @@ const DEFAULT_DESKTOP_PREFS = {
   dimNotBackFeed: false,
   focusTimerMinutes: 0,
   hideCommentsCompact: false,
+  zeroNumberZen: false,
+  intentionalGate: false,
 };
 
 const DEFAULT_SNIPPETS = [
@@ -209,6 +211,7 @@ export function normalizeState(raw) {
     paPrefs: {
       autoShowOwnProfilePa: raw.paPrefs?.autoShowOwnProfilePa !== false,
       badgeAlerts: raw.paPrefs?.badgeAlerts !== false,
+      weeklyUnfollowVeil: Boolean(raw.paPrefs?.weeklyUnfollowVeil),
     },
     jarvisPrefs: {
       morningBriefEnabled: raw.jarvisPrefs?.morningBriefEnabled !== false,

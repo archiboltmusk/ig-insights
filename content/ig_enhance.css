@@ -1505,3 +1505,17 @@ html.ig-insights-hide-comments div[role="dialog"] ul ul,
 html.ig-insights-hide-comments main article ul:has(time) {
   display: none !important;
 }
+
+/* Karma Yoga Zero-Number Zen Mode (Alt+Z): hide vanity likes, views, and follower/following counts without touching Story Highlights or avatars */
+html.odyssey-zero-number-zen [data-ig-zen-count="1"],
+html.odyssey-zero-number-zen a[href*="/liked_by/"]:not(:has(img)):not(:has(canvas)):not([data-ig-zen-scoped="1"]),
+html.odyssey-zero-number-zen a[href*="/followers/"] span,
+html.odyssey-zero-number-zen a[href*="/following/"] span {
+  opacity: 0 !important;
+  transition: opacity 0.15s ease;
+}
+
+html.odyssey-zero-number-zen a[href*="/followers/"]:hover span,
+html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
+  opacity: 0.45 !important;
+}

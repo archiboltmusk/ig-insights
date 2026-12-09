@@ -199,6 +199,65 @@
     return { host, shadow };
   }
 
+  function triggerSacredPause(promptText = 'Does this build who you are becoming?', onConfirm = null) {
+    const existing = document.getElementById('odyssey-sacred-pause');
+    if (existing) existing.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'odyssey-sacred-pause';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,0.82);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+
+    const card = document.createElement('div');
+    card.style.cssText = 'width:min(420px,90vw);background:#0f172a;color:#f8fafc;border:1px solid rgba(56,189,248,0.4);border-radius:18px;padding:22px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.65);';
+    const quote = document.createElement('div');
+    quote.style.cssText = 'font-size:11px;color:#94a3b8;margin-bottom:8px;letter-spacing:0.03em;text-transform:uppercase;';
+    quote.textContent = '3-Second Sacred Pause · Viktor Frankl';
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:15px;font-weight:700;margin-bottom:14px;line-height:1.4;';
+    title.textContent = promptText;
+    const countEl = document.createElement('div');
+    countEl.style.cssText = 'font-size:28px;font-weight:800;color:#38bdf8;margin-bottom:16px;';
+    countEl.textContent = '3';
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:10px;justify-content:center;';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Step Back (Ship Work Instead)';
+    cancelBtn.style.cssText = 'padding:8px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:#1e293b;color:#f8fafc;font-weight:600;font-size:12px;cursor:pointer;';
+    cancelBtn.addEventListener('click', () => overlay.remove());
+
+    const goBtn = document.createElement('button');
+    goBtn.type = 'button';
+    goBtn.disabled = true;
+    goBtn.textContent = 'Breathe (3s)…';
+    goBtn.style.cssText = 'padding:8px 14px;border-radius:10px;border:none;background:#0ea5e9;color:#020617;font-weight:700;font-size:12px;cursor:not-allowed;opacity:0.5;';
+    goBtn.addEventListener('click', () => {
+      overlay.remove();
+      if (typeof onConfirm === 'function') onConfirm();
+    });
+
+    row.append(cancelBtn, goBtn);
+    card.append(quote, title, countEl, row);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    let sec = 3;
+    const iv = setInterval(() => {
+      sec -= 1;
+      if (sec <= 0) {
+        clearInterval(iv);
+        countEl.textContent = '✓';
+        goBtn.disabled = false;
+        goBtn.style.cursor = 'pointer';
+        goBtn.style.opacity = '1';
+        goBtn.textContent = 'Proceed Intentionally';
+      } else {
+        countEl.textContent = String(sec);
+        goBtn.textContent = `Breathe (${sec}s)…`;
+      }
+    }, 1000);
+  }
+
   const api = {
     STORAGE_KEY,
     getLocalDateKey,
@@ -209,6 +268,7 @@
     detectNegationAwareSentiment,
     insertTextIntoComposer,
     createOdysseyShadowHost,
+    triggerSacredPause,
   };
 
   if (root && typeof root === 'object') {

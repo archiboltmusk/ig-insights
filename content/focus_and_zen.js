@@ -1,6 +1,8 @@
 /**
  * Odyssey Clean · Fit · Socially Active Focus Module:
  *  - Daily Reels/Explore Focus Timer with Auto-Grayscale & Creation-to-Consumption Gate
+ *  - Deep Work Intentional Entry Gate (Alt+G)
+ *  - Karma Yoga Zero-Number Zen Mode (Alt+Z)
  *  - 45-minute Posture & Hydration Nudge (Fit)
  *  - Smart Comment Auto-Hide (Alt+H)
  *  - Selector Health & Anonymized Bug Report module for instagram.com
@@ -10,9 +12,12 @@
   const STORAGE_KEY = core.STORAGE_KEY || 'ig_insights_state_v2';
   const TIMER_KEY = 'ig_insights_focus_timer_v1';
   const POSTURE_KEY = 'odyssey_posture_nudge_v1';
-  let prefs = { focusTimerMinutes: 0, hideCommentsCompact: false };
+  const SESSION_KEY = 'odyssey_deep_work_session_v1';
+  let prefs = { focusTimerMinutes: 0, hideCommentsCompact: false, zeroNumberZen: false, intentionalGate: false };
   let commentOverride = null;
+  let zeroZenOverride = null;
   let sessionSeconds = 0;
+  let gateShown = false;
 
   function localDateKey() {
     if (typeof core.getLocalDateKey === 'function') return core.getLocalDateKey();
@@ -25,6 +30,96 @@
     const isNarrow = window.innerWidth < 900;
     const hideComments = commentOverride !== null ? commentOverride : Boolean(prefs.hideCommentsCompact && isNarrow);
     root.classList.toggle('ig-insights-hide-comments', hideComments);
+
+    const zeroZen = zeroZenOverride !== null ? zeroZenOverride : Boolean(prefs.zeroNumberZen);
+    root.classList.toggle('odyssey-zero-number-zen', zeroZen);
+  }
+
+  function openIntentionalGate(force = false) {
+    if (!force && gateShown) return;
+    if (!force && !prefs.intentionalGate) return;
+    gateShown = true;
+    try {
+      const active = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      if (!force && active && active.endsAt > Date.now()) return;
+    } catch {}
+
+    const existing = document.getElementById('odyssey-intent-gate');
+    if (existing) existing.remove();
+    if (!document.body) return;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'odyssey-intent-gate';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(2,6,23,0.84);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+    const card = document.createElement('div');
+    card.style.cssText = 'width:min(440px,92vw);background:#0f172a;color:#f8fafc;border:1px solid rgba(56,189,248,0.35);border-radius:18px;padding:22px;box-shadow:0 24px 64px rgba(0,0,0,0.65);';
+    card.innerHTML = '';
+
+    const k = document.createElement('div');
+    k.style.cssText = 'font-size:11px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;';
+    k.textContent = 'Deep Work Entry Gate · Cal Newport';
+
+    const h = document.createElement('div');
+    h.style.cssText = 'font-size:16px;font-weight:700;margin-bottom:8px;';
+    h.textContent = 'What are you here to ship or check?';
+
+    const sub = document.createElement('div');
+    sub.style.cssText = 'font-size:12px;color:#94a3b8;margin-bottom:14px;';
+    sub.textContent = 'Pick a focused time-box. When it ends, Odyssey nudges you back to real life.';
+
+    const btns = document.createElement('div');
+    btns.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
+
+    const startSession = (label, minutes) => {
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ label, endsAt: Date.now() + minutes * 60000 }));
+      } catch {}
+      overlay.remove();
+    };
+
+    [
+      ['Ship Work (10m)', 10],
+      ['Reply to Peers (5m)', 5],
+      ['Local / Food Research (5m)', 5],
+    ].forEach(([label, mins]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText = 'padding:8px 12px;border-radius:10px;border:none;background:#0ea5e9;color:#020617;font-weight:700;font-size:12px;cursor:pointer;';
+      b.addEventListener('click', () => startSession(label, mins));
+      btns.appendChild(b);
+    });
+
+    const skip = document.createElement('button');
+    skip.type = 'button';
+    skip.textContent = 'Dismiss';
+    skip.style.cssText = 'padding:8px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.3);background:#1e293b;color:#cbd5e1;font-weight:600;font-size:12px;cursor:pointer;';
+    skip.addEventListener('click', () => overlay.remove());
+    btns.appendChild(skip);
+
+    card.append(k, h, sub, btns);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  }
+
+  function tickDeepWorkSession() {
+    try {
+      const active = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      if (!active || !active.endsAt) return;
+      if (Date.now() >= active.endsAt && !active.completed) {
+        active.completed = true;
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(active));
+        document.documentElement.classList.add('ig-insights-grayscale');
+        let pill = document.getElementById('ig-insights-focus-pill');
+        if (!pill && document.body) {
+          pill = document.createElement('div');
+          pill.id = 'ig-insights-focus-pill';
+          pill.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;padding:6px 12px;border-radius:999px;background:rgba(24,24,27,0.94);border:1px solid #10b981;color:#f5f5f5;font-size:11px;font-weight:600;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+          document.body.appendChild(pill);
+        }
+        if (pill) pill.textContent = `✓ ${active.label} Complete — Return to Real Life`;
+      }
+    } catch {}
   }
 
   function maybeShowPostureNudge() {
@@ -59,6 +154,7 @@
 
   function tickFocusTimer() {
     maybeShowPostureNudge();
+    tickDeepWorkSession();
 
     const limitMin = Number(prefs.focusTimerMinutes) || 0;
     const isDistractingRoute = /^\/(reels|explore)\b/.test(window.location.pathname);
@@ -81,17 +177,19 @@
     document.documentElement.classList.toggle('ig-insights-grayscale', overLimit);
 
     let pill = document.getElementById('ig-insights-focus-pill');
-    if (!pill) {
+    if (!pill && document.body) {
       pill = document.createElement('div');
       pill.id = 'ig-insights-focus-pill';
       pill.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;padding:6px 12px;border-radius:999px;background:rgba(24,24,27,0.94);border:1px solid rgba(255,255,255,0.16);color:#f5f5f5;font-size:11px;font-weight:600;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;gap:8px;';
       document.body.appendChild(pill);
     }
-    const usedMin = Math.floor(rec.sec / 60);
-    pill.textContent = overLimit
-      ? `⏸ Clean Limit (${usedMin}/${limitMin}m · Grayscale) — Ship 1 Work or Walk`
-      : `⏱ ${usedMin}/${limitMin}m Focus`;
-    pill.style.borderColor = overLimit ? '#ef4444' : 'rgba(255,255,255,0.16)';
+    if (pill) {
+      const usedMin = Math.floor(rec.sec / 60);
+      pill.textContent = overLimit
+        ? `⏸ Clean Limit (${usedMin}/${limitMin}m · Grayscale) — Ship 1 Work or Walk`
+        : `⏱ ${usedMin}/${limitMin}m Focus`;
+      pill.style.borderColor = overLimit ? '#ef4444' : 'rgba(255,255,255,0.16)';
+    }
   }
 
   function syncFromStorage() {
@@ -106,8 +204,11 @@
       prefs = {
         focusTimerMinutes: Number(dp.focusTimerMinutes) || 0,
         hideCommentsCompact: Boolean(dp.hideCommentsCompact),
+        zeroNumberZen: Boolean(dp.zeroNumberZen),
+        intentionalGate: Boolean(dp.intentionalGate),
       };
       applyModes();
+      openIntentionalGate(false);
     }).catch(() => {});
   }
 
@@ -116,6 +217,13 @@
       e.preventDefault();
       commentOverride = !document.documentElement.classList.contains('ig-insights-hide-comments');
       applyModes();
+    } else if (e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      zeroZenOverride = !document.documentElement.classList.contains('odyssey-zero-number-zen');
+      applyModes();
+    } else if (e.altKey && (e.key === 'g' || e.key === 'G')) {
+      e.preventDefault();
+      openIntentionalGate(true);
     }
   });
   window.addEventListener('resize', applyModes, { passive: true });
