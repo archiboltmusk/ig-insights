@@ -104,6 +104,68 @@
     return null;
   }
 
+  let socialWisdomIdx = 0;
+  function renderOdysseySocialPill() {
+    const rApi = globalThis.__odysseyRaga;
+    if (!rApi || !document.body) return;
+    let pill = document.getElementById('odyssey-tactical-pill');
+    const hr = new Date().getHours();
+    const raga = rApi.getPraharRaga(hr, 'auto');
+    const wisdom = rApi.getContextualWisdom('work_focus', socialWisdomIdx);
+    if (!pill) {
+      pill = document.createElement('div');
+      pill.id = 'odyssey-tactical-pill';
+      pill.className = 'odyssey-tactical-pill';
+
+      const ragaBtn = document.createElement('button');
+      ragaBtn.type = 'button';
+      ragaBtn.className = 'odyssey-tactical-btn';
+      ragaBtn.dataset.role = 'raga';
+      ragaBtn.textContent = `◎ ${raga.name}`;
+      ragaBtn.title = `${raga.prahar} — ${raga.mood}`;
+      ragaBtn.addEventListener('click', async () => {
+        const opts = { hour: new Date().getHours(), ragaId: 'auto', volume: 0.18, droneOnly: false };
+        if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+          try {
+            const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_TOGGLE', ...opts });
+            if (res && res.supported !== false) {
+              ragaBtn.classList.toggle('active', Boolean(res.playing));
+              ragaBtn.textContent = res.playing ? `◉ ${res.raga?.name || raga.name}` : `◎ ${res.raga?.name || raga.name}`;
+              return;
+            }
+          } catch {}
+        }
+        const out = rApi.toggleRagaAudio(opts.hour, opts);
+        ragaBtn.classList.toggle('active', out.playing);
+        ragaBtn.textContent = out.playing ? `◉ ${out.raga.name}` : `◎ ${out.raga.name}`;
+      });
+
+      const wisdomEl = document.createElement('span');
+      wisdomEl.className = 'odyssey-tactical-wisdom';
+      wisdomEl.textContent = `${wisdom.line} — ${wisdom.source}`;
+      wisdomEl.title = 'Click for next Ancient Wisdom verse';
+      wisdomEl.addEventListener('click', () => {
+        socialWisdomIdx += 1;
+        const w = rApi.getContextualWisdom('work_focus', socialWisdomIdx);
+        wisdomEl.textContent = `${w.line} — ${w.source}`;
+      });
+
+      pill.append(ragaBtn, wisdomEl);
+      document.body.appendChild(pill);
+
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_STATUS', hour: hr, ragaId: 'auto' })
+          .then((res) => {
+            if (res && res.supported !== false) {
+              ragaBtn.classList.toggle('active', Boolean(res.playing));
+              ragaBtn.textContent = res.playing ? `◉ ${res.raga?.name || raga.name}` : `◎ ${res.raga?.name || raga.name}`;
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
   function renderPaPill(platform, stats) {
     if (!stats || !document.body) return;
     const labels = { x: 'X', linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', threads: 'Threads' };
@@ -112,7 +174,7 @@
       pill = document.createElement('button');
       pill.id = 'ig-insights-social-pa-pill';
       pill.type = 'button';
-      pill.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9998;padding:8px 13px;border-radius:999px;border:1px solid rgba(61,214,181,0.45);background:rgba(15,23,42,0.92);backdrop-filter:blur(12px);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+      pill.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9998;padding:8px 13px;border-radius:999px;border:1px solid rgba(255,255,255,0.16);background:rgba(10,12,16,0.78);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:inset 0 1px 0 rgba(255,255,255,0.16),0 10px 28px rgba(0,0,0,0.55);color:#f5f5f7;font-size:12px;font-weight:600;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Roboto,sans-serif;';
       pill.title = 'Open Odyssey Personal PA Briefing';
       pill.addEventListener('click', () => {
         core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
@@ -125,6 +187,7 @@
   }
 
   async function syncPassiveSnapshot() {
+    renderOdysseySocialPill();
     const platform = detectPlatform();
     if (!platform) return;
     const stats = extractPlatformStats(platform);

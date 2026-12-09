@@ -519,6 +519,30 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
       break;
     }
 
+    case 'logProofOfWork': {
+      const title = String(patch.title || '').trim();
+      if (!title) break;
+      const todayKey = getLocalDateKey(now);
+      const entry = {
+        title: title.slice(0, 140),
+        category: String(patch.category || 'craft').trim() || 'craft',
+        date: String(patch.date || todayKey),
+        at: now,
+      };
+      target.proofOfWorkLog = Array.isArray(target.proofOfWorkLog) ? target.proofOfWorkLog : [];
+      target.proofOfWorkLog.unshift(entry);
+      target.proofOfWorkLog = target.proofOfWorkLog.slice(0, 100);
+      const lh = target.lifeHabits || {};
+      const completed = lh.date === todayKey && Array.isArray(lh.completed) ? [...lh.completed] : [];
+      if (!completed.includes('create')) {
+        completed.push('create');
+        target.lifeHabits = { ...lh, date: todayKey, completed };
+      }
+      changed = true;
+      result = { entry, total: target.proofOfWorkLog.length };
+      break;
+    }
+
     default:
       break;
   }

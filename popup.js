@@ -1,6 +1,8 @@
 import { loadState, updateState } from './src/storage.js';
 import { computeAnalysis } from './src/parser.js';
-import { computePersonalPaBrief } from './src/pa.js';
+import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
+import { applyStatePatch } from './src/state_patch.js';
+import './content/raga_engine.js';
 
 function openExtensionPath(path) {
   const url = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL
@@ -26,7 +28,7 @@ function renderAccountTracker(state) {
   if (paSub && activeAccount) {
     const brief = computePersonalPaBrief(activeAccount, state);
     const queued = (activeAccount.jarvisQueue || []).filter((q) => !q.used).length;
-    paSub.textContent = `PR ${brief.prScore}/100 · Pop ${brief.popularityScore}/100 · ${queued}/3 drafts`;
+    paSub.textContent = `PR ${brief.prScore}/100 · Craft ${brief.craftScore ?? brief.popularityScore}/100 · ${queued}/3 drafts`;
     if (paBadge) paBadge.textContent = brief.prRiskCount > 0 ? `${brief.prRiskCount} PR` : 'READY';
   }
 
@@ -109,6 +111,21 @@ function renderAccountTracker(state) {
   }
 }
 
+async function queryRagaStatus(odysseyPrefs) {
+  const rApi = globalThis.__odysseyRaga;
+  const ragaId = odysseyPrefs?.ragaOverride || 'auto';
+  const fallbackRaga = rApi?.getPraharRaga?.(new Date().getHours(), ragaId) || { name: 'Prahar Raga' };
+  if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_STATUS', ragaId });
+      if (res && res.supported !== false) {
+        return { playing: Boolean(res.playing), raga: res.raga || fallbackRaga };
+      }
+    } catch {}
+  }
+  return { playing: Boolean(rApi?.isRagaPlaying?.()), raga: fallbackRaga };
+}
+
 async function initPopup() {
   const versionEl = document.getElementById('popup-version');
   if (versionEl && typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
@@ -117,6 +134,7 @@ async function initPopup() {
 
   const state = await loadState();
   const prefs = state.desktopPrefs || {};
+  const odyPrefs = state.odysseyPrefs || {};
 
   const accSelect = document.getElementById('popup-account-select');
   if (accSelect && state.accounts.length > 1) {
@@ -134,6 +152,119 @@ async function initPopup() {
         latest.activeAccountId = accSelect.value;
       });
       renderAccountTracker(next);
+    });
+  }
+
+  // Odyssey Quick Controls
+  const ragaBtn = document.getElementById('popup-raga-btn');
+  const syncRagaBtn = (playing, raga) => {
+    if (!ragaBtn) return;
+    ragaBtn.classList.toggle('active', Boolean(playing));
+    ragaBtn.textContent = playing ? `◉ ${raga?.name || 'Raga'}` : `◎ ${raga?.name || 'Raga'}`;
+  };
+  const initialRaga = await queryRagaStatus(odyPrefs);
+  syncRagaBtn(initialRaga.playing, initialRaga.raga);
+
+  if (ragaBtn) {
+    ragaBtn.addEventListener('click', async () => {
+      const cur = await loadState();
+      const o = cur.odysseyPrefs || {};
+      const opts = {
+        ragaId: o.ragaOverride || 'auto',
+        volume: Number.isFinite(Number(o.ragaVolume)) ? Number(o.ragaVolume) : 0.18,
+        droneOnly: o.ragaMode === 'drone',
+      };
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_TOGGLE', hour: new Date().getHours(), ...opts });
+          if (res && res.supported !== false) {
+            syncRagaBtn(res.playing, res.raga);
+            return;
+          }
+        } catch {}
+      }
+      const rApi = globalThis.__odysseyRaga;
+      if (rApi?.toggleRagaAudio) {
+        const out = rApi.toggleRagaAudio(new Date().getHours(), opts);
+        syncRagaBtn(out.playing, out.raga);
+      }
+    });
+  }
+
+  const personaSel = document.getElementById('popup-persona-select');
+  if (personaSel) {
+    personaSel.value = ['eddie', 'hank', 'stoic'].includes(odyPrefs.truthPersona) ? odyPrefs.truthPersona : 'eddie';
+    personaSel.addEventListener('change', async () => {
+      await updateState((latest) => {
+        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), truthPersona: personaSel.value };
+      });
+    });
+  }
+
+  const firewallBtn = document.getElementById('popup-firewall-toggle');
+  const syncFirewallBtn = (on) => {
+    if (!firewallBtn) return;
+    firewallBtn.classList.toggle('active', on);
+    firewallBtn.textContent = on ? '🛡 Firewall ON' : '🛡 Firewall OFF';
+  };
+  syncFirewallBtn(odyPrefs.signalFirewall !== false);
+  if (firewallBtn) {
+    firewallBtn.addEventListener('click', async () => {
+      const next = await updateState((latest) => {
+        const curOn = latest.odysseyPrefs?.signalFirewall !== false;
+        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), signalFirewall: !curOn };
+      });
+      syncFirewallBtn(next.odysseyPrefs?.signalFirewall !== false);
+    });
+  }
+
+  const jargonBtn = document.getElementById('popup-jargon-toggle');
+  const syncJargonBtn = (on) => {
+    if (!jargonBtn) return;
+    jargonBtn.classList.toggle('active', on);
+    jargonBtn.textContent = on ? '⚡ Jargon-Free ON' : '⚡ Jargon-Free OFF';
+  };
+  syncJargonBtn(odyPrefs.jargonFree !== false);
+  if (jargonBtn) {
+    jargonBtn.addEventListener('click', async () => {
+      const next = await updateState((latest) => {
+        const curOn = latest.odysseyPrefs?.jargonFree !== false;
+        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), jargonFree: !curOn };
+      });
+      syncJargonBtn(next.odysseyPrefs?.jargonFree !== false);
+    });
+  }
+
+  const logWinBtn = document.getElementById('popup-log-win-btn');
+  const winRow = document.getElementById('popup-win-row');
+  const winInput = document.getElementById('popup-win-input');
+  const winSave = document.getElementById('popup-win-save');
+  if (logWinBtn && winRow && winInput && winSave) {
+    logWinBtn.addEventListener('click', () => {
+      winRow.classList.toggle('open');
+      if (winRow.classList.contains('open')) winInput.focus();
+    });
+    const commitWin = async () => {
+      const title = winInput.value.trim();
+      if (!title) return;
+      const next = await updateState((latest) => {
+        const outcome = applyStatePatch(latest, {
+          op: 'logProofOfWork',
+          title,
+          category: 'craft',
+          date: getLocalDateKey(),
+        }, Date.now());
+        return outcome.changed;
+      });
+      winInput.value = '';
+      winRow.classList.remove('open');
+      logWinBtn.textContent = '✓ Logged';
+      renderAccountTracker(next);
+      setTimeout(() => { logWinBtn.textContent = '+ Win'; }, 1400);
+    };
+    winSave.addEventListener('click', commitWin);
+    winInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commitWin();
     });
   }
 
@@ -218,7 +349,7 @@ async function initPopup() {
   const bugBtn = document.getElementById('popup-bug-report');
   if (bugBtn) {
     bugBtn.addEventListener('click', async () => {
-      let report = `Extension: Social PA & IG Insights v${chrome.runtime?.getManifest?.()?.version || '17.0.0'}\nOpen an instagram.com tab to include live selector health.`;
+      let report = `Extension: Odyssey — Craft & Social PA v${chrome.runtime?.getManifest?.()?.version || '18.0.0'}\nOpen an instagram.com tab to include live selector health.`;
       try {
         if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -231,7 +362,7 @@ async function initPopup() {
       try {
         await navigator.clipboard.writeText(report);
         bugBtn.textContent = '✓ Copied';
-        setTimeout(() => { bugBtn.textContent = 'Bug Report'; }, 1500);
+        setTimeout(() => { bugBtn.textContent = 'Diagnostics'; }, 1500);
       } catch {}
     });
   }
@@ -240,7 +371,7 @@ async function initPopup() {
   // 24h non-blocking update check for GitHub / sideloaded installs
   (async () => {
     try {
-      const curVer = chrome.runtime?.getManifest?.()?.version || '17.0.0';
+      const curVer = chrome.runtime?.getManifest?.()?.version || '18.0.0';
       const cacheKey = 'ig_insights_update_check';
       const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
       let latestVer = cached && (Date.now() - cached.at < 86400000) ? cached.version : '';
@@ -260,7 +391,7 @@ async function initPopup() {
           pill.target = '_blank';
           pill.rel = 'noopener noreferrer';
           pill.textContent = `⬆ v${latestVer}`;
-          pill.style.cssText = 'margin-left:6px;padding:2px 6px;border-radius:999px;background:rgba(59,130,246,0.2);color:#60a5fa;font-size:10px;font-weight:700;text-decoration:none;';
+          pill.style.cssText = 'margin-left:6px;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,0.14);color:#f5f5f7;font-size:10px;font-weight:700;text-decoration:none;';
           verEl.appendChild(pill);
         }
       }

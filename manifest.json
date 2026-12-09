@@ -8,7 +8,8 @@
     "alarms",
     "unlimitedStorage",
     "notifications",
-    "idle"
+    "idle",
+    "offscreen"
   ],
   "background": {
     "service_worker": "background.js",
@@ -47,7 +48,13 @@
         "https://www.tiktok.com/*",
         "https://www.threads.net/*"
       ],
-      "js": ["content/odyssey_core.js", "content/social_monitor.js", "content/jarvis_command.js"],
+      "css": ["content/ig_enhance.css"],
+      "js": [
+        "content/odyssey_core.js",
+        "content/raga_engine.js",
+        "content/social_monitor.js",
+        "content/jarvis_command.js"
+      ],
       "run_at": "document_idle"
     }
   ],

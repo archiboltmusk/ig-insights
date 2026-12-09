@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { TRUTH_PERSONAS, stripJargon, deliverBrutalTruth, getDayOneChecklist } from '../src/truth_engine.js';
 import { evaluateSignalValue } from '../src/signal_firewall.js';
 import { normalizeState, sanitizeBackupState } from '../src/storage.js';
+import { applyStatePatch } from '../src/state_patch.js';
 import '../content/raga_engine.js';
 
 const ragaEngine = globalThis.__odysseyRaga;
@@ -110,4 +111,27 @@ test('normalizeState and sanitizeBackupState handle odysseyPrefs and redact API 
   assert.equal(backup.odysseyPrefs.customDirectoryKey, '');
   assert.equal(backup.odysseyPrefs.customDirectoryUrl, 'https://example.com/dir');
   assert.deepEqual(backup.odysseyPrefs.signalAllowlist, ['friend1']);
+});
+
+test('applyStatePatch logProofOfWork records work and marks create habit', () => {
+  const draft = normalizeState({});
+  const now = new Date('2026-12-09T10:00:00Z').getTime();
+  const outcome = applyStatePatch(draft, {
+    op: 'logProofOfWork',
+    title: 'Shipped Odyssey OS upgrade',
+    category: 'craft',
+    date: '2026-12-09',
+  }, now);
+
+  assert.equal(outcome.changed, true);
+  assert.equal(outcome.result.total, 1);
+  assert.equal(draft.accounts[0].proofOfWorkLog[0].title, 'Shipped Odyssey OS upgrade');
+  assert.ok(draft.accounts[0].lifeHabits.completed.includes('create'));
+});
+
+test('deliverBrutalTruth covers late_night_scroll and zero_output_day triggers', () => {
+  const late = deliverBrutalTruth('late_night_scroll', 'eddie');
+  const zero = deliverBrutalTruth('zero_output_day', 'hank');
+  assert.ok(late.length > 10);
+  assert.ok(zero.length > 10);
 });

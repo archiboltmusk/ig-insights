@@ -2,104 +2,229 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>IG Insights</title>
+  <title>Odyssey — Craft &amp; Social PA</title>
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      width: 340px;
-      background: #14171a;
-      color: #f1f5f9;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      width: 356px;
+      background: radial-gradient(circle at 18% 0%, #141820 0%, #050608 62%);
+      color: #f5f5f7;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
+      -webkit-font-smoothing: antialiased;
     }
     .wrap {
-      padding: 16px;
+      padding: 14px;
     }
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
     }
     .brand img {
-      width: 28px;
-      height: 28px;
+      width: 26px;
+      height: 26px;
       border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      filter: grayscale(100%) contrast(1.1);
     }
     .brand-name {
       font-weight: 700;
-      font-size: 16px;
-      letter-spacing: -0.01em;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
+      color: #f5f5f7;
     }
     .version {
-      font-size: 12px;
-      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 600;
+      color: #a1a1aa;
+      font-variant-numeric: tabular-nums;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px rgba(0, 0, 0, 0.45);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .odyssey-quick-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .quick-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .quick-chip-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .glass-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f5f5f7;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+    .glass-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+    .glass-btn.active {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.48);
+      color: #ffffff;
+    }
+    .glass-select {
+      background: rgba(255, 255, 255, 0.06);
+      color: #f5f5f7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+    .glass-select option {
+      background: #0d0f14;
+      color: #f5f5f7;
+    }
+    .win-inline-row {
+      display: none;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .win-inline-row.open {
+      display: flex;
+    }
+    .win-inline-input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(0, 0, 0, 0.45);
+      color: #f5f5f7;
+      font-size: 11.5px;
+      outline: none;
+    }
+    .tracker-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 8px;
+    }
+    .tracker-card:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+    .tracker-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f5f5f7;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 15px;
+      flex-shrink: 0;
     }
     .feature-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      margin-bottom: 14px;
+      gap: 10px;
+      margin-bottom: 12px;
     }
     .feature-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
     .feature-left {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       min-width: 0;
     }
     .feature-icon {
-      width: 28px;
-      height: 28px;
+      width: 26px;
+      height: 26px;
       border-radius: 8px;
-      background: #1e2329;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
       display: grid;
       place-items: center;
-      font-size: 14px;
-      color: #e2e8f0;
+      font-size: 13px;
+      color: #e4e4e7;
       flex-shrink: 0;
     }
     .feature-title {
       font-weight: 600;
-      font-size: 13.5px;
+      font-size: 13px;
       display: flex;
       align-items: center;
       gap: 6px;
+      color: #f5f5f7;
     }
     .feature-sub {
-      font-size: 11.5px;
-      color: #94a3b8;
+      font-size: 11px;
+      color: #a1a1aa;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 205px;
+      max-width: 210px;
     }
     .pro-badge {
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 700;
       padding: 2px 6px;
-      border-radius: 5px;
-      background: rgba(45, 212, 191, 0.16);
-      color: #2dd4bf;
-      letter-spacing: 0.03em;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f5f5f7;
+      letter-spacing: 0.04em;
     }
-    /* Toggle switch */
     .switch {
       position: relative;
       display: inline-block;
-      width: 42px;
-      height: 24px;
+      width: 40px;
+      height: 22px;
       flex-shrink: 0;
     }
     .switch input {
@@ -111,85 +236,78 @@
       position: absolute;
       cursor: pointer;
       inset: 0;
-      background-color: #2d333b;
+      background-color: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       transition: 0.2s;
       border-radius: 999px;
     }
     .slider::before {
       position: absolute;
       content: "";
-      height: 18px;
-      width: 18px;
-      left: 3px;
-      bottom: 3px;
-      background-color: #ffffff;
+      height: 16px;
+      width: 16px;
+      left: 2px;
+      bottom: 2px;
+      background-color: #d4d4d8;
       transition: 0.2s;
       border-radius: 50%;
     }
     .switch input:checked + .slider {
-      background-color: #3dd6b5;
+      background-color: #f5f5f7;
+      border-color: #ffffff;
     }
     .switch input:checked + .slider::before {
       transform: translateX(18px);
+      background-color: #050608;
     }
-    .tracker-card {
-      background: #1c2026;
-      border: 1px solid #2b313a;
+    .more-drawer {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 12px;
-      padding: 11px 13px;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+    }
+    .more-drawer summary {
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #a1a1aa;
+      list-style: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-      margin-bottom: 8px;
+      user-select: none;
     }
-    .tracker-card:hover {
-      background: #22272e;
-      border-color: #3dd6b5;
-    }
-    .tracker-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #2dd4bf, #10b981);
-      color: #06281e;
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      font-size: 16px;
-      flex-shrink: 0;
-    }
-    .pa-icon {
-      background: linear-gradient(135deg, #38bdf8, #6366f1);
-      color: #ffffff;
+    .more-drawer summary::-webkit-details-marker { display: none; }
+    .more-drawer[open] summary {
+      color: #f5f5f7;
+      margin-bottom: 10px;
     }
     .footer {
-      border-top: 1px solid #262b33;
-      padding: 11px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 10px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 12px;
-      color: #94a3b8;
+      font-size: 11.5px;
+      color: #a1a1aa;
     }
     .footer-links {
       display: flex;
-      gap: 14px;
+      gap: 12px;
     }
     .footer a, .footer button {
       background: none;
       border: none;
       padding: 0;
-      color: #e2e8f0;
-      font-size: 12px;
+      color: #e4e4e7;
+      font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
     }
     .footer a:hover, .footer button:hover {
-      color: #3dd6b5;
+      color: #ffffff;
     }
   </style>
 </head>
@@ -197,30 +315,80 @@
   <div class="wrap">
     <div class="header">
       <div class="brand">
-        <img src="icons/icon48.png" alt="Logo">
-        <span class="brand-name">IG Insights · Jarvis PA</span>
+        <img src="icons/icon48.png" alt="Odyssey">
+        <span class="brand-name">Odyssey · Stealth OS</span>
       </div>
-      <span class="version" id="popup-version">v17.0.0</span>
+      <span class="version" id="popup-version">v18.0.0</span>
     </div>
-    <select id="popup-account-select" aria-label="Active profile" style="display:none; width:100%; margin-bottom:12px; padding:7px 10px; border-radius:8px; background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; font-size:12px; font-weight:600;"></select>
+
+    <select id="popup-account-select" aria-label="Active profile" class="glass-select" style="display:none; width:100%; margin-bottom:10px; border-radius:10px; padding:7px 10px;"></select>
+
+    <!-- Odyssey OS Quick Controls -->
+    <div class="glass-card odyssey-quick-bar">
+      <div class="quick-top-row">
+        <button id="popup-raga-btn" type="button" class="glass-btn" style="flex:1;" title="Play / Pause Prahar Raga across tabs">◎ Prahar Raga</button>
+        <select id="popup-persona-select" class="glass-select" aria-label="Truth Persona" title="Truth Persona">
+          <option value="eddie">Eddie Morra</option>
+          <option value="hank">Hank Moody</option>
+          <option value="stoic">Ancient Stoic</option>
+        </select>
+        <button id="popup-log-win-btn" type="button" class="glass-btn" title="Log Proof of Work today">+ Win</button>
+      </div>
+      <div class="quick-chip-row">
+        <button id="popup-firewall-toggle" type="button" class="glass-btn" style="flex:1;">🛡 Firewall</button>
+        <button id="popup-jargon-toggle" type="button" class="glass-btn" style="flex:1;">⚡ Jargon-Free</button>
+      </div>
+      <div id="popup-win-row" class="win-inline-row">
+        <input id="popup-win-input" type="text" class="win-inline-input" placeholder="Shipped today (e.g. Published carousel, 5k run)…">
+        <button id="popup-win-save" type="button" class="glass-btn active">Save</button>
+      </div>
+    </div>
 
     <div id="open-pa" class="tracker-card" role="button" tabindex="0">
       <div class="feature-left">
-        <div class="tracker-icon pa-icon">🎩</div>
+        <div class="tracker-icon">🧭</div>
         <div>
-          <div class="feature-title">Jarvis Personal PA <span class="pro-badge" id="pa-hud-badge" style="background:rgba(56,189,248,0.16); color:#38bdf8;">LIVE</span></div>
-          <div class="feature-sub" id="pa-hud-sub">PR &amp; Popularity Brief · Cmd+Shift+J</div>
+          <div class="feature-title">Odyssey Personal PA <span class="pro-badge" id="pa-hud-badge">LIVE</span></div>
+          <div class="feature-sub" id="pa-hud-sub">PR &amp; Craft Brief · Cmd+Shift+J</div>
         </div>
       </div>
-      <span style="color:#94a3b8; font-size:16px;">↗</span>
+      <span style="color:#a1a1aa; font-size:15px;">↗</span>
     </div>
 
-    <div style="display:flex; gap:8px; margin-bottom:14px;">
-      <button id="popup-brief-btn" type="button" style="flex:1; padding:7px 10px; border-radius:9px; border:1px solid rgba(56,189,248,0.35); background:rgba(56,189,248,0.12); color:#7dd3fc; font-size:11.5px; font-weight:600; cursor:pointer;">🔔 Trigger Brief</button>
-      <button id="popup-deals-btn" type="button" style="flex:1; padding:7px 10px; border-radius:9px; border:1px solid #2b313a; background:#1c2026; color:#e2e8f0; font-size:11.5px; font-weight:600; cursor:pointer;">💼 Brand Deals</button>
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <button id="popup-brief-btn" type="button" class="glass-btn" style="flex:1;">🔔 Trigger Brief</button>
+      <button id="popup-deals-btn" type="button" class="glass-btn" style="flex:1;">💼 Brand Deals</button>
     </div>
 
     <div class="feature-list">
+      <div class="feature-row">
+        <div class="feature-left">
+          <div class="feature-icon">◎</div>
+          <div>
+            <div class="feature-title">Focus mode</div>
+            <div class="feature-sub">Hide Reels &amp; Explore (Alt+F)</div>
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" class="pref-toggle" data-pref="focusMode">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="feature-row">
+        <div class="feature-left">
+          <div class="feature-icon">☯</div>
+          <div>
+            <div class="feature-title">Zen mode</div>
+            <div class="feature-sub">Hide public like &amp; view counts</div>
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" class="pref-toggle" data-pref="zenMode">
+          <span class="slider"></span>
+        </label>
+      </div>
+
       <div class="feature-row">
         <div class="feature-left">
           <div class="feature-icon">↓</div>
@@ -265,126 +433,106 @@
 
       <div class="feature-row">
         <div class="feature-left">
-          <div class="feature-icon">📱</div>
-          <div>
-            <div class="feature-title">Mobile frame</div>
-            <div class="feature-sub">430px phone preview on desktop</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="mobileFrame">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">👁</div>
-          <div>
-            <div class="feature-title">DM privacy blur</div>
-            <div class="feature-sub">Blur DMs until hovered</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="dmPrivacyBlur">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">✦</div>
-          <div>
-            <div class="feature-title">Creator drawer</div>
-            <div class="feature-sub">On-page DM &amp; caption drawer (Alt+I)</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="creatorDrawer">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">☯</div>
-          <div>
-            <div class="feature-title">Zen mode</div>
-            <div class="feature-sub">Hide public like &amp; view counts</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="zenMode">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">🎬</div>
-          <div>
-            <div class="feature-title">Cinema mode</div>
-            <div class="feature-sub">Dim sidebars &amp; focus (C / Cmd+K)</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="cinemaMode">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">◎</div>
-          <div>
-            <div class="feature-title">Focus mode</div>
-            <div class="feature-sub">Hide Reels &amp; Explore (Alt+F)</div>
-          </div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" class="pref-toggle" data-pref="focusMode">
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="feature-row">
-        <div class="feature-left">
           <div class="feature-icon">⏱</div>
           <div>
             <div class="feature-title">Daily Reels/Explore limit</div>
             <div class="feature-sub">Auto-grayscale after time-box</div>
           </div>
         </div>
-        <select id="popup-focus-timer" aria-label="Daily Reels/Explore focus limit" style="background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; border-radius:8px; padding:4px 6px; font-size:11.5px; font-weight:600;">
+        <select id="popup-focus-timer" aria-label="Daily Reels/Explore focus limit" class="glass-select">
           <option value="0">Off</option>
           <option value="10">10m</option>
           <option value="15">15m</option>
           <option value="30">30m</option>
         </select>
       </div>
+    </div>
 
-      <div class="feature-row">
-        <div class="feature-left">
-          <div class="feature-icon">🎛</div>
-          <div>
-            <div class="feature-title">Interface &amp; Currency</div>
-            <div class="feature-sub">Simple Shield or full Creator Studio</div>
+    <details class="more-drawer">
+      <summary>
+        <span>More Tactical Controls</span>
+        <span>▾</span>
+      </summary>
+      <div class="feature-list" style="margin-bottom:0;">
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">📱</div>
+            <div>
+              <div class="feature-title">Mobile frame</div>
+              <div class="feature-sub">430px phone preview on desktop</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="mobileFrame">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">👁</div>
+            <div>
+              <div class="feature-title">DM privacy blur</div>
+              <div class="feature-sub">Blur DMs until hovered</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="dmPrivacyBlur">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">✦</div>
+            <div>
+              <div class="feature-title">Creator drawer</div>
+              <div class="feature-sub">On-page DM &amp; caption drawer (Alt+I)</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="creatorDrawer">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">🎬</div>
+            <div>
+              <div class="feature-title">Cinema mode</div>
+              <div class="feature-sub">Dim sidebars &amp; focus (C / Cmd+K)</div>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" class="pref-toggle" data-pref="cinemaMode">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-left">
+            <div class="feature-icon">🎛</div>
+            <div>
+              <div class="feature-title">Interface &amp; Currency</div>
+              <div class="feature-sub">Simple Shield or Studio</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:4px;">
+            <select id="popup-ui-mode" aria-label="UI Mode" class="glass-select">
+              <option value="studio">Studio</option>
+              <option value="simple">Simple</option>
+            </select>
+            <select id="popup-currency" aria-label="Currency" class="glass-select">
+              <option value="USD">USD</option>
+              <option value="INR">INR</option>
+              <option value="EUR">EUR</option>
+              <option value="GBP">GBP</option>
+            </select>
           </div>
         </div>
-        <div style="display:flex; gap:4px;">
-          <select id="popup-ui-mode" aria-label="UI Mode" style="background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; border-radius:8px; padding:4px 6px; font-size:11px; font-weight:600;">
-            <option value="studio">Studio</option>
-            <option value="simple">Simple</option>
-          </select>
-          <select id="popup-currency" aria-label="Currency" style="background:#1c2026; color:#f1f5f9; border:1px solid #2b313a; border-radius:8px; padding:4px 6px; font-size:11px; font-weight:600;">
-            <option value="USD">USD</option>
-            <option value="INR">INR</option>
-            <option value="EUR">EUR</option>
-            <option value="GBP">GBP</option>
-          </select>
-        </div>
       </div>
-    </div>
+    </details>
 
     <div id="open-dashboard" class="tracker-card" role="button" tabindex="0">
       <div class="feature-left">
@@ -394,22 +542,23 @@
           <div class="feature-sub" id="tracker-sub">New and lost followers, CSV export</div>
         </div>
       </div>
-      <span style="color:#94a3b8; font-size:16px;">↗</span>
+      <span style="color:#a1a1aa; font-size:15px;">↗</span>
     </div>
+
     <div id="popup-cmd-row" style="display:none; gap:8px;">
-      <button id="popup-guided-btn" type="button" style="flex:1; padding:8px 10px; border-radius:10px; border:1px solid rgba(56,189,248,0.4); background:rgba(56,189,248,0.14); color:#7dd3fc; font-size:12px; font-weight:600; cursor:pointer;">🎯 Guided Cleanup</button>
-      <button id="popup-inspect-btn" type="button" style="flex:1; padding:8px 10px; border-radius:10px; border:1px solid #2b313a; background:#1c2026; color:#e2e8f0; font-size:12px; font-weight:600; cursor:pointer;">🔎 Inspect 5</button>
+      <button id="popup-guided-btn" type="button" class="glass-btn" style="flex:1;">🎯 Guided Cleanup</button>
+      <button id="popup-inspect-btn" type="button" class="glass-btn" style="flex:1;">🔎 Inspect 5</button>
     </div>
   </div>
 
   <div class="footer">
     <div class="footer-links">
       <button id="open-settings" type="button">Settings</button>
-      <button id="popup-bug-report" type="button" title="Copy anonymized selector health & diagnostics">Bug Report</button>
+      <button id="popup-bug-report" type="button" title="Copy anonymized selector health &amp; diagnostics">Diagnostics</button>
     </div>
     <div class="footer-links">
-      <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" style="color:#3dd6b5;">Meta Export ↗</a>
-      <button id="open-import" type="button" style="color:#94a3b8;">Import</button>
+      <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer">Meta Export ↗</a>
+      <button id="open-import" type="button" style="color:#a1a1aa;">Import</button>
     </div>
   </div>
 

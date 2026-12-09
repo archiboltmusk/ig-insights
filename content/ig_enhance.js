@@ -7490,6 +7490,8 @@ function scanMediaElements() {
   enhanceReelsOverlay();
   renderHomeLifeTodoWidget();
   filterFeedWithSignalFirewall();
+  renderOdysseyIntentionalGate();
+  checkOdysseyTruthTriggers();
   renderOdysseyTacticalPill();
 }
 
@@ -7502,6 +7504,7 @@ function filterFeedWithSignalFirewall() {
   const signalCache = cachedState?.signalCache || {};
   const persona = odyPrefs.truthPersona || 'eddie';
 
+  // 1. Home & Profile Feed articles
   document.querySelectorAll('main article').forEach((article) => {
     if (article.dataset.odysseySignalChecked) return;
     article.dataset.odysseySignalChecked = '1';
@@ -7534,9 +7537,193 @@ function filterFeedWithSignalFirewall() {
     veil.append(msg, showBtn);
     article.prepend(veil);
   });
+
+  // 2. Explore tiles (scan img.alt when on /explore)
+  if (window.location.pathname.startsWith('/explore')) {
+    document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]').forEach((tile) => {
+      if (tile.dataset.odysseyExploreChecked) return;
+      tile.dataset.odysseyExploreChecked = '1';
+      const img = tile.querySelector('img[alt]');
+      const altText = img?.getAttribute('alt') || '';
+      if (!altText) return;
+      const res = window.__odysseyCore.evaluateSignalValue({
+        username: '',
+        bioText: altText,
+        allowlist,
+        blocklist,
+      });
+      if (!res.blocked) return;
+      tile.dataset.odysseyExploreFiltered = '1';
+      if (getComputedStyle(tile).position === 'static') tile.style.position = 'relative';
+      const veil = document.createElement('div');
+      veil.className = 'odyssey-explore-veil';
+      const lbl = document.createElement('span');
+      lbl.textContent = `🛡 ${res.category || 'Noise'} filtered`;
+      const showBtn = document.createElement('button');
+      showBtn.type = 'button';
+      showBtn.className = 'odyssey-tactical-btn';
+      showBtn.textContent = 'Show';
+      showBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        delete tile.dataset.odysseyExploreFiltered;
+        veil.remove();
+      });
+      veil.append(lbl, showBtn);
+      tile.appendChild(veil);
+    });
+  }
+
+  // 3. Suggested for you cards
+  document.querySelectorAll('aside a[href^="/"], main a[href^="/"]').forEach((link) => {
+    const row = link.closest('li') || link.closest('div[role="button"]')?.parentElement;
+    if (!row || row.dataset.odysseySuggestedChecked) return;
+    const containerText = row.closest('aside, section, div')?.innerText || '';
+    if (!/Suggested/i.test(containerText)) return;
+    row.dataset.odysseySuggestedChecked = '1';
+    const parts = (link.getAttribute('href') || '').split('?')[0].split('/').filter(Boolean);
+    if (parts.length !== 1) return;
+    const handle = parts[0].toLowerCase();
+    const res = window.__odysseyCore.evaluateSignalValue({
+      username: handle,
+      bioText: row.innerText?.slice(0, 240) || '',
+      allowlist,
+      blocklist,
+      cachedVerdict: signalCache[handle] || null,
+    });
+    if (res.blocked) {
+      row.dataset.odysseySuggestedFiltered = '1';
+    }
+  });
+}
+
+function renderOdysseyIntentionalGate() {
+  const path = window.location.pathname || '';
+  const isGateRoute = path.startsWith('/reels') || path.startsWith('/explore');
+  const existing = document.getElementById('odyssey-intentional-gate');
+  if (!isGateRoute) {
+    window.__odysseyGateUnlocked = false;
+    if (existing) existing.remove();
+    return;
+  }
+  if (!currentPrefs.intentionalGate || window.__odysseyGateUnlocked || existing || !document.body) return;
+
+  const gate = document.createElement('div');
+  gate.id = 'odyssey-intentional-gate';
+  gate.className = 'odyssey-intentional-gate';
+
+  const card = document.createElement('div');
+  card.className = 'odyssey-gate-card';
+
+  const title = document.createElement('div');
+  title.className = 'odyssey-gate-title';
+  title.textContent = path.startsWith('/reels') ? '⚡ Intentional Gate · Reels' : '⚡ Intentional Gate · Explore';
+
+  const wisdom = window.__odysseyRaga?.getContextualWisdom?.('scroll_impulse', odysseyWisdomIdx)
+    || { line: 'You have power over your mind—not outside events.', source: 'Marcus Aurelius' };
+  const wisdomBox = document.createElement('div');
+  wisdomBox.className = 'odyssey-gate-wisdom';
+  wisdomBox.textContent = `"${wisdom.line}" — ${wisdom.source}`;
+
+  const actions = document.createElement('div');
+  actions.className = 'odyssey-gate-actions';
+
+  const ragaBtn = document.createElement('button');
+  ragaBtn.type = 'button';
+  ragaBtn.className = 'odyssey-gate-btn';
+  const curPrefs = cachedState?.odysseyPrefs || {};
+  const raga = window.__odysseyRaga?.getPraharRaga?.(new Date().getHours(), curPrefs.ragaOverride || 'auto');
+  ragaBtn.textContent = `▶ Play ${raga?.name || 'Prahar Raga'}`;
+  ragaBtn.addEventListener('click', async () => {
+    const opts = {
+      hour: new Date().getHours(),
+      ragaId: curPrefs.ragaOverride || 'auto',
+      volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+      droneOnly: curPrefs.ragaMode === 'drone',
+    };
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      try {
+        const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_TOGGLE', ...opts });
+        if (res && res.supported !== false) {
+          ragaBtn.textContent = res.playing ? `◉ ${res.raga?.name || 'Playing'}` : `▶ Play ${res.raga?.name || 'Prahar Raga'}`;
+          return;
+        }
+      } catch {}
+    }
+    const out = window.__odysseyRaga?.toggleRagaAudio?.(opts.hour, opts);
+    if (out) ragaBtn.textContent = out.playing ? `◉ ${out.raga.name}` : `▶ Play ${out.raga.name}`;
+  });
+
+  const continueBtn = document.createElement('button');
+  continueBtn.type = 'button';
+  continueBtn.className = 'odyssey-gate-btn primary';
+  continueBtn.disabled = true;
+  let secs = 5;
+  continueBtn.textContent = `Breathe… Continue (${secs}s)`;
+  const timer = setInterval(() => {
+    secs -= 1;
+    if (secs <= 0) {
+      clearInterval(timer);
+      continueBtn.disabled = false;
+      continueBtn.textContent = 'Continue Intentionally';
+    } else {
+      continueBtn.textContent = `Breathe… Continue (${secs}s)`;
+    }
+  }, 1000);
+  continueBtn.addEventListener('click', () => {
+    clearInterval(timer);
+    window.__odysseyGateUnlocked = true;
+    gate.remove();
+  });
+
+  const leaveBtn = document.createElement('button');
+  leaveBtn.type = 'button';
+  leaveBtn.className = 'odyssey-gate-btn';
+  leaveBtn.textContent = '← Return to Work / Home';
+  leaveBtn.addEventListener('click', () => {
+    clearInterval(timer);
+    window.location.href = 'https://www.instagram.com/';
+  });
+
+  actions.append(ragaBtn, continueBtn, leaveBtn);
+  card.append(title, wisdomBox, actions);
+  gate.appendChild(card);
+  document.body.appendChild(gate);
+}
+
+function checkOdysseyTruthTriggers() {
+  if (!window.__odysseyCore?.deliverBrutalTruth) return;
+  window.__odysseyTruthShown = window.__odysseyTruthShown || { lateNight: false, zeroOutput: false };
+  window.__odysseyViewedProfiles = window.__odysseyViewedProfiles || new Set();
+
+  const curProfile = getProfileUsernameFromPath();
+  if (curProfile) window.__odysseyViewedProfiles.add(curProfile);
+
+  const odyPrefs = cachedState?.odysseyPrefs || {};
+  const persona = odyPrefs.truthPersona || 'eddie';
+  const hr = new Date().getHours();
+
+  if (!window.__odysseyTruthShown.lateNight && (hr >= 23 || hr < 4)) {
+    window.__odysseyTruthShown.lateNight = true;
+    const msg = window.__odysseyCore.deliverBrutalTruth('late_night_scroll', persona);
+    if (msg) showInsightsToast(`⚡ ${msg}`);
+    return;
+  }
+
+  if (!window.__odysseyTruthShown.zeroOutput && window.__odysseyViewedProfiles.size >= 10) {
+    const acc = (cachedState?.accounts || []).find((a) => a.id === cachedState?.activeAccountId) || cachedState?.accounts?.[0];
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const shippedToday = (acc?.proofOfWorkLog || []).some((w) => w?.date === todayKey || (w?.at && new Date(w.at).toISOString().slice(0, 10) === todayKey));
+    if (!shippedToday) {
+      window.__odysseyTruthShown.zeroOutput = true;
+      const msg = window.__odysseyCore.deliverBrutalTruth('zero_output_day', persona);
+      if (msg) showInsightsToast(`⚡ ${msg}`);
+    }
+  }
 }
 
 let odysseyWisdomIdx = 0;
+let odysseyOffscreenRagaPlaying = null;
 function renderOdysseyTacticalPill() {
   if (!window.__odysseyRaga || !document.body) return;
   let pill = document.getElementById('odyssey-tactical-pill');
@@ -7548,23 +7735,36 @@ function renderOdysseyTacticalPill() {
     droneOnly: odyPrefs.ragaMode === 'drone',
   };
   const raga = window.__odysseyRaga.getPraharRaga(new Date().getHours(), ragaOpts.ragaId);
-  const playing = window.__odysseyRaga.isRagaPlaying();
+  const playing = odysseyOffscreenRagaPlaying !== null ? odysseyOffscreenRagaPlaying : window.__odysseyRaga.isRagaPlaying();
   const hr = new Date().getHours();
   const wisdomCtx = hr >= 23 || hr < 4 ? 'late_night' : (window.location.pathname.startsWith('/reels') ? 'scroll_impulse' : 'work_focus');
   const wisdom = window.__odysseyRaga.getContextualWisdom(wisdomCtx, odysseyWisdomIdx);
 
   if (odyPrefs.ragaAuto && !playing && !window.__odysseyRagaAutoBound) {
     window.__odysseyRagaAutoBound = true;
-    const autoStart = () => {
+    const autoStart = async () => {
       document.removeEventListener('pointerdown', autoStart, true);
       document.removeEventListener('keydown', autoStart, true);
       const curPrefs = cachedState?.odysseyPrefs || {};
-      if (curPrefs.ragaAuto && window.__odysseyRaga && !window.__odysseyRaga.isRagaPlaying()) {
-        const started = window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
-          ragaId: curPrefs.ragaOverride || 'auto',
-          volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
-          droneOnly: curPrefs.ragaMode === 'drone',
-        });
+      if (!curPrefs.ragaAuto) return;
+      const opts = {
+        hour: new Date().getHours(),
+        ragaId: curPrefs.ragaOverride || 'auto',
+        volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
+        droneOnly: curPrefs.ragaMode === 'drone',
+      };
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_START', ...opts });
+          if (res && res.supported !== false) {
+            odysseyOffscreenRagaPlaying = Boolean(res.playing);
+            renderOdysseyTacticalPill();
+            return;
+          }
+        } catch {}
+      }
+      if (window.__odysseyRaga && !window.__odysseyRaga.isRagaPlaying()) {
+        const started = window.__odysseyRaga.startRagaAudio(opts.hour, opts);
         if (started) renderOdysseyTacticalPill();
       }
     };
@@ -7581,13 +7781,28 @@ function renderOdysseyTacticalPill() {
     ragaBtn.type = 'button';
     ragaBtn.className = 'odyssey-tactical-btn';
     ragaBtn.dataset.role = 'raga';
-    ragaBtn.addEventListener('click', () => {
+    ragaBtn.addEventListener('click', async () => {
       const curPrefs = cachedState?.odysseyPrefs || {};
-      const out = window.__odysseyRaga.toggleRagaAudio(new Date().getHours(), {
+      const opts = {
+        hour: new Date().getHours(),
         ragaId: curPrefs.ragaOverride || 'auto',
         volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
         droneOnly: curPrefs.ragaMode === 'drone',
-      });
+      };
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_TOGGLE', ...opts });
+          if (res && res.supported !== false) {
+            odysseyOffscreenRagaPlaying = Boolean(res.playing);
+            const rInfo = res.raga || raga;
+            ragaBtn.classList.toggle('active', odysseyOffscreenRagaPlaying);
+            ragaBtn.textContent = odysseyOffscreenRagaPlaying ? `◉ ${rInfo.name}` : `◎ ${rInfo.name}`;
+            showInsightsToast(odysseyOffscreenRagaPlaying ? `🎵 ${rInfo.name} · ${rInfo.mood}` : '🔇 Raga paused');
+            return;
+          }
+        } catch {}
+      }
+      const out = window.__odysseyRaga.toggleRagaAudio(opts.hour, opts);
       ragaBtn.classList.toggle('active', out.playing);
       ragaBtn.textContent = out.playing ? `◉ ${out.raga.name}` : `◎ ${out.raga.name}`;
       showInsightsToast(out.playing ? `🎵 ${out.raga.name} · ${out.raga.mood}` : '🔇 Raga paused');
@@ -7600,28 +7815,41 @@ function renderOdysseyTacticalPill() {
     modeBtn.title = 'Click: Toggle Tanpura+Alap / Drone Only · Shift+Click: Cycle Raga';
     modeBtn.addEventListener('click', async (e) => {
       const curPrefs = cachedState?.odysseyPrefs || {};
+      const isPlayingNow = odysseyOffscreenRagaPlaying !== null ? odysseyOffscreenRagaPlaying : window.__odysseyRaga.isRagaPlaying();
       if (e.shiftKey) {
         const list = ['auto', ...window.__odysseyRaga.PRAHAR_RAGAS.map((r) => r.id)];
         const nextId = list[(list.indexOf(curPrefs.ragaOverride || 'auto') + 1) % list.length];
         await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { ragaOverride: nextId } });
-        if (window.__odysseyRaga.isRagaPlaying()) {
-          window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
+        if (isPlayingNow) {
+          const opts = {
+            hour: new Date().getHours(),
             ragaId: nextId,
             volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
             droneOnly: curPrefs.ragaMode === 'drone',
-          });
+          };
+          if (odysseyOffscreenRagaPlaying) {
+            await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_START', ...opts }).catch(() => {});
+          } else {
+            window.__odysseyRaga.startRagaAudio(opts.hour, opts);
+          }
         }
         const nextRaga = window.__odysseyRaga.getPraharRaga(new Date().getHours(), nextId);
         showInsightsToast(nextId === 'auto' ? `🎵 Prahar Auto (${nextRaga.name})` : `🎵 ${nextRaga.name}`);
       } else {
         const nextMode = curPrefs.ragaMode === 'drone' ? 'alap' : 'drone';
         await window.__odysseyCore?.sendStatePatch?.({ op: 'setOdysseyPrefs', prefs: { ragaMode: nextMode } });
-        if (window.__odysseyRaga.isRagaPlaying()) {
-          window.__odysseyRaga.startRagaAudio(new Date().getHours(), {
+        if (isPlayingNow) {
+          const opts = {
+            hour: new Date().getHours(),
             ragaId: curPrefs.ragaOverride || 'auto',
             volume: Number.isFinite(Number(curPrefs.ragaVolume)) ? Number(curPrefs.ragaVolume) : 0.18,
             droneOnly: nextMode === 'drone',
-          });
+          };
+          if (odysseyOffscreenRagaPlaying) {
+            await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_START', ...opts }).catch(() => {});
+          } else {
+            window.__odysseyRaga.startRagaAudio(opts.hour, opts);
+          }
         }
         showInsightsToast(nextMode === 'drone' ? '🎵 Tanpura Drone Only' : '🎵 Tanpura + Raga Alap');
       }
@@ -7643,6 +7871,23 @@ function renderOdysseyTacticalPill() {
       showInsightsToast(`⚡ Truth Mode: ${label}`);
     });
 
+    const winBtn = document.createElement('button');
+    winBtn.type = 'button';
+    winBtn.className = 'odyssey-tactical-btn';
+    winBtn.dataset.role = 'win';
+    winBtn.textContent = '+ Win';
+    winBtn.title = 'Log Proof of Work today';
+    winBtn.addEventListener('click', async () => {
+      const title = window.prompt('What real work did you ship today?');
+      if (!title || !title.trim()) return;
+      await window.__odysseyCore?.sendStatePatch?.({
+        op: 'logProofOfWork',
+        title: title.trim(),
+        category: 'craft',
+      });
+      showInsightsToast(`🏆 Logged Win: ${title.trim().slice(0, 48)}`);
+    });
+
     const wisdomEl = document.createElement('span');
     wisdomEl.className = 'odyssey-tactical-wisdom';
     wisdomEl.dataset.role = 'wisdom';
@@ -7653,8 +7898,19 @@ function renderOdysseyTacticalPill() {
       wisdomEl.textContent = `${w.line} — ${w.source}`;
     });
 
-    pill.append(ragaBtn, modeBtn, personaBtn, wisdomEl);
+    pill.append(ragaBtn, modeBtn, personaBtn, winBtn, wisdomEl);
     document.body.appendChild(pill);
+
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_STATUS', hour: hr, ragaId: ragaOpts.ragaId })
+        .then((res) => {
+          if (res && res.supported !== false) {
+            odysseyOffscreenRagaPlaying = Boolean(res.playing);
+            renderOdysseyTacticalPill();
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   const ragaBtn = pill.querySelector('[data-role="raga"]');
@@ -7662,7 +7918,7 @@ function renderOdysseyTacticalPill() {
   const personaBtn = pill.querySelector('[data-role="persona"]');
   const wisdomEl = pill.querySelector('[data-role="wisdom"]');
   if (ragaBtn) {
-    ragaBtn.classList.toggle('active', playing);
+    ragaBtn.classList.toggle('active', Boolean(playing));
     ragaBtn.textContent = playing ? `◉ ${raga.name}` : `◎ ${raga.name}`;
     ragaBtn.title = `${raga.prahar} — ${raga.mood} (100% local Web Audio)`;
   }

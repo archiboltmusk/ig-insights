@@ -309,6 +309,27 @@ if (chrome.commands?.onCommand) {
   });
 }
 
+async function ensureOffscreenRagaDocument() {
+  if (typeof chrome?.offscreen?.createDocument !== 'function') return false;
+  try {
+    if (typeof chrome.runtime?.getContexts === 'function') {
+      const existing = await chrome.runtime.getContexts({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: [chrome.runtime.getURL('offscreen.html')],
+      });
+      if (Array.isArray(existing) && existing.length > 0) return true;
+    }
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Play ambient Prahar Raga focus audio across tabs without interruption.',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'OPEN_ROUTE' && msg.path) {
     chrome.tabs.create({ url: chrome.runtime.getURL(msg.path) });
@@ -316,6 +337,32 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     runJarvisAutopilot(true);
   } else if (msg?.type === 'SCHEDULE_EXPORT_REMINDER') {
     chrome.alarms.create(EXPORT_READY_ALARM, { delayInMinutes: Number(msg.minutes) || 15 });
+  } else if (
+    msg?.type === 'ODYSSEY_RAGA_TOGGLE'
+    || msg?.type === 'ODYSSEY_RAGA_STATUS'
+    || msg?.type === 'ODYSSEY_RAGA_VOLUME'
+    || msg?.type === 'ODYSSEY_RAGA_START'
+    || msg?.type === 'ODYSSEY_RAGA_STOP'
+  ) {
+    (async () => {
+      if (typeof chrome?.offscreen?.createDocument !== 'function') {
+        sendResponse({ ok: true, supported: false });
+        return;
+      }
+      const ready = await ensureOffscreenRagaDocument();
+      if (!ready) {
+        sendResponse({ ok: false, supported: false });
+        return;
+      }
+      const forwardType = msg.type.replace('ODYSSEY_RAGA_', 'OFFSCREEN_RAGA_');
+      try {
+        const res = await chrome.runtime.sendMessage({ ...msg, type: forwardType });
+        sendResponse({ ...(res || { ok: true }), supported: true });
+      } catch {
+        sendResponse({ ok: false, supported: false });
+      }
+    })();
+    return true;
   } else if (msg?.type === 'ODYSSEY_STATE_PATCH' && msg.patch && typeof msg.patch === 'object') {
     let opResult = null;
     updateState((draft) => {

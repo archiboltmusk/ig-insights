@@ -23,6 +23,8 @@ const filesToPack = [
   'background.js',
   'popup.html',
   'popup.js',
+  'offscreen.html',
+  'offscreen.js',
   'index.html',
   'pages',
   'icons',
@@ -57,6 +59,7 @@ for (const item of filesToPack) {
 }
 
 const ffManifest = structuredClone(manifest);
+ffManifest.permissions = (ffManifest.permissions || []).filter((p) => p !== 'offscreen');
 ffManifest.background = {
   scripts: [manifest.background.service_worker],
   type: manifest.background.type || 'module'

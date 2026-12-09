@@ -3,6 +3,7 @@ import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAu
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
 import { TRUTH_PERSONAS, deliverBrutalTruth, getDayOneChecklist } from '../truth_engine.js';
+import { encryptVault } from '../utils/vault.js';
 import '../../content/raga_engine.js';
 
 function formatRelativeTime(ts) {
@@ -148,6 +149,31 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
               <input id="odyssey-raga-auto" type="checkbox" ${oPrefs.ragaAuto ? 'checked' : ''}>
               <span>Auto-play on IG</span>
             </label>
+          </div>
+        </div>
+        <div class="user-row">
+          <div>
+            <div class="username">Intentional Scroll Gate (/reels &amp; /explore)</div>
+            <div class="user-meta">Require a 5-second breath pause + Ancient Wisdom check before entering Reels or Explore.</div>
+          </div>
+          <input type="checkbox" id="odyssey-gate-toggle" ${state.desktopPrefs?.intentionalGate ? 'checked' : ''}>
+        </div>
+        <div class="user-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <div class="username">🛡 Signal Firewall Manager (${Object.values(state.signalCache || {}).filter((v) => v?.blocked).length} cached blocks)</div>
+              <div class="user-meta">Manage permanent Allowlist &amp; Blocklist handles, or export an AES-256 encrypted backup.</div>
+            </div>
+            <button id="odyssey-vault-export-btn" type="button" class="btn btn-sm">🔐 Export Encrypted Vault</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <input id="odyssey-firewall-handle" type="text" class="input" style="flex:1; min-width:160px;" placeholder="@handle to allow or block">
+            <button id="odyssey-allow-add-btn" type="button" class="btn btn-sm">+ Allowlist</button>
+            <button id="odyssey-block-add-btn" type="button" class="btn btn-sm">+ Blocklist</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${(oPrefs.signalAllowlist || []).map((h) => `<button type="button" class="btn btn-sm odyssey-allow-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Allowlist">✓ @${escapeHtml(h)} ×</button>`).join('')}
+            ${(oPrefs.signalBlocklist || []).map((h) => `<button type="button" class="btn btn-sm btn-danger odyssey-block-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Blocklist">✕ @${escapeHtml(h)} ×</button>`).join('')}
           </div>
         </div>
         <div class="user-row" style="flex-direction:column; align-items:stretch; gap:6px;">
@@ -816,6 +842,84 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     ragaAutoChk.addEventListener('change', async () => {
       state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaAuto: ragaAutoChk.checked };
       await saveState(state);
+      render();
+    });
+  }
+  const gateToggle = document.getElementById('odyssey-gate-toggle');
+  if (gateToggle) {
+    gateToggle.addEventListener('change', async () => {
+      state.desktopPrefs = { ...(state.desktopPrefs || {}), intentionalGate: gateToggle.checked };
+      await saveState(state);
+      setBanner('info', gateToggle.checked ? 'Intentional Scroll Gate enabled for /reels and /explore.' : 'Intentional Scroll Gate disabled.');
+      render();
+    });
+  }
+  const fwHandleInp = document.getElementById('odyssey-firewall-handle');
+  const allowAddBtn = document.getElementById('odyssey-allow-add-btn');
+  const blockAddBtn = document.getElementById('odyssey-block-add-btn');
+  const normHandle = (raw) => String(raw || '').trim().replace(/^@/, '').toLowerCase();
+  if (allowAddBtn && fwHandleInp) {
+    allowAddBtn.addEventListener('click', async () => {
+      const h = normHandle(fwHandleInp.value);
+      if (!h) return;
+      const cur = state.odysseyPrefs || {};
+      const allow = Array.from(new Set([...(cur.signalAllowlist || []), h]));
+      const block = (cur.signalBlocklist || []).filter((x) => x !== h);
+      state.odysseyPrefs = { ...cur, signalAllowlist: allow, signalBlocklist: block };
+      await saveState(state);
+      setBanner('success', `Added @${h} to Signal Allowlist.`);
+      render();
+    });
+  }
+  if (blockAddBtn && fwHandleInp) {
+    blockAddBtn.addEventListener('click', async () => {
+      const h = normHandle(fwHandleInp.value);
+      if (!h) return;
+      const cur = state.odysseyPrefs || {};
+      const block = Array.from(new Set([...(cur.signalBlocklist || []), h]));
+      const allow = (cur.signalAllowlist || []).filter((x) => x !== h);
+      state.odysseyPrefs = { ...cur, signalBlocklist: block, signalAllowlist: allow };
+      await saveState(state);
+      setBanner('success', `Added @${h} to Signal Blocklist.`);
+      render();
+    });
+  }
+  document.querySelectorAll('.odyssey-allow-rm-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const h = btn.dataset.handle;
+      const cur = state.odysseyPrefs || {};
+      state.odysseyPrefs = { ...cur, signalAllowlist: (cur.signalAllowlist || []).filter((x) => x !== h) };
+      await saveState(state);
+      render();
+    });
+  });
+  document.querySelectorAll('.odyssey-block-rm-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const h = btn.dataset.handle;
+      const cur = state.odysseyPrefs || {};
+      state.odysseyPrefs = { ...cur, signalBlocklist: (cur.signalBlocklist || []).filter((x) => x !== h) };
+      await saveState(state);
+      render();
+    });
+  });
+  const vaultExportBtn = document.getElementById('odyssey-vault-export-btn');
+  if (vaultExportBtn) {
+    vaultExportBtn.addEventListener('click', async () => {
+      const pass = window.prompt('Enter a passphrase (min 4 characters) to encrypt your .igvault backup:');
+      if (!pass) return;
+      try {
+        const cipherJson = await encryptVault(sanitizeBackupState(state), pass);
+        const blob = new Blob([cipherJson], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `odyssey-vault-${new Date().toISOString().slice(0, 10)}.igvault`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setBanner('success', 'Exported AES-256 encrypted .igvault backup.');
+      } catch (err) {
+        setBanner('error', err?.message || 'Vault encryption failed.');
+      }
       render();
     });
   }
