@@ -6275,6 +6275,18 @@ function enhanceDirectThread() {
       setTimeout(() => { banterBtn.textContent = '💬 Playful Lead'; }, 1800);
     });
     main.appendChild(banterBtn);
+
+    const breatheBtn = document.createElement('button');
+    breatheBtn.type = 'button';
+    breatheBtn.className = 'ig-insights-dm-context ig-insights-substrip-chip';
+    breatheBtn.dataset.user = username;
+    breatheBtn.style.cssText = 'position:fixed;top:128px;right:20px;z-index:9999;cursor:pointer;';
+    breatheBtn.textContent = '🌬 Breathe';
+    breatheBtn.title = 'Outcome-detachment reset: control your frame, not their reply';
+    breatheBtn.addEventListener('click', () => {
+      showInsightsToast('🌬 Breathe. Control your frame & actions — never chase an outcome.');
+    });
+    main.appendChild(breatheBtn);
   }
   if (Date.now() - prevDmAt > 6 * 3600 * 1000) {
     safeStorageGet(STORAGE_KEY).then((res) => {
