@@ -6251,6 +6251,29 @@ function enhanceDirectThread() {
     effortChip.textContent = `@${username} · ${dmEffortLabel} (${Math.round(avgDmLen)}ch · ${dmQuestions}?)${isOrbiter ? ' · 👻 Orbiter' : ''}`;
     effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
     main.appendChild(effortChip);
+
+    const banterBtn = document.createElement('button');
+    banterBtn.type = 'button';
+    banterBtn.className = 'ig-insights-dm-context ig-insights-substrip-chip';
+    banterBtn.dataset.user = username;
+    banterBtn.style.cssText = 'position:fixed;top:96px;right:20px;z-index:9999;cursor:pointer;';
+    banterBtn.textContent = '💬 Playful Lead';
+    banterBtn.title = 'Generate & copy a confident, playful reply (non-defensive)';
+    banterBtn.addEventListener('click', async () => {
+      banterBtn.textContent = '💬 ...';
+      const lastMsg = dmTexts[dmTexts.length - 1] || '';
+      const replies = await generateOnDeviceReplies(`Instagram DM from @${username}: "${lastMsg}". Write playful, confident, non-defensive replies.`, [
+        "You're cute when you act curious — let's grab coffee this week",
+        'Less texting, more in-person energy. Free Thursday evening?',
+        'Good energy. Tell me something unexpected about your week',
+      ]);
+      const pick = replies[Math.floor(Math.random() * replies.length)] || replies[0];
+      try { await navigator.clipboard.writeText(pick); } catch {}
+      banterBtn.textContent = '💬 Copied!';
+      showInsightsToast(`💬 Copied: "${pick}"`);
+      setTimeout(() => { banterBtn.textContent = '💬 Playful Lead'; }, 1800);
+    });
+    main.appendChild(banterBtn);
   }
   if (Date.now() - prevDmAt > 6 * 3600 * 1000) {
     safeStorageGet(STORAGE_KEY).then((res) => {
