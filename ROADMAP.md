@@ -12,3 +12,10 @@
 ## Phase 3 — Monetization & Pro Tier (Month 2+)
 - **Free Tier:** Profile Bar, PR Guard, basic Follow-Back Odds, and Prahar Raga.
 - **Pro Tier ($5–$9/mo or Lifetime):** Multi-frame Visual AI Shield + Auto-Skip, DM Effort & Orbiter Radar, Story Icebreakers, Encrypted Cloud Sync, and Creator Media Kit / Rate Card.
+
+## Phase 4 — Behavioral Psychology & Habit Design
+- **Anti-Dopamine "Session Intention" Gate:** 2-second micro-prompt on `/reels/` & `/explore/` + 10-minute Reality Check banner to break variable-reward infinite scroll.
+- **System 1 → System 2 Impulse Buffer:** Route impulse follows on high-ratio / `PR Risk` accounts into a 24h Private Watchlist before public follow.
+- **Status-Bias Neutralizer:** Show plain-truth reciprocity odds beside `Follow` (`22.1x one-way · <1% reply odds`) to counter follower-count halo bias.
+- **Intermittent-Reinforcement Detector:** Surface DM consistency/gap (`🧊 Hot/Cold · 4d gap`) to expose breadcrumbing objectively.
+
