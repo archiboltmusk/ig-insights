@@ -344,9 +344,16 @@
     return { playing: Boolean(raga), raga: raga || getPraharRaga(hour, opts?.ragaId) };
   }
 
+  function getRealRagaUrl(hour = new Date().getHours(), overrideId = null) {
+    const raga = getPraharRaga(hour, overrideId);
+    const q = encodeURIComponent(`${raga.name} classical bansuri sitar instrumental`);
+    return `https://www.youtube.com/results?search_query=${q}`;
+  }
+
   const api = {
     PRAHAR_RAGAS,
     getPraharRaga,
+    getRealRagaUrl,
     getContextualWisdom,
     startRagaAudio,
     stopRagaAudio,
