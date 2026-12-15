@@ -4774,11 +4774,12 @@ function enhanceProfilePage() {
   const showMutualChip = (stats.mutualCount || 0) >= 3;
   const isDatingRed = Boolean(activeProfileIsPrRisk || (Number.isFinite(stats.ratio) && stats.ratio > 10));
   const isDatingGreen = !isDatingRed && Boolean((isFollower || stats.mutualCount > 0) && (!Number.isFinite(stats.ratio) || stats.ratio <= 3));
+  const ratioTag = Number.isFinite(stats.ratio) ? `${stats.ratio.toFixed(1)}x` : '';
   const datingVerdict = isDatingRed
-    ? { label: '🚩 Red Flag', cls: 'warn', tip: activeProfileIsPrRisk ? 'PR Risk flagged — avoid public chasing' : `High ${stats.ratio.toFixed(1)}x one-way ratio` }
+    ? { label: `🚩 Red Flag (${activeProfileIsPrRisk ? 'PR Risk' : `${ratioTag} ratio`})`, cls: 'warn', tip: activeProfileIsPrRisk ? 'PR Risk flagged — avoid public chasing' : `High ${ratioTag} one-way ratio` }
     : isDatingGreen
-      ? { label: '💚 Green Flag', cls: '', tip: 'Balanced ratio + mutual/follower connection' }
-      : { label: '💛 Mixed', cls: '', tip: 'Moderate ratio — check DM effort before investing' };
+      ? { label: `💚 Green Flag (${stats.mutualCount > 0 ? `${stats.mutualCount}+ mutuals` : 'Follows you'}${ratioTag ? ` · ${ratioTag}` : ''})`, cls: '', tip: 'Balanced ratio + mutual/follower connection' }
+      : { label: `💛 Mixed (${ratioTag ? `${ratioTag} · ` : ''}Check DM effort)`, cls: '', tip: 'Moderate ratio — check DM effort before investing' };
 
   if (showHighRatioWarn || showMutualChip || username) {
     const subStrip = document.createElement('div');
@@ -6234,7 +6235,7 @@ function enhanceDirectThread() {
     effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
     effortChip.dataset.user = username;
     effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}${isOrbiter ? ' · 👻 Orbiter' : ''}`;
+    effortChip.textContent = `@${username} · ${dmEffortLabel} (${Math.round(avgDmLen)}ch · ${dmQuestions}?)${isOrbiter ? ' · 👻 Orbiter' : ''}`;
     effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
     main.appendChild(effortChip);
   }
