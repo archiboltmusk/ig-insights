@@ -4773,13 +4773,13 @@ function enhanceProfilePage() {
   const showHighRatioWarn = !isFollowing && !isFollower && (stats.ratio || 0) >= 8;
   const showMutualChip = (stats.mutualCount || 0) >= 3;
   const isDatingRed = Boolean(activeProfileIsPrRisk || (Number.isFinite(stats.ratio) && stats.ratio > 10));
-  const isDatingGreen = !isDatingRed && Boolean((isFollower || stats.mutualCount > 0) && (!Number.isFinite(stats.ratio) || stats.ratio <= 3));
+  const isDatingGreen = !isDatingRed && !isReviewGuard && (stats.posts === null || stats.posts > 0) && Boolean((isFollower || stats.mutualCount > 0) && (!Number.isFinite(stats.ratio) || stats.ratio <= 3));
   const ratioTag = Number.isFinite(stats.ratio) ? `${stats.ratio.toFixed(1)}x` : '';
   const datingVerdict = isDatingRed
     ? { label: `🚩 Red Flag (${activeProfileIsPrRisk ? 'PR Risk' : `${ratioTag} ratio`})`, cls: 'warn', tip: activeProfileIsPrRisk ? 'PR Risk flagged — avoid public chasing' : `High ${ratioTag} one-way ratio` }
     : isDatingGreen
       ? { label: `💚 Green Flag (${stats.mutualCount > 0 ? `${stats.mutualCount}+ mutuals` : 'Follows you'}${ratioTag ? ` · ${ratioTag}` : ''})`, cls: '', tip: 'Balanced ratio + mutual/follower connection' }
-      : { label: `💛 Mixed (${ratioTag ? `${ratioTag} · ` : ''}Check DM effort)`, cls: '', tip: 'Moderate ratio — check DM effort before investing' };
+      : { label: `💛 Mixed (${isReviewGuard ? 'PR Review' : (stats.posts === 0 ? '0 posts' : (ratioTag ? `${ratioTag} · Check DM` : 'Check DM'))})`, cls: '', tip: 'Moderate/unverified signal — check DM effort before investing' };
 
   if (showHighRatioWarn || showMutualChip || username) {
     const subStrip = document.createElement('div');
@@ -7371,8 +7371,8 @@ function enhanceReelsOverlay() {
       anchorTarget.insertAdjacentElement('afterend', blurBtn);
       anchorTarget.insertAdjacentElement('afterend', prBtn);
 
-      if (reelWrap && !reelWrap.dataset.igInsightsAutoVisualChecked) {
-        reelWrap.dataset.igInsightsAutoVisualChecked = '1';
+      if (reelWrap && reelWrap.dataset.igInsightsAutoVisualChecked !== u) {
+        reelWrap.dataset.igInsightsAutoVisualChecked = u;
         if (reelWrap.dataset.igInsightsPr === '1') {
           setTimeout(triggerAutoSkipIfEnabled, 450);
         } else {
