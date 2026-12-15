@@ -5400,6 +5400,19 @@ function attachVideoControls(video) {
       video.pause();
     }
   });
+  video.addEventListener('play', () => {
+    if (!video.muted && window.__odysseyRaga?.isRagaPlaying?.()) {
+      window.__igRagaAutoPaused = true;
+      window.__odysseyRaga.stopRagaAudio();
+    }
+  });
+  video.addEventListener('pause', () => {
+    if (window.__igRagaAutoPaused) {
+      window.__igRagaAutoPaused = false;
+      const rId = cachedState?.odysseyPrefs?.ragaOverride || 'auto';
+      window.__odysseyRaga?.startRagaAudio?.(new Date().getHours(), { ragaId: rId });
+    }
+  });
   video.addEventListener('mouseleave', () => {
     if (video.dataset.igInsightsHoverPaused === '1' && video.dataset.igInsightsFreeze !== '1') {
       delete video.dataset.igInsightsHoverPaused;
