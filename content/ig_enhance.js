@@ -6241,7 +6241,7 @@ function enhanceDirectThread() {
   const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
   const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
   const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
+    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry · Lean Back')
     : '';
   if (dmEffortLabel) {
     const isOrbiter = prevDmAt > 0 && (Date.now() - prevDmAt > 14 * 86400000) && dmEffortLabel.includes('Dry');
