@@ -3439,24 +3439,6 @@ function enhanceNotificationsFollowSync() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
   const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
   const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
   const verifiedDocs = activeAcc?.verifiedDocs || {};
@@ -4133,24 +4115,6 @@ function enhanceProfilePage() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
 
   let isFollower = latestSnap ? (latestSnap.followers || []).some((u) => u.username === username) : false;
   let isFollowing = latestSnap ? (latestSnap.following || []).some((u) => u.username === username) : false;
@@ -6233,19 +6197,6 @@ function enhanceDirectThread() {
   const activeAcc = accounts.find((a) => a.id === cachedState?.activeAccountId) || accounts[0];
   syncPrRiskCaches(activeAcc);
   const prevDmAt = activeAcc?.lastDmAt?.[username] || 0;
-  if (Date.now() - prevDmAt > 6 * 3600 * 1000) {
-    safeStorageGet(STORAGE_KEY).then((res) => {
-      const cur = res[STORAGE_KEY];
-      const acc = (cur?.accounts || []).find((a) => a.id === cur.activeAccountId) || cur?.accounts?.[0];
-      if (!acc) return;
-      acc.lastDmAt = acc.lastDmAt || {};
-      acc.lastDmAt[username] = Date.now();
-      return chrome.storage.local.set({ [STORAGE_KEY]: cur });
-    }).catch(() => {});
-  }
-  const latestSnap = activeAcc?.snapshots?.length
-    ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
-    : null;
   const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
     .slice(-12)
     .map((el) => (el.innerText || '').trim())
@@ -6264,6 +6215,19 @@ function enhanceDirectThread() {
     effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
     main.appendChild(effortChip);
   }
+  if (Date.now() - prevDmAt > 6 * 3600 * 1000) {
+    safeStorageGet(STORAGE_KEY).then((res) => {
+      const cur = res[STORAGE_KEY];
+      const acc = (cur?.accounts || []).find((a) => a.id === cur.activeAccountId) || cur?.accounts?.[0];
+      if (!acc) return;
+      acc.lastDmAt = acc.lastDmAt || {};
+      acc.lastDmAt[username] = Date.now();
+      return chrome.storage.local.set({ [STORAGE_KEY]: cur });
+    }).catch(() => {});
+  }
+  const latestSnap = activeAcc?.snapshots?.length
+    ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
+    : null;
   const isFollower = latestSnap ? (latestSnap.followers || []).some((u) => u.username === username) : false;
   const isFollowing = latestSnap ? (latestSnap.following || []).some((u) => u.username === username) : false;
   const tag = activeAcc?.tags?.[username] || '';
@@ -6737,24 +6701,6 @@ function enhanceFollowListModal() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
   const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
   const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
   const wlSet = new Set(activeAcc?.whitelist || []);
@@ -7000,24 +6946,6 @@ function enhanceFeedAndSuggestedTags() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
   const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
   const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
   const tagsObj = activeAcc?.tags || {};
@@ -7192,24 +7120,6 @@ function enhanceReelsOverlay() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
   const followerSet = new Set((latestSnap?.followers || []).map((u) => u.username));
   const followingSet = new Set((latestSnap?.following || []).map((u) => u.username));
   const verifiedDocs = activeAcc?.verifiedDocs || {};
@@ -9767,24 +9677,6 @@ function openCommandPalette() {
   const latestSnap = activeAcc?.snapshots?.length
     ? [...activeAcc.snapshots].sort((a, b) => b.createdAt - a.createdAt)[0]
     : null;
-  const dmTexts = Array.from(main.querySelectorAll('div[role="row"] div[dir="auto"]'))
-    .slice(-12)
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 0 && t.length < 400);
-  const avgDmLen = dmTexts.length ? dmTexts.reduce((s, t) => s + t.length, 0) / dmTexts.length : 0;
-  const dmQuestions = dmTexts.filter((t) => t.includes('?')).length;
-  const dmEffortLabel = dmTexts.length >= 3
-    ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
-    : '';
-  if (dmEffortLabel) {
-    const effortChip = document.createElement('span');
-    effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
-    effortChip.dataset.user = username;
-    effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
-    effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
-    main.appendChild(effortChip);
-  }
 
   const baseCommands = [
     { label: 'Toggle Focus Mode (Alt+F)', hint: currentPrefs.focusMode ? 'On' : 'Off', run: () => togglePrefKey('focusMode') },
