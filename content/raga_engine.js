@@ -249,6 +249,25 @@
     gain.connect(filter);
     filter.connect(ctx.destination);
 
+    // Subtle acoustic room reverb (synthetic stereo impulse response)
+    try {
+      const len = Math.floor(ctx.sampleRate * 1.4);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8);
+        }
+      }
+      const convolver = ctx.createConvolver();
+      convolver.buffer = ir;
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.24, ctx.currentTime);
+      filter.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(ctx.destination);
+    } catch {}
+
     // Warm continuous Tanpura harmonic bed
     const droneSpecs = [
       { ratio: 1, type: 'sine', level: 0.42, detune: 0 },
