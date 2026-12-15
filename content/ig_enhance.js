@@ -4772,10 +4772,10 @@ function enhanceProfilePage() {
   section.querySelectorAll('.ig-insights-substrip').forEach((el) => el.remove());
   const showHighRatioWarn = !isFollowing && !isFollower && (stats.ratio || 0) >= 8;
   const showMutualChip = (stats.mutualCount || 0) >= 3;
-  const isDatingRed = Boolean(isPrRisk || (Number.isFinite(stats.ratio) && stats.ratio > 10));
+  const isDatingRed = Boolean(activeProfileIsPrRisk || (Number.isFinite(stats.ratio) && stats.ratio > 10));
   const isDatingGreen = !isDatingRed && Boolean((isFollower || stats.mutualCount > 0) && (!Number.isFinite(stats.ratio) || stats.ratio <= 3));
   const datingVerdict = isDatingRed
-    ? { label: '🚩 Red Flag', cls: 'warn', tip: isPrRisk ? 'PR Risk flagged — avoid public chasing' : `High ${stats.ratio.toFixed(1)}x one-way ratio` }
+    ? { label: '🚩 Red Flag', cls: 'warn', tip: activeProfileIsPrRisk ? 'PR Risk flagged — avoid public chasing' : `High ${stats.ratio.toFixed(1)}x one-way ratio` }
     : isDatingGreen
       ? { label: '💚 Green Flag', cls: '', tip: 'Balanced ratio + mutual/follower connection' }
       : { label: '💛 Mixed', cls: '', tip: 'Moderate ratio — check DM effort before investing' };
