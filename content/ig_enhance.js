@@ -4877,6 +4877,28 @@ function enhanceStoryMentions() {
   const bar = document.createElement('div');
   bar.className = 'ig-insights-story-mentions';
   bar.dataset.mentions = key;
+  const iceBtn = document.createElement('button');
+  iceBtn.type = 'button';
+  iceBtn.className = 'ig-insights-pill-btn';
+  iceBtn.textContent = '💬 Icebreaker';
+  iceBtn.title = 'Generate a natural story reply opener & copy to clipboard';
+  iceBtn.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    iceBtn.textContent = '💬 ...';
+    const ctx = (section.innerText || '').slice(0, 180);
+    const replies = await generateOnDeviceReplies(ctx, [
+      'Okay wait, where is this spot? Looks unreal',
+      'Love the vibe here — how was your day going?',
+      'This actually made me smile, good energy',
+    ]);
+    const pick = replies[Math.floor(Math.random() * replies.length)] || replies[0];
+    try { await navigator.clipboard.writeText(pick); } catch {}
+    iceBtn.textContent = '💬 Copied!';
+    showInsightsToast(`💬 Copied opener: "${pick}"`);
+    setTimeout(() => { iceBtn.textContent = '💬 Icebreaker'; }, 1800);
+  });
+  bar.appendChild(iceBtn);
   for (const u of usernames) {
     const link = document.createElement('a');
     link.href = `https://www.instagram.com/${encodeURIComponent(u)}/`;
@@ -6207,11 +6229,12 @@ function enhanceDirectThread() {
     ? (avgDmLen >= 22 || dmQuestions >= 2 ? '💬 High Effort' : '🧊 Dry / Breadcrumb')
     : '';
   if (dmEffortLabel) {
+    const isOrbiter = prevDmAt > 0 && (Date.now() - prevDmAt > 14 * 86400000) && dmEffortLabel.includes('Dry');
     const effortChip = document.createElement('span');
     effortChip.className = 'ig-insights-dm-context ig-insights-substrip-chip';
     effortChip.dataset.user = username;
     effortChip.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;';
-    effortChip.textContent = `@${username} · ${dmEffortLabel}`;
+    effortChip.textContent = `@${username} · ${dmEffortLabel}${isOrbiter ? ' · 👻 Orbiter' : ''}`;
     effortChip.title = `Avg msg ${Math.round(avgDmLen)} chars · ${dmQuestions} questions in recent messages`;
     main.appendChild(effortChip);
   }
