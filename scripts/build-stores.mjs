@@ -81,3 +81,16 @@ fs.writeFileSync(path.join(tmpFirefoxDir, 'manifest.json'), JSON.stringify(ffMan
 execFileSync('zip', ['-rq', firefoxZip, ...filesToPack], { cwd: tmpFirefoxDir, stdio: 'inherit' });
 fs.rmSync(tmpFirefoxDir, { recursive: true, force: true });
 console.log(`Built Firefox AMO MV3: ${path.relative(root, firefoxZip)}`);
+
+// Verify both deliverables, not just the source tree used to create them.
+for (const [archive, expectedName] of [[chromiumZip, manifest.name], [firefoxZip, manifest.name]]) {
+  execFileSync('unzip', ['-tq', archive], { stdio: 'inherit' });
+  const packedManifest = JSON.parse(execFileSync('unzip', ['-p', archive, 'manifest.json'], { encoding: 'utf8' }));
+  if (packedManifest.name !== expectedName || packedManifest.version !== version) {
+    throw new Error(`Packaged manifest mismatch in ${path.basename(archive)}`);
+  }
+  for (const entry of ['background.js', 'popup.html', 'src/storage.js']) {
+    execFileSync('unzip', ['-p', archive, entry], { stdio: 'ignore' });
+  }
+}
+console.log('Verified Chromium and Firefox archives, manifests, versions, and core files.');

@@ -1541,6 +1541,7 @@ function renderImport() {
     ` : ''}
 
     <div class="card">
+      <p id="local-storage-status" class="user-meta" aria-live="polite">Checking local extension data…</p>
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload official social export files">
         <h3 style="margin:0 0 8px;">Drop your official <code>.zip</code>, <code>.json</code>, <code>.js</code>, or <code>.csv</code> export here</h3>
         <p style="color:var(--text-muted); margin:0 0 16px;">
@@ -2016,6 +2017,12 @@ function pushSnapshotToAccount(account, snapshot) {
 async function handleFiles(fileList) {
   const files = Array.from(fileList || []);
   if (files.length === 0) return;
+  const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+  if (totalBytes > 500 * 1024 * 1024) {
+    setBanner('error', 'These files total more than 500 MB. Choose the Followers and following export only, or split the import into smaller files.');
+    render();
+    return;
+  }
 
   try {
     const jsonTexts = [];
@@ -2815,6 +2822,12 @@ function attachListeners(route) {
     const exportBackupBtn = document.getElementById('export-backup-btn');
     const restoreBackupBtn = document.getElementById('restore-backup-btn');
     const restoreBackupInput = document.getElementById('restore-backup-input');
+    const storageStatus = document.getElementById('local-storage-status');
+    if (storageStatus && typeof chrome !== 'undefined' && chrome.storage?.local?.getBytesInUse) {
+      chrome.storage.local.getBytesInUse(null).then((bytes) => {
+        storageStatus.textContent = `Local extension data: ${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }).catch(() => { storageStatus.textContent = 'Local storage usage is unavailable in this browser.'; });
+    }
 
     if (remindExportBtn) {
       remindExportBtn.addEventListener('click', () => {

@@ -65,6 +65,7 @@ Keep it crisp and ready to paste.`;
           contents: [{ parts: [{ text: prompt }] }],
         }),
       });
+      if (!res.ok) throw new Error(`Gemini request failed (${res.status}). Check the key and network permission.`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (text && text.trim()) {
@@ -139,6 +140,7 @@ Give a concise 3-step today action plan (Morning PR Check, Content & Hook Move, 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
       });
+      if (!res.ok) throw new Error(`Gemini request failed (${res.status}). Check the key and network permission.`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (text && text.trim()) return { source: 'Gemini API (BYO Key)', text: text.trim() };
@@ -199,6 +201,7 @@ Format clearly with these 4 headers:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
       });
+      if (!res.ok) throw new Error(`Gemini request failed (${res.status}). Check the key and network permission.`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (text && text.trim()) return { source: 'Gemini API (BYO Key)', text: text.trim() };

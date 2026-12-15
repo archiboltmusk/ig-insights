@@ -175,6 +175,11 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
             ${(oPrefs.signalAllowlist || []).map((h) => `<button type="button" class="btn btn-sm odyssey-allow-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Allowlist">✓ @${escapeHtml(h)} ×</button>`).join('')}
             ${(oPrefs.signalBlocklist || []).map((h) => `<button type="button" class="btn btn-sm btn-danger odyssey-block-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Blocklist">✕ @${escapeHtml(h)} ×</button>`).join('')}
           </div>
+          <details><summary class="user-meta">Recent automated flags — review and clear</summary>
+            <div style="display:grid; gap:6px; margin-top:8px;">
+              ${Object.entries(state.signalCache || {}).filter(([, v]) => v?.blocked).slice(-8).reverse().map(([h, v]) => `<div class="user-row"><span>@${escapeHtml(h)} · ${escapeHtml(v.reason || 'Matched a filter')}</span><button type="button" class="btn btn-sm odyssey-cache-allow-btn" data-handle="${escapeHtml(h)}">Allow &amp; clear</button></div>`).join('') || '<span class="user-meta">No cached flags to review.</span>'}
+            </div>
+          </details>
         </div>
         <div class="user-row" style="flex-direction:column; align-items:stretch; gap:6px;">
           <div class="username">Optional Directory Enrichment (TMDB / Custom Directory API)</div>
@@ -727,6 +732,13 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 }
 
 export function attachPaListeners({ account, state, profileCache, saveState, setBanner, render, generatePaStrategy, generateCrossPlatformPack, onApplyTab, onStrategyGenerated, onCrossPackGenerated }) {
+  const requestHostAccess = async (rawUrl) => {
+    try {
+      const url = new URL(rawUrl);
+      if (url.protocol !== 'https:') return false;
+      return Boolean(await chrome.permissions.request({ origins: [`https://${url.hostname}/*`] }));
+    } catch { return false; }
+  };
   const oPersonaSel = document.getElementById('odyssey-persona-select');
   if (oPersonaSel) {
     oPersonaSel.addEventListener('change', async () => {
@@ -764,9 +776,11 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
   const oDirUrl = document.getElementById('odyssey-dir-url');
   if (oDirUrl) {
     oDirUrl.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), customDirectoryUrl: oDirUrl.value.trim() };
+      const value = oDirUrl.value.trim();
+      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), customDirectoryUrl: value };
       await saveState(state);
-      setBanner('success', 'Saved optional custom directory URL.');
+      const granted = await requestHostAccess(value);
+      setBanner(granted ? 'success' : 'info', granted ? 'Saved directory URL and granted access to this host.' : 'Saved URL. Directory lookups need permission for this HTTPS host.');
       render();
     });
   }
@@ -899,6 +913,17 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       const cur = state.odysseyPrefs || {};
       state.odysseyPrefs = { ...cur, signalBlocklist: (cur.signalBlocklist || []).filter((x) => x !== h) };
       await saveState(state);
+      render();
+    });
+  });
+  document.querySelectorAll('.odyssey-cache-allow-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const h = btn.dataset.handle;
+      const cur = state.odysseyPrefs || {};
+      state.odysseyPrefs = { ...cur, signalAllowlist: Array.from(new Set([...(cur.signalAllowlist || []), h])) };
+      delete state.signalCache?.[h];
+      await saveState(state);
+      setBanner('success', `Allowed @${h}; its cached flag was cleared.`);
       render();
     });
   });
@@ -1171,6 +1196,11 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       state.jarvisPrefs = { ...(state.jarvisPrefs || {}), webhookUrl: url };
       await saveState(state);
       try {
+        if (!(await requestHostAccess(url))) {
+          setBanner('info', 'Webhook access was not granted; no request was sent.');
+          render();
+          return;
+        }
         const jb = buildMorningJarvisBrief(account, state, profileCache);
         const res = await fetch(url, {
           method: 'POST',

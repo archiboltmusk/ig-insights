@@ -45,4 +45,4 @@ npm run build   # Builds dist/ig-insights-v18.0.0-chromium.zip & dist/ig-insight
 ```
 
 ## Privacy & Policy Compliance
-Everything stays **100% locally** in `chrome.storage.local` — see [PRIVACY.md](PRIVACY.md) and [docs/privacy.html](docs/privacy.html). Never reads session cookies, never calls private Instagram APIs, and never automates likes/follows/DMs.
+Follower snapshots, profile notes, imports, and drafts stay in local browser storage. Optional Gemini, TMDB, custom-directory, webhook, and update-check features make network requests when used; the relevant text, search query, or briefing is sent to the selected provider. See [PRIVACY.md](PRIVACY.md) for details. Never reads session cookies, never calls private Instagram APIs, and never automates likes/follows/DMs.

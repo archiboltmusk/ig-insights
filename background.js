@@ -19,6 +19,16 @@ const PA_MONITOR_ALARM = 'ig_insights_pa_monitor';
 const JARVIS_BRIEF_ALARM = 'ig_insights_jarvis_brief';
 const JARVIS_SNOOZE_ALARM = 'ig_insights_jarvis_snooze';
 const EXPORT_READY_ALARM = 'ig_insights_export_ready';
+const HEALTH_KEY = 'ig_insights_health_v1';
+
+async function recordHealth(task, error = null) {
+  try {
+    const stored = await chrome.storage.local.get(HEALTH_KEY);
+    const health = stored[HEALTH_KEY] || {};
+    health[task] = { at: Date.now(), ok: !error, message: error ? String(error.message || error).slice(0, 180) : 'Completed' };
+    await chrome.storage.local.set({ [HEALTH_KEY]: health });
+  } catch { /* health reporting must not interrupt background work */ }
+}
 
 async function syncReminderBadge() {
   try {
@@ -99,8 +109,9 @@ async function runDailyLocalSweep() {
       return changed;
     });
     await syncReminderBadge();
+    await recordHealth('localSweep');
   } catch {
-    // ignore
+    await recordHealth('localSweep', 'Could not update local account summaries.');
   }
 }
 
@@ -169,13 +180,15 @@ async function runJarvisAutopilot(forceNotify = false) {
     );
     if (shouldWebhook) {
       try {
-        await fetch(webhookUrl, {
+        const response = await fetch(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formatWebhookPayload(jb, activeAcc)),
         });
+        if (!response.ok) throw new Error(`Webhook returned ${response.status}`);
+        await recordHealth('webhook');
       } catch {
-        // ignore network errors
+        await recordHealth('webhook', 'Delivery failed. Check the endpoint and network access.');
       }
     }
 
@@ -194,8 +207,9 @@ async function runJarvisAutopilot(forceNotify = false) {
         return true;
       });
     }
+    await recordHealth('jarvis');
   } catch {
-    // ignore
+    await recordHealth('jarvis', 'Briefing or draft generation failed. Check AI settings and network access.');
   }
 }
 

@@ -11,6 +11,12 @@
     "idle",
     "offscreen"
   ],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.themoviedb.org/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

@@ -563,7 +563,17 @@ html.ig-insights-auto-blur main article[data-ig-insights-pr="1"]:hover video {
 }
 
 html.ig-insights-auto-blur main article[data-ig-insights-pr="1"] img:not(header img):not([alt*="profile picture" i]),
-html.ig-insights-auto-blur main article[data-ig-insights-pr="1"] video {
+html.ig-insights-auto-blur main article[data-ig-insights-pr="1"] video,
+main article[data-ig-insights-pr="1"] img:not(header img):not([alt*="profile picture" i]),
+main article[data-ig-insights-pr="1"] video {
+  filter: blur(22px) brightness(0.65);
+  transition: filter 0.2s ease;
+}
+
+main article[data-ig-insights-pr="1"]:hover img:not(header img):not([alt*="profile picture" i]),
+main article[data-ig-insights-pr="1"]:hover video {
+  filter: none;
+}
   filter: blur(16px);
   transition: filter 0.16s ease;
 }

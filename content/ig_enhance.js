@@ -7093,6 +7093,7 @@ function enhanceReelsOverlay() {
       const reelWrap = a.closest('section, article') || row.parentElement?.parentElement;
       const reelContentPr = classifyContentPrRisk(`${u} ${nearText}`);
       const reelAdultPr = /\b(moan(?:ing)?|yoni|tantric|(?:sensual|erotic|boob|pussy)\s*massage|boob(?:s|ies)?|pussy|fingering|horny|asmr\s*moan|onlyfans|lingerie|boudoir|nsfw)\b/i.test(`${u} ${nearText}`);
+      const reelTrendPr = /(#(?:spicy|vip|18\+|onlyfans|linkinbio|dmforpromo|followforfollow|thirsttrap|baddie|lingerie)|link\s*in\s*bio|dm\s*for\s*(?:promo|collab|vip)|subscribe\s*to\s*my)/i.test(nearText);
       const toggleReelBlur = (wrap, forceBlur) => {
         const video = wrap?.querySelector('video');
         if (!video) return false;
@@ -7102,12 +7103,12 @@ function enhanceReelsOverlay() {
         wrap.dataset.igInsightsBlurred = next ? '1' : '0';
         return next;
       };
-      if (knownPrRiskUsers.has(u) || reelContentPr || reelAdultPr) {
+      if (knownPrRiskUsers.has(u) || reelContentPr || reelAdultPr || reelTrendPr) {
         if (reelWrap) {
           reelWrap.dataset.igInsightsPr = '1';
           toggleReelBlur(reelWrap, true);
         }
-        badges.push(reelContentPr ? `⚠ ${reelContentPr.category}` : '⚠ PR');
+        badges.push(reelContentPr ? `⚠ ${reelContentPr.category}` : (reelTrendPr ? '⚠ Promo/Trend' : '⚠ PR'));
         tone = 'warn';
       } else if (verifiedDocs[u] === 'verified' || /(?:^|[_.\s])dr[._][a-z]/i.test(u) || /\b(dr\.?\s*[a-z]{2,}|mbbs|md\b|bds\b|medicine|neet|usmle|pgimer|aiims)\b/i.test(nearText)) {
         badges.push('⚕ Doc');
@@ -7253,26 +7254,63 @@ function enhanceReelsOverlay() {
         }
       });
 
-      [prBtn, blurBtn, aiBtn].forEach((btn) => {
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'ig-insights-intel-chip ig-insights-reels-skip-btn';
+      skipBtn.style.cssText = 'margin-left:4px;padding:2px 7px;font-size:11px;';
+      const isAutoSkipOn = () => {
+        try { return localStorage.getItem('ig_insights_reels_autoskip') === '1'; } catch { return false; }
+      };
+      const syncSkipBtn = () => {
+        skipBtn.textContent = isAutoSkipOn() ? '⏭ Skip: On' : '⏭ Skip: Off';
+      };
+      syncSkipBtn();
+      skipBtn.title = 'Auto-skip PR / Visual Risk Reels';
+      skipBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const next = !isAutoSkipOn();
+        try { localStorage.setItem('ig_insights_reels_autoskip', next ? '1' : '0'); } catch {}
+        syncSkipBtn();
+        showInsightsToast(next ? '⏭ Auto-Skip PR Reels: ON' : '⏭ Auto-Skip PR Reels: OFF');
+      });
+
+      const triggerAutoSkipIfEnabled = () => {
+        if (!isAutoSkipOn()) return;
+        const nextBtn = document.querySelector('button[aria-label*="Next" i], svg[aria-label*="Down chevron" i]')?.closest('button')
+          || document.querySelector('button[aria-label*="Down" i]');
+        if (nextBtn) nextBtn.click();
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+      };
+
+      [prBtn, blurBtn, aiBtn, skipBtn].forEach((btn) => {
         btn.style.position = 'relative';
         btn.style.zIndex = '5';
       });
+      anchorTarget.insertAdjacentElement('afterend', skipBtn);
       anchorTarget.insertAdjacentElement('afterend', aiBtn);
       anchorTarget.insertAdjacentElement('afterend', blurBtn);
       anchorTarget.insertAdjacentElement('afterend', prBtn);
 
       if (reelWrap && !reelWrap.dataset.igInsightsAutoVisualChecked) {
         reelWrap.dataset.igInsightsAutoVisualChecked = '1';
-        setTimeout(async () => {
-          if (reelWrap.dataset.igInsightsPr === '1') return;
-          const video = reelWrap.querySelector('video');
-          const { skinRatio } = await sampleReelVisual(video);
-          if (skinRatio >= 0.42) {
-            reelWrap.dataset.igInsightsPr = '1';
-            setReelBlurState(true);
-            prBtn.textContent = '⚠ Visual Risk';
-          }
-        }, 1100);
+        if (reelWrap.dataset.igInsightsPr === '1') {
+          setTimeout(triggerAutoSkipIfEnabled, 450);
+        } else {
+          [500, 2000, 4000].forEach((delay) => {
+            setTimeout(async () => {
+              if (reelWrap.dataset.igInsightsPr === '1') return;
+              const video = reelWrap.querySelector('video');
+              const { skinRatio } = await sampleReelVisual(video);
+              if (skinRatio >= 0.42) {
+                reelWrap.dataset.igInsightsPr = '1';
+                setReelBlurState(true);
+                prBtn.textContent = '⚠ Visual Risk';
+                triggerAutoSkipIfEnabled();
+              }
+            }, delay);
+          });
+        }
       }
     }
     if (followBtn && !followBtn.dataset.igInsightsReelsFollowBound) {
