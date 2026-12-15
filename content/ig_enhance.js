@@ -904,17 +904,33 @@ async function autoMarkLifeProgress({ habit = '', mission = null } = {}) {
 }
 
 async function generateOnDeviceReplies(contextText, fallbacks = []) {
+  const ctx = String(contextText || '').slice(0, 240);
   try {
     const lm = globalThis.LanguageModel || globalThis.ai?.languageModel;
     if (lm && typeof lm.create === 'function') {
-      const session = await lm.create();
+      const systemPrompt = 'You are a sharp, calm, socially calibrated communication coach. Replies must be concise (max 12 words), playful, non-needy, outcome-detached, and natural—never desperate, never over-complimenting.';
+      const session = await lm.create({ systemPrompt }).catch(() => lm.create());
       const raw = await session.prompt(
-        `Write 3 short, friendly, natural Instagram replies (max 10 words each) separated by | for this post context:\n"${String(contextText || '').slice(0, 220)}"`
+        `Write 3 distinct, natural Instagram replies separated by | for this context:\n"${ctx}"`
       );
       const parts = String(raw || '').split('|').map((s) => s.trim()).filter(Boolean).slice(0, 3);
       if (parts.length > 0) return parts;
     }
   } catch {}
+  if (/\?/.test(ctx)) {
+    return [
+      "You're cute when you act curious — let's grab coffee this week",
+      'Good question. Tell me over a drink on Thursday?',
+      'Keep guessing — I like a little mystery',
+    ];
+  }
+  if (ctx.trim().length > 0 && ctx.trim().length < 18) {
+    return [
+      'Short and mysterious — I respect it',
+      'Busy week? Let me know when you are free for coffee',
+      'Less texting, more real-world energy',
+    ];
+  }
   return fallbacks;
 }
 
