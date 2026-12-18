@@ -1199,12 +1199,16 @@ function renderDashboard() {
           <button id="start-mutual-audit-btn" class="btn btn-sm btn-primary" type="button" data-users="${escapeHtml(mutualAudit.slice(0, 100).map((r) => r.username).join(','))}">Audit Top ${Math.min(100, mutualAudit.length)}</button>
         </div>
         <div class="hairline-list">
-          ${mutualAudit.slice(0, 5).map((r) => `
+          ${mutualAudit.slice(0, 5).map((r) => {
+            const bd = mutualAuditBreakdownMap[r.username] || { score: 0, reasons: [] };
+            const reasonsText = Array.isArray(bd.reasons) && bd.reasons.length > 0 ? bd.reasons.join(' · ') : '';
+            return `
             <div class="hairline-row">
-              <span><strong>@${escapeHtml(r.username)}</strong> <span class="user-meta">${escapeHtml(r.reasons.join(' · '))}</span></span>
-              <span class="policy-pill">Score ${r.score}</span>
+              <span><strong>@${escapeHtml(r.username)}</strong>${reasonsText ? ` <span class="user-meta">${escapeHtml(reasonsText)}</span>` : ''}</span>
+              <span class="policy-pill">Score ${bd.score ?? 0}</span>
             </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       </div>
     ` : ''}
