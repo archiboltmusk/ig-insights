@@ -3226,3 +3226,168 @@ body:has(.ig-insights-drawer) .ig-life-time-pill {
 .ig-dm-ai-status.warn {
   color: #fca5a5;
 }
+
+
+/* ==========================================================================
+   Unified Apple Liquid Glass System (All Instagram Surfaces)
+   ========================================================================== */
+:root {
+  --ig-lg-bg: linear-gradient(165deg, rgba(36, 40, 52, 0.70) 0%, rgba(16, 18, 25, 0.68) 100%);
+  --ig-lg-well: rgba(255, 255, 255, 0.055);
+  --ig-lg-well-hover: rgba(255, 255, 255, 0.105);
+  --ig-lg-border: rgba(255, 255, 255, 0.15);
+  --ig-lg-border-soft: rgba(255, 255, 255, 0.10);
+  --ig-lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --ig-lg-shadow: 0 20px 52px rgba(0, 0, 0, 0.50);
+  --ig-lg-blur: blur(28px) saturate(185%);
+  --ig-lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+  --ig-lg-accent: rgba(10, 132, 255, 0.28);
+  --ig-lg-accent-border: rgba(10, 132, 255, 0.56);
+  --ig-lg-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Primary floating & embedded glass surfaces */
+.ig-insights-profile-bar,
+.ig-insights-intel-card,
+.ig-insights-drawer,
+.ig-insights-drawer-fab,
+.ig-dm-helper-pop,
+.ig-insights-cmd-box,
+.ig-insights-guided-hud,
+.ig-insights-sticky-bar,
+.ig-insights-hover-card,
+.ig-insights-toast,
+.ig-life-card,
+.ig-life-time-pill,
+.odyssey-gate-card,
+.odyssey-onboard-card,
+.odyssey-feed-intention,
+.odyssey-tactical-pill,
+.ig-insights-modal-cleanup-hud,
+.ig-insights-modal-bar,
+.ig-insights-modal-filter-bar,
+.ig-insights-dm-context,
+.ig-insights-comment-bar,
+.ig-insights-video-bar,
+.ig-insights-lightbox-zoom-hud,
+.ig-insights-post-follow-pill,
+.ig-insights-celebration-pill {
+  background: var(--ig-lg-bg) !important;
+  backdrop-filter: var(--ig-lg-blur) !important;
+  -webkit-backdrop-filter: var(--ig-lg-blur) !important;
+  border: 1px solid var(--ig-lg-border) !important;
+  box-shadow: var(--ig-lg-specular), var(--ig-lg-shadow) !important;
+  font-family: var(--ig-lg-font) !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #f5f5f7 !important;
+}
+
+/* Nested glass wells (cards inside drawers, reply options, mode cards) */
+.ig-insights-drawer-card,
+.ig-dm-helper-draft,
+.odyssey-mode-card,
+.odyssey-dm-reply,
+.odyssey-clause-box,
+.odyssey-arbitrage-out {
+  background: var(--ig-lg-well) !important;
+  border: 1px solid var(--ig-lg-border-soft) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  border-radius: 14px !important;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s var(--ig-lg-spring) !important;
+}
+
+.ig-dm-helper-draft:hover,
+.odyssey-mode-card:hover,
+.odyssey-dm-reply:hover {
+  background: var(--ig-lg-well-hover) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Frosted modal backdrops */
+.ig-life-overlay,
+.odyssey-intentional-gate,
+.odyssey-onboard-backdrop,
+.odyssey-explore-veil {
+  background: rgba(8, 10, 16, 0.56) !important;
+  backdrop-filter: blur(24px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
+}
+
+/* Capsule pills, chips, tabs & buttons */
+.ig-insights-intel-chip,
+.ig-insights-intel-tab,
+.ig-insights-substrip-chip,
+.ig-insights-modal-pill,
+.ig-insights-modal-btn,
+.ig-insights-pill-btn,
+.ig-insights-sticky-btn,
+.ig-insights-seg-item,
+.odyssey-tactical-btn,
+.odyssey-seg-btn,
+.odyssey-gate-btn,
+.ig-life-btn,
+.ig-life-pill-action,
+.ig-dm-helper-lang,
+.ig-dm-mode-btn,
+.ig-dm-tone-chip,
+.ig-dm-gen-btn {
+  border-radius: 999px !important;
+  font-family: var(--ig-lg-font) !important;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s var(--ig-lg-spring) !important;
+}
+
+.ig-insights-intel-chip:active,
+.ig-insights-intel-tab:active,
+.ig-insights-modal-btn:active,
+.ig-insights-pill-btn:active,
+.ig-insights-sticky-btn:active,
+.ig-insights-seg-item:active,
+.odyssey-tactical-btn:active,
+.odyssey-seg-btn:active,
+.odyssey-gate-btn:active,
+.ig-life-btn:active,
+.ig-life-pill-action:active,
+.ig-dm-helper-draft:active,
+.ig-dm-mode-btn:active,
+.ig-dm-tone-chip:active,
+.ig-dm-gen-btn:active {
+  transform: scale(0.96) !important;
+}
+
+/* Unified active accent (Apple System Blue on dark glass) */
+.ig-insights-intel-tab.active,
+.ig-insights-drawer-tab.active,
+.ig-insights-seg-item.active,
+.ig-insights-sticky-btn.active,
+.ig-dm-mode-btn.active,
+.ig-dm-tone-chip.active {
+  background: var(--ig-lg-accent) !important;
+  border-color: var(--ig-lg-accent-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+}
+
+/* Unified dark glass form inputs across all extension overlays */
+.ig-dm-helper-pop input,
+.ig-dm-helper-pop select,
+.ig-insights-cmd-box input,
+.ig-life-card input,
+.odyssey-inline-input,
+.odyssey-ghost-select,
+.ig-insights-seg-select {
+  background: rgba(0, 0, 0, 0.36) !important;
+  color: #f5f5f7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 10px !important;
+  font-family: var(--ig-lg-font) !important;
+  outline: none !important;
+}
+
+.ig-dm-helper-pop input:focus,
+.ig-dm-helper-pop select:focus,
+.ig-insights-cmd-box input:focus,
+.ig-life-card input:focus,
+.odyssey-inline-input:focus {
+  border-color: rgba(10, 132, 255, 0.72) !important;
+  background: rgba(0, 0, 0, 0.50) !important;
+}

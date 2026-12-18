@@ -167,8 +167,19 @@ function openPhotoLightbox(srcOrList, startIndex = 0) {
     if (e.key === '0') setZoomAt(1, window.innerWidth / 2, window.innerHeight / 2, true);
     if (e.key === '+' || e.key === '=') setZoomAt(scale + 0.5, window.innerWidth / 2, window.innerHeight / 2, true);
     if (e.key === '-') setZoomAt(scale - 0.5, window.innerWidth / 2, window.innerHeight / 2, true);
-    if (list.length > 1 && e.key === 'ArrowLeft') updateSlide(currentIndex - 1);
-    if (list.length > 1 && e.key === 'ArrowRight') updateSlide(currentIndex + 1);
+    if (list.length > 1 && (e.key === 'ArrowLeft' || e.key === '<' || e.key === ',')) {
+      e.preventDefault();
+      updateSlide(currentIndex - 1);
+    }
+    if (list.length > 1 && (e.key === 'ArrowRight' || e.key === '>' || e.key === '.')) {
+      e.preventDefault();
+      updateSlide(currentIndex + 1);
+    }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      downloadMediaUrl(list[currentIndex], 'jpg');
+      showInsightsToast('Saving current slide');
+    }
   };
 
   closeBtn.addEventListener('click', (e) => {
@@ -669,3 +680,117 @@ function attachVideoControls(video) {
   }
 }
 
+
+
+// Global Carousel & Post Modal Keyboard Shortcuts
+function isEditableTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+  if (el.isContentEditable) return true;
+  if (el.closest && el.closest('[contenteditable="true"], [role="textbox"]')) return true;
+  return false;
+}
+
+function getActivePostScope() {
+  const dialog = document.querySelector('div[role="dialog"]');
+  if (dialog) {
+    return dialog.querySelector('article') || dialog.querySelector('div[role="presentation"]') || dialog;
+  }
+  if (lastHoveredMediaBar && lastHoveredMediaBar.isConnected) {
+    return lastHoveredMediaBar.closest('article') || lastHoveredMediaBar.closest('div[role="presentation"]') || lastHoveredMediaBar.parentElement;
+  }
+  if (/^\/(p|reel)\//.test(window.location.pathname)) {
+    return document.querySelector('main article') || document.querySelector('main');
+  }
+  return null;
+}
+
+function findCarouselArrow(scope, direction) {
+  if (!scope) return null;
+  const isPrev = direction === 'prev';
+  const labels = isPrev
+    ? ['button[aria-label="Go back"]', 'button[aria-label*="Previous" i]', 'button[aria-label*="Back" i]']
+    : ['button[aria-label="Next"]', 'button[aria-label*="Next" i]'];
+  for (const sel of labels) {
+    const btns = Array.from(scope.querySelectorAll(sel)).filter((b) => {
+      if (b.disabled || b.closest('.ig-insights-media-bar')) return false;
+      const r = b.getBoundingClientRect();
+      // Ignore outer dialog post-switcher arrows positioned way outside the media pane
+      if (r.width === 0 || r.height === 0) return false;
+      return true;
+    });
+    if (btns.length > 0) return btns[0];
+  }
+  return null;
+}
+
+function triggerMediaShortcuts() {
+  if (window.__igMediaShortcutsBound) return;
+  window.__igMediaShortcutsBound = true;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.documentElement.classList.contains('ig-insights-lightbox-open')) return;
+    if (isEditableTarget(e.target)) return;
+    if (document.querySelector('.ig-insights-cmd-backdrop, #ig-dm-helper-pop')) return;
+
+    const scope = getActivePostScope();
+    if (!scope) return;
+
+    const k = e.key;
+    if (k === '<' || k === ',' || k === '[') {
+      const btn = findCarouselArrow(scope, 'prev');
+      if (btn) {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.click();
+      }
+      return;
+    }
+    if (k === '>' || k === '.' || k === ']') {
+      const btn = findCarouselArrow(scope, 'next');
+      if (btn) {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.click();
+      }
+      return;
+    }
+    if (k === '?') {
+      e.preventDefault();
+      showInsightsToast('Shortcuts: < > Slide · Z Zoom · S Save slide · Shift+S Save loaded · Esc Close');
+      return;
+    }
+    if (k === 'S' && e.shiftKey) {
+      const bar = scope.querySelector('.ig-insights-media-bar') || lastHoveredMediaBar;
+      const saveAllBtn = bar && Array.from(bar.querySelectorAll('button')).find((b) => /^Save\b/i.test(b.textContent || ''));
+      if (saveAllBtn) {
+        e.preventDefault();
+        saveAllBtn.click();
+      }
+      return;
+    }
+    if (k === 's' && !e.shiftKey) {
+      const bar = scope.querySelector('.ig-insights-media-bar') || lastHoveredMediaBar;
+      const fallbackImg = scope.querySelector('img');
+      const src = bar ? resolveVisiblePhotoSrc(bar, fallbackImg) : (fallbackImg?.currentSrc || fallbackImg?.src || '');
+      if (src) {
+        e.preventDefault();
+        downloadMediaUrl(src, 'jpg');
+        showInsightsToast('Saving current slide');
+      }
+      return;
+    }
+    if (k === 'z' || k === 'Z') {
+      const bar = scope.querySelector('.ig-insights-media-bar') || lastHoveredMediaBar;
+      const zoomBtn = bar && Array.from(bar.querySelectorAll('button')).find((b) => /^Zoom$/i.test(b.textContent || ''));
+      if (zoomBtn) {
+        e.preventDefault();
+        zoomBtn.click();
+      }
+    }
+  });
+}
+
+triggerMediaShortcuts();
