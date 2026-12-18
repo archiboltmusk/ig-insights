@@ -254,3 +254,42 @@ test('Phase 3: computeSnapshotDrift detects header vs snapshot drift cleanly', (
   assert.equal(withDrift.followersDelta, 8);
   assert.equal(withDrift.followingDelta, -5);
 });
+
+test('Post-Follow Upgrades: followPaceLog, followedBackInDays, wasMuted, and follow_back liveEvents', () => {
+  const now = new Date('2026-12-16T10:00:00Z').getTime();
+  const threeDaysAgo = now - 3 * 86400000;
+  const state = normalizeState({
+    accounts: [{
+      id: 'default',
+      name: 'Main',
+      snapshots: [{ id: 's1', createdAt: 1000, followers: [], following: [] }],
+      followedAt: { carol: threeDaysAgo },
+      mutedProfiles: { carol: threeDaysAgo },
+    }],
+    activeAccountId: 'default',
+  });
+
+  const resFollow = applyStatePatch(state, {
+    op: 'syncSnapshotUser',
+    username: 'dave',
+    opts: { addFollowing: true },
+  }, now);
+  assert.equal(resFollow.changed, true);
+  assert.equal(state.accounts[0].followPaceLog.length, 1);
+  assert.equal(state.accounts[0].liveEvents[0].type, 'new_following');
+  assert.equal(state.accounts[0].liveEvents[0].username, 'dave');
+
+  const resBack = applyStatePatch(state, {
+    op: 'syncSnapshotUser',
+    username: 'carol',
+    opts: { addFollower: true },
+  }, now);
+  assert.equal(resBack.changed, true);
+  assert.equal(resBack.result.followedBackInDays, 3);
+  assert.equal(resBack.result.wasMuted, true);
+  assert.equal(state.accounts[0].followedAt.carol, undefined);
+  assert.equal(state.accounts[0].liveEvents[0].type, 'follow_back');
+  assert.equal(state.accounts[0].liveEvents[0].username, 'carol');
+  assert.equal(state.accounts[0].liveEvents[0].followedBackInDays, 3);
+  assert.equal(state.accounts[0].liveEvents[0].wasMuted, true);
+});

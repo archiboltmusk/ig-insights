@@ -1,10 +1,8 @@
-import { escapeHtml, sanitizeUrl, formatDateTime } from '../utils/dom.js';
-import { computeCrossPlatformPaSummary, computeTimelineChurnStats, computePeakAudienceWindow, getLocalDateKey, DIETARY_RULES, parseFoodPostContext, estimateFoodIntel, buildFoodCrawlRoute } from '../pa.js';
+import { escapeHtml, formatDateTime } from '../utils/dom.js';
+import { computeCrossPlatformPaSummary, computeTimelineChurnStats } from '../pa.js';
 import { buildMorningJarvisBrief, buildPrDeescalationPlaybook, formatWebhookPayload } from '../jarvis.js';
 import { PLATFORM_LABELS, sanitizeBackupState, recordActionHistory } from '../storage.js';
-import { TRUTH_PERSONAS, deliverBrutalTruth, getDayOneChecklist } from '../truth_engine.js';
 import { encryptVault } from '../utils/vault.js';
-import '../../content/raga_engine.js';
 
 function formatRelativeTime(ts) {
   if (!ts) return 'Not yet synced';
@@ -55,22 +53,56 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
   const platLabel = PLATFORM_LABELS[brief.platform] || brief.platform.toUpperCase();
   const queue = (account.jarvisQueue || []).filter((q) => !q.used);
   const playbook = buildPrDeescalationPlaybook(account.name || 'creator');
-  const oPrefs = state.odysseyPrefs || { truthPersona: 'eddie', jargonFree: true, signalFirewall: true, ragaAuto: false, ragaVolume: 0.18, ragaMode: 'alap', ragaOverride: 'auto', tmdbApiKey: '', customDirectoryUrl: '', customDirectoryKey: '' };
-  const curHour = new Date().getHours();
-  const ragaApi = globalThis.__odysseyRaga;
-  const ragaList = ragaApi?.PRAHAR_RAGAS || [];
-  const activeRaga = ragaApi?.getPraharRaga?.(curHour, oPrefs.ragaOverride || 'auto') || { id: 'ahir_bhairav', name: 'Raga Ahir Bhairav', prahar: 'Prahar', mood: 'Focus' };
-  const ragaPlaying = Boolean(ragaApi?.isRagaPlaying?.());
-  const truthSituation = (curHour >= 23 || curHour < 4)
-    ? 'late_night_scroll'
-    : (brief.coldOneWayCount > 0 ? 'not_following_back' : 'first_run_day1');
-  const truthMirror = deliverBrutalTruth(truthSituation, oPrefs.truthPersona, { count: brief.coldOneWayCount });
-  const day1Checklist = getDayOneChecklist(account, state);
+  const oPrefs = state.odysseyPrefs || { jargonFree: true, signalFirewall: true, tmdbApiKey: '', customDirectoryUrl: '', customDirectoryKey: '' };
+  const lp = state.launchpad || { niche: '', pillars: ['', '', ''], startedAt: 0, dailyLog: {}, scriptDraft: { hook: '', value: '', cta: '', hashtags: '' } };
+  const lpDraft = lp.scriptDraft || { hook: '', value: '', cta: '', hashtags: '' };
+  const lpDateKey = (offsetDays = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const lpTodayKey = lpDateKey(0);
+  const lpTodayChecks = new Set(Array.isArray(lp.dailyLog?.[lpTodayKey]) ? lp.dailyLog[lpTodayKey] : []);
+  const lpDays = Array.from({ length: 30 }, (_, i) => {
+    const key = lpDateKey(i - 29);
+    const doneCount = Array.isArray(lp.dailyLog?.[key]) ? lp.dailyLog[key].length : 0;
+    return { key, doneCount, isToday: i === 29 };
+  });
+  const lpActiveDays = lpDays.filter((d) => d.doneCount > 0).length;
+  let lpStreak = 0;
+  let lpMissedInRow = 0;
+  for (let i = lpDays.length - 1; i >= 0; i -= 1) {
+    if (lpDays[i].doneCount > 0) {
+      lpStreak += 1;
+      lpMissedInRow = 0;
+    } else if (i === lpDays.length - 1) {
+      continue;
+    } else {
+      lpMissedInRow += 1;
+      if (lpMissedInRow >= 2) break;
+    }
+  }
+  const lpProgressPct = Math.min(100, Math.round((lpActiveDays / 30) * 100));
+  const lpHookLen = (lpDraft.hook || '').trim().length;
+  const lpTagCount = ((lpDraft.hashtags || '').match(/#[a-z0-9_]+/gi) || []).length;
+  const lpSlopTerms = ['game-changer', 'game changer', 'unlock', 'delve', 'tapestry', 'leverage', 'synergy', 'dive deep', 'secret sauce', 'level up', 'paradigm shift', 'supercharge', 'revolutionize'];
+  const lpFullText = [lpDraft.hook, lpDraft.value, lpDraft.cta, lpDraft.hashtags].filter(Boolean).join('\n').toLowerCase();
+  const lpSlopHits = lpSlopTerms.filter((t) => lpFullText.includes(t));
+  const lpFoldPreview = (lpDraft.hook || 'Your opening hook appears here before the "...more" cut.').trim();
+  const lpFoldCut = lpFoldPreview.length > 125 ? `${lpFoldPreview.slice(0, 125)}… more` : lpFoldPreview;
+  const lpPreScore = Math.max(0, Math.min(100,
+    100
+    - (lpHookLen === 0 ? 30 : lpHookLen > 125 ? 18 : 0)
+    - ((lpDraft.value || '').trim().length === 0 ? 20 : 0)
+    - ((lpDraft.cta || '').trim().length === 0 ? 15 : 0)
+    - (lpTagCount > 5 ? 12 : 0)
+    - (lpSlopHits.length * 12)
+  ));
 
   return `
     <div class="page-header">
       <div>
-        <h1 class="page-title">🧭 Odyssey Craft &amp; Social PA (${escapeHtml(account.name)}) <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(platLabel)}</span></h1>
+        <h1 class="page-title">Action Center (${escapeHtml(account.name)}) <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(platLabel)}</span></h1>
         <p class="page-subtitle">
           ${escapeHtml(brief.greeting)} · Press <code>Cmd+Shift+J</code> anywhere on social media ·
           <span style="color:${brief.lastMonitoredAt ? '#30d158' : 'var(--text-muted)'};">
@@ -79,35 +111,114 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
         </p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button id="jarvis-speak-btn" class="btn" type="button">🔊 Speak Brief</button>
-        <button id="jarvis-notify-btn" class="btn" type="button">🔔 Trigger Briefing</button>
-        <a href="https://www.instagram.com/notifications/?ig_live_check=1" target="_blank" rel="noopener noreferrer" class="btn">⚡ Sync Live ↗</a>
-        <button id="pa-generate-plan-btn" class="btn btn-primary" type="button">🤖 Generate Today's PA Plan</button>
+        <button id="jarvis-speak-btn" class="btn" type="button">Speak Brief</button>
+        <button id="jarvis-notify-btn" class="btn" type="button">Trigger Briefing</button>
+        <a href="https://www.instagram.com/notifications/?ig_live_check=1" target="_blank" rel="noopener noreferrer" class="btn">Sync Live ↗</a>
+        <button id="pa-generate-plan-btn" class="btn btn-primary" type="button">Generate Today's PA Plan</button>
       </div>
     </div>
 
     ${renderBanner()}
 
     <div class="card" style="margin-bottom:16px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <div class="clean-card-head">
         <div>
-          <strong>🦇 Odyssey OS — Day-1 Clarity, Truth Mode &amp; Signal Firewall</strong>
-          <div class="user-meta">Liquid Glass tactical HUD · Zero jargon · Harsh truth (${escapeHtml(TRUTH_PERSONAS[oPrefs.truthPersona]?.label || 'Eddie Morra')})</div>
+          <h3 class="clean-card-title" style="margin:0;">30-Day Launchpad</h3>
+          <div class="user-meta">One niche, 3 daily habits, and a pre-flight Reel hook &amp; safe-zone check before you post.</div>
         </div>
-        <select id="odyssey-persona-select" class="input" style="width:auto; min-width:170px;">
-          ${Object.values(TRUTH_PERSONAS).map((p) => `<option value="${escapeHtml(p.id)}" ${oPrefs.truthPersona === p.id ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
-        </select>
+        <div class="pill-row">
+          <span class="neutral-pill">Day <strong>${lpActiveDays}/30</strong></span>
+          <span class="neutral-pill">Streak <strong>${lpStreak}d</strong></span>
+          <span class="neutral-pill">Pre-flight <strong>${lpPreScore}/100</strong></span>
+        </div>
       </div>
-      <div class="alert alert-info" style="margin-bottom:12px;">
-        <strong>Brutal Truth Mirror:</strong> ${escapeHtml(truthMirror)}
+
+      <div style="width:100%; height:6px; border-radius:999px; background:var(--bg-hover); overflow:hidden; margin-bottom:14px;">
+        <div style="width:${lpProgressPct}%; height:100%; background:var(--accent-grad); border-radius:999px; transition:width 0.25s ease;"></div>
       </div>
-      <div class="user-list" style="margin-bottom:12px;">
-        ${day1Checklist.map((step) => `
-          <div class="user-row">
-            <span class="username">${step.done ? '✓' : '○'} ${escapeHtml(step.title)}</span>
-            <span class="policy-pill">${escapeHtml(step.progress)}</span>
+
+      <div class="two-col-grid" style="margin-bottom:0;">
+        <div>
+          <div class="section-eyebrow">Sprint Tracker</div>
+          <input id="lp-niche-input" type="text" class="input" style="width:100%; margin-bottom:8px;" value="${escapeHtml(lp.niche || '')}" placeholder="Your 1 niche (e.g., Minimal desk setups &amp; deep work)">
+          <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-bottom:12px;">
+            <input type="text" class="input lp-pillar-input" data-idx="0" value="${escapeHtml(lp.pillars?.[0] || '')}" placeholder="Pillar 1">
+            <input type="text" class="input lp-pillar-input" data-idx="1" value="${escapeHtml(lp.pillars?.[1] || '')}" placeholder="Pillar 2">
+            <input type="text" class="input lp-pillar-input" data-idx="2" value="${escapeHtml(lp.pillars?.[2] || '')}" placeholder="Pillar 3">
           </div>
-        `).join('')}
+          <div class="hairline-list" style="margin-bottom:12px;">
+            <label class="hairline-row" style="cursor:pointer;">
+              <span>1 Reel or Carousel shipped</span>
+              <input type="checkbox" class="lp-daily-check" data-task="post" ${lpTodayChecks.has('post') ? 'checked' : ''}>
+            </label>
+            <label class="hairline-row" style="cursor:pointer;">
+              <span>3 thoughtful comments on peer creators</span>
+              <input type="checkbox" class="lp-daily-check" data-task="comments" ${lpTodayChecks.has('comments') ? 'checked' : ''}>
+            </label>
+            <label class="hairline-row" style="cursor:pointer;">
+              <span>1 Story check-in or poll prompt</span>
+              <input type="checkbox" class="lp-daily-check" data-task="story" ${lpTodayChecks.has('story') ? 'checked' : ''}>
+            </label>
+          </div>
+          <div class="section-eyebrow">Last 30 Days (Never Miss Twice)</div>
+          <div class="heatmap-grid" aria-label="30-day sprint heatmap">
+            ${lpDays.map((d) => {
+              const lvl = d.doneCount >= 3 ? 'l3' : d.doneCount === 2 ? 'l2' : d.doneCount === 1 ? 'l1' : '';
+              return `<span class="heatmap-cell ${lvl}" title="${escapeHtml(d.key)}: ${d.doneCount}/3 completed" style="${d.isToday ? 'outline:1.5px solid var(--accent); outline-offset:1px;' : ''}"></span>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div class="section-eyebrow">3-Beat Reel Hook &amp; Pre-Flight</div>
+          <div style="display:grid; grid-template-columns:minmax(0, 1fr) 128px; gap:12px; align-items:start;">
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin-bottom:4px;">
+                  <span>0–2s Hook</span>
+                  <span id="lp-hook-count" style="color:${lpHookLen > 125 ? 'var(--warning)' : 'var(--text-muted)'}; font-variant-numeric:tabular-nums;">${lpHookLen}/125</span>
+                </div>
+                <input id="lp-hook-input" type="text" class="input" style="width:100%;" value="${escapeHtml(lpDraft.hook || '')}" placeholder="Stop losing reach in the first 2 seconds...">
+              </div>
+              <textarea id="lp-value-input" class="input" rows="3" style="width:100%; font-family:inherit; resize:vertical;" placeholder="3–20s Value / tension loop (short, punchy lines)">${escapeHtml(lpDraft.value || '')}</textarea>
+              <input id="lp-cta-input" type="text" class="input" style="width:100%;" value="${escapeHtml(lpDraft.cta || '')}" placeholder="Final 3s prompt (e.g., Save this for your next post)">
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin-bottom:4px;">
+                  <span>Hashtags (keep to 3–5 focused tags)</span>
+                  <span id="lp-tag-count" style="color:${lpTagCount > 5 ? 'var(--warning)' : 'var(--text-muted)'}; font-variant-numeric:tabular-nums;">${lpTagCount}/5</span>
+                </div>
+                <input id="lp-tags-input" type="text" class="input" style="width:100%;" value="${escapeHtml(lpDraft.hashtags || '')}" placeholder="#creator #reels #workflow">
+              </div>
+              <div style="padding:8px 10px; border-radius:10px; background:var(--bg-elevated); border:1px solid var(--border-subtle); font-size:11.5px; color:var(--text-muted);">
+                <strong style="color:var(--text);">125-char fold:</strong> <span id="lp-fold-preview">${escapeHtml(lpFoldCut)}</span>
+              </div>
+              <div id="lp-slop-note" class="user-meta" style="color:${lpSlopHits.length ? 'var(--warning)' : 'var(--success)'};">
+                ${lpSlopHits.length ? `AI-slop phrases found: ${escapeHtml(lpSlopHits.slice(0, 3).join(', '))}` : 'Clean copy — no AI-slop filler detected.'}
+              </div>
+              <div class="compact-field-row">
+                <button id="lp-strip-slop-btn" type="button" class="btn btn-sm">Strip Slop</button>
+                <button id="lp-copy-caption-btn" type="button" class="btn btn-sm">Copy Caption</button>
+                <button id="lp-send-draft-btn" type="button" class="btn btn-sm btn-primary">Save to Draft</button>
+              </div>
+            </div>
+
+            <div aria-label="9:16 Reels safe-zone preview" style="position:relative; width:128px; aspect-ratio:9 / 16; border-radius:16px; background:linear-gradient(180deg, rgba(10,132,255,0.22) 0%, rgba(20,24,34,0.92) 100%); border:1px solid var(--border); overflow:hidden; flex-shrink:0;">
+              <div style="position:absolute; top:0; left:0; right:0; height:12%; background:rgba(255,69,58,0.18); border-bottom:1px dashed rgba(255,69,58,0.5); font-size:8.5px; color:rgba(255,255,255,0.75); display:grid; place-items:center;">Top UI</div>
+              <div style="position:absolute; top:12%; bottom:24%; left:6%; right:20%; display:flex; align-items:center; justify-content:center; padding:6px; text-align:center; border:1px dashed rgba(48,209,88,0.75); border-radius:8px; font-size:9.5px; font-weight:600; line-height:1.25; color:#f5f5f7; overflow:hidden; word-break:break-word;">
+                <span id="lp-safezone-text">${escapeHtml(lpFoldPreview.slice(0, 72))}</span>
+              </div>
+              <div style="position:absolute; top:38%; bottom:24%; right:0; width:18%; background:rgba(255,159,10,0.18); border-left:1px dashed rgba(255,159,10,0.55); font-size:8px; color:rgba(255,255,255,0.75); display:grid; place-items:center; writing-mode:vertical-rl;">Rail</div>
+              <div style="position:absolute; bottom:0; left:0; right:0; height:24%; background:rgba(255,69,58,0.2); border-top:1px dashed rgba(255,69,58,0.55); font-size:8.5px; color:rgba(255,255,255,0.78); display:grid; place-items:center; text-align:center; padding:2px;">Caption Dead Zone</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div style="margin-bottom:10px;">
+        <strong>Signal Firewall &amp; Focus Guard</strong>
+        <div class="user-meta">Keep your feed clean, strip metric jargon, and manage your encrypted vault.</div>
       </div>
       <div class="user-list">
         <div class="user-row">
@@ -124,47 +235,20 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
           </div>
           <input type="checkbox" id="odyssey-firewall-toggle" ${oPrefs.signalFirewall !== false ? 'checked' : ''}>
         </div>
-        <div class="user-row" style="flex-direction:column; align-items:stretch; gap:8px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div>
-              <div class="username">🎵 Prahar Raga &amp; Focus Audio (${escapeHtml(activeRaga.name)})</div>
-              <div class="user-meta">${escapeHtml(activeRaga.prahar)} · ${escapeHtml(activeRaga.mood)} · 100% local Tanpura &amp; Alap</div>
-            </div>
-            <button id="odyssey-raga-toggle-btn" type="button" class="btn btn-sm ${ragaPlaying ? 'btn-primary' : ''}">${ragaPlaying ? '⏸ Pause Raga' : '▶ Play Raga'}</button>
-          </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; align-items:center;">
-            <select id="odyssey-raga-select" class="input">
-              <option value="auto" ${(oPrefs.ragaOverride || 'auto') === 'auto' ? 'selected' : ''}>Auto (Current Prahar)</option>
-              ${ragaList.map((r) => `<option value="${escapeHtml(r.id)}" ${oPrefs.ragaOverride === r.id ? 'selected' : ''}>${escapeHtml(r.name)} (${escapeHtml(r.prahar)})</option>`).join('')}
-            </select>
-            <select id="odyssey-raga-mode" class="input">
-              <option value="alap" ${(oPrefs.ragaMode || 'alap') === 'alap' ? 'selected' : ''}>Tanpura + Raga Alap</option>
-              <option value="drone" ${oPrefs.ragaMode === 'drone' ? 'selected' : ''}>Tanpura Drone Only</option>
-            </select>
-            <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
-              <span>Vol</span>
-              <input id="odyssey-raga-volume" type="range" min="0.04" max="0.45" step="0.02" value="${Number(oPrefs.ragaVolume ?? 0.18)}" style="flex:1;">
-            </label>
-            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-              <input id="odyssey-raga-auto" type="checkbox" ${oPrefs.ragaAuto ? 'checked' : ''}>
-              <span>Auto-play on IG</span>
-            </label>
-          </div>
-        </div>
         <div class="user-row">
           <div>
             <div class="username">Intentional Scroll Gate (/reels &amp; /explore)</div>
-            <div class="user-meta">Require a 5-second breath pause + Ancient Wisdom check before entering Reels or Explore.</div>
+            <div class="user-meta">Require a 5-second breath pause before entering Reels or Explore.</div>
           </div>
           <input type="checkbox" id="odyssey-gate-toggle" ${state.desktopPrefs?.intentionalGate ? 'checked' : ''}>
         </div>
         <div class="user-row" style="flex-direction:column; align-items:stretch; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div>
-              <div class="username">🛡 Signal Firewall Manager (${Object.values(state.signalCache || {}).filter((v) => v?.blocked).length} cached blocks)</div>
+              <div class="username">Signal Firewall Manager (${Object.values(state.signalCache || {}).filter((v) => v?.blocked).length} cached blocks)</div>
               <div class="user-meta">Manage permanent Allowlist &amp; Blocklist handles, or export an AES-256 encrypted backup.</div>
             </div>
-            <button id="odyssey-vault-export-btn" type="button" class="btn btn-sm">🔐 Export Encrypted Vault</button>
+            <button id="odyssey-vault-export-btn" type="button" class="btn btn-sm">Export Encrypted Vault</button>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <input id="odyssey-firewall-handle" type="text" class="input" style="flex:1; min-width:160px;" placeholder="@handle to allow or block">
@@ -172,8 +256,8 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
             <button id="odyssey-block-add-btn" type="button" class="btn btn-sm">+ Blocklist</button>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            ${(oPrefs.signalAllowlist || []).map((h) => `<button type="button" class="btn btn-sm odyssey-allow-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Allowlist">✓ @${escapeHtml(h)} ×</button>`).join('')}
-            ${(oPrefs.signalBlocklist || []).map((h) => `<button type="button" class="btn btn-sm btn-danger odyssey-block-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Blocklist">✕ @${escapeHtml(h)} ×</button>`).join('')}
+            ${(oPrefs.signalAllowlist || []).map((h) => `<button type="button" class="btn btn-sm odyssey-allow-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Allowlist">@${escapeHtml(h)} ×</button>`).join('')}
+            ${(oPrefs.signalBlocklist || []).map((h) => `<button type="button" class="btn btn-sm btn-danger odyssey-block-rm-btn" data-handle="${escapeHtml(h)}" title="Remove from Blocklist">@${escapeHtml(h)} ×</button>`).join('')}
           </div>
           <details><summary class="user-meta">Recent automated flags — review and clear</summary>
             <div style="display:grid; gap:6px; margin-top:8px;">
@@ -192,20 +276,16 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       </div>
     </div>
 
-    ${!brief.hasSnapshot && (state.foodBucketList || []).length === 0 ? `
+    ${!brief.hasSnapshot ? `
       <div class="card" style="margin-bottom:16px; border-color:rgba(56,189,248,0.4);">
-        <h3 style="margin-top:0;">🚀 60-Second Quick-Start Checklist</h3>
+        <h3 style="margin-top:0;">Quick-Start Checklist</h3>
         <div class="user-list">
           <div class="user-row">
             <span class="username">1. Import your official Meta JSON Export (or browse Instagram for passive Live Sync)</span>
             <a href="#/import" class="btn btn-sm btn-primary">Open Import →</a>
           </div>
           <div class="user-row">
-            <span class="username">2. Set your Dietary Rules &amp; save dishes with 🍽 Food on any IG post</span>
-            <a href="#/food" class="btn btn-sm">Open Food Map →</a>
-          </div>
-          <div class="user-row">
-            <span class="username">3. Press <code>Cmd+Shift+J</code> anywhere on Instagram for Jarvis Command Palette</span>
+            <span class="username">2. Press <code>Cmd+Shift+J</code> anywhere on Instagram for the Command Palette</span>
             <span class="policy-pill">Zero-Cookie Local</span>
           </div>
         </div>
@@ -214,14 +294,14 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-label">PR Reputation</div>
-        <div class="stat-value" style="color:${brief.prScore >= 75 ? 'var(--success)' : brief.prScore < 55 ? 'var(--danger)' : 'var(--warning)'};">${brief.prScore}/100</div>
-        <div class="stat-delta">${brief.prRiskCount} PR risks · ${brief.coldOneWayCount} cold one-way</div>
+        <div class="stat-label">PR Safety Flags</div>
+        <div class="stat-value" style="color:${brief.prRiskCount === 0 ? 'var(--success)' : 'var(--danger)'};">${brief.prRiskCount}</div>
+        <div class="stat-delta">${brief.prSuggestions.length} PR actions · ${brief.coldOneWayCount} cold one-way</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Craft &amp; Impact Score</div>
-        <div class="stat-value" style="color:${brief.craftScore >= 70 ? 'var(--success)' : 'var(--accent)'};">${brief.craftScore ?? brief.popularityScore}/100</div>
-        <div class="stat-delta">${(account.proofOfWorkLog || []).length} works shipped · ${escapeHtml(brief.emptyReach?.isEmptyReach ? '⚠ Empty Reach' : 'Grounded')}</div>
+        <div class="stat-label">Pending Triage</div>
+        <div class="stat-value" style="color:var(--accent);">${brief.coldOneWayCount}</div>
+        <div class="stat-delta">${(account.doneUnfollowed || []).length} unfollowed · ${(account.whitelist || []).length} whitelisted</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Value Rate Card (${escapeHtml(jb.rateCard.tierLabel)})</div>
@@ -251,60 +331,16 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ${aiStrategy ? `
       <div class="card" style="margin-bottom:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <strong>🤖 Today's PA Strategy (${escapeHtml(aiSource || 'PA')})</strong>
+          <strong>Today's PA Strategy (${escapeHtml(aiSource || 'PA')})</strong>
           <button id="pa-copy-plan-btn" type="button" class="btn btn-sm">Copy Plan</button>
         </div>
         <textarea id="pa-plan-output" class="input" rows="8" readonly style="width:100%; font-family:inherit;">${escapeHtml(aiStrategy)}</textarea>
       </div>
     ` : ''}
 
-    <div class="card" style="margin-bottom:16px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-        <strong>⚖️ 48 Laws Strategic Guardrails &amp; Real-World Mission</strong>
-        <span class="policy-pill">Famous by Work · Not Follower Vanity</span>
-      </div>
-      <div class="user-meta" style="margin-bottom:10px;">🤝 <strong>Today’s Real-World Social Move:</strong> ${escapeHtml(jb.realWorldSocialPrompt || 'Leave 3 thoughtful comments on peers’ original work.')}</div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
-        ${(brief.law48 || []).map((l) => `
-          <div class="stat-card" style="padding:10px; border-color:${l.status === 'warn' ? 'var(--warning)' : 'var(--border)'};">
-            <div class="stat-label" style="color:${l.status === 'warn' ? 'var(--warning)' : 'var(--success)'};">${escapeHtml(l.law)}</div>
-            <div class="user-meta" style="margin-top:4px;">${escapeHtml(l.advice)}</div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-bottom:16px;">
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <strong>🎯 Quadrant II Priorities (7 Habits)</strong>
-          <span class="policy-pill">Important · Not Urgent</span>
-        </div>
-        <div class="user-list">
-          ${(brief.quadrant2 || []).map((q, idx) => `
-            <div class="user-row">
-              <div>
-                <div class="username">${idx + 1}. ${escapeHtml(q.title)}</div>
-                <div class="user-meta">${escapeHtml(q.reason)}</div>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <strong>🏛 Stoic Dichotomy of Control</strong>
-          <span class="policy-pill">Marcus Aurelius</span>
-        </div>
-        <div class="user-meta" style="margin-bottom:6px;"><strong style="color:var(--success);">In Your Control:</strong> ${escapeHtml((brief.dichotomy?.inYourControl || []).join(' · '))}</div>
-        <div class="user-meta"><strong style="color:var(--text-muted);">Release Noise:</strong> ${escapeHtml((brief.dichotomy?.outsideYourControl || []).join(' · '))}</div>
-      </div>
-    </div>
-
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:20px;">
       <div class="card">
-        <h3 style="margin-top:0;">🛡 Maintain PR (${brief.prSuggestions.length})</h3>
+        <h3 style="margin-top:0;">Maintain PR (${brief.prSuggestions.length})</h3>
         <p class="user-meta" style="margin-top:0;">Protect public perception, following-list hygiene, and caption quality.</p>
         <div class="user-list">
           ${brief.prSuggestions.map(renderSuggestionCard).join('')}
@@ -312,7 +348,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">🚀 Increase Popularity (${brief.growthSuggestions.length})</h3>
+        <h3 style="margin-top:0;">Growth &amp; Engagement (${brief.growthSuggestions.length})</h3>
         <p class="user-meta" style="margin-top:0;">Daily moves to grow reach, engagement depth, and brand momentum.</p>
         <div class="user-list">
           ${brief.growthSuggestions.map(renderSuggestionCard).join('')}
@@ -323,7 +359,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     <div class="card" style="margin-bottom:20px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">⚡ Overnight Draft Queue (${queue.length})</h3>
+          <h3 style="margin:0;">Overnight Draft Queue (${queue.length})</h3>
           <p class="user-meta" style="margin:2px 0 0;">Pre-generated 4-platform packs ready for 1-click injection into any social compose box.</p>
         </div>
         <button id="jarvis-refill-queue-btn" type="button" class="btn btn-sm btn-primary">Refill Queue Now</button>
@@ -338,7 +374,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
               </div>
               <div class="user-actions">
                 <button type="button" class="btn btn-sm jarvis-copy-queue-btn" data-id="${escapeHtml(item.id)}">Copy</button>
-                <button type="button" class="btn btn-sm jarvis-done-queue-btn" data-id="${escapeHtml(item.id)}">Mark Used ✓</button>
+                <button type="button" class="btn btn-sm jarvis-done-queue-btn" data-id="${escapeHtml(item.id)}">Mark Used </button>
               </div>
             </div>
           `).join('')}
@@ -348,7 +384,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:20px;">
       <div class="card">
-        <h3 style="margin-top:0;">💼 Auto-Drafted Deal Follow-Ups (${jb.dealFollowUps.length})</h3>
+        <h3 style="margin-top:0;">Auto-Drafted Deal Follow-Ups (${jb.dealFollowUps.length})</h3>
         <p class="user-meta" style="margin-top:0;">Overdue invoices and 3+ day stale pitches ready to send.</p>
         ${jb.dealFollowUps.length === 0 ? '<p class="user-meta">All brand deals are up to date.</p>' : `
           <div class="user-list">
@@ -369,7 +405,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0;">🤝 VIP Reciprocity Radar (${jb.vipNudges.length})</h3>
+        <h3 style="margin-top:0;">VIP Reciprocity Radar (${jb.vipNudges.length})</h3>
         <p class="user-meta" style="margin-top:0;">Whitelisted peers with 14+ days since your last logged interaction.</p>
         ${jb.vipNudges.length === 0 ? '<p class="user-meta">No cold VIP peers right now (add peers to Whitelist to track).</p>' : `
           <div class="user-list">
@@ -388,7 +424,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     </div>
 
     <div class="card" style="margin-bottom:20px;">
-      <h3 style="margin-top:0;">🛡 PR Crisis De-Escalation Playbook</h3>
+      <h3 style="margin-top:0;">PR Crisis De-Escalation Playbook</h3>
       <p class="user-meta" style="margin-top:0;">Ready-to-copy calibrated replies if a thread heats up or a PR flag triggers.</p>
       <div class="user-list">
         ${playbook.responses.map((r) => `
@@ -406,7 +442,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ${state.benchmarkProfile ? `
       <div class="card" style="margin-bottom:20px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <h3 style="margin:0;">📊 Competitor Benchmark vs. You (@${escapeHtml(state.benchmarkProfile.username)})</h3>
+          <h3 style="margin:0;">Competitor Benchmark vs. You (@${escapeHtml(state.benchmarkProfile.username)})</h3>
           <button id="pa-bench-clear-btn" type="button" class="btn btn-sm">Clear Benchmark</button>
         </div>
         <div class="stats-grid" style="margin-bottom:0;">
@@ -430,24 +466,37 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ` : ''}
 
     <div class="card" style="margin-bottom:20px;">
-      <h3 style="margin-top:0;">📌 Saved Swipe File &amp; Timeless Principle Vault (${(state.swipeFile || []).length})</h3>
+      <h3 style="margin-top:0;">Saved Swipe File &amp; Timeless Principle Vault (${(state.swipeFile || []).length})</h3>
       <p class="user-meta" style="margin-top:0;">Naval Ravikant rule: extract the timeless principle behind each saved post—repurpose or send to Draft.</p>
       ${(state.swipeFile || []).length === 0 ? '<p class="user-meta">No saved posts yet. Click "Save to Swipe File" on any Instagram post.</p>' : `
         <div class="user-list">
-          ${(state.swipeFile || []).slice(0, 8).map((s, idx) => `
+          ${(state.swipeFile || []).slice(0, 8).map((s, idx) => {
+            const ht = s.hookType || '';
+            return `
             <div class="user-row" style="align-items:flex-start; gap:10px;">
               <div style="min-width:0; flex:1;">
-                <div class="username">${escapeHtml(s.author ? `@${s.author}` : 'Saved Post')}</div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                  <div class="username">${escapeHtml(s.author ? `@${s.author}` : 'Saved Post')}</div>
+                  <select class="select pa-swipe-hook-select" data-idx="${idx}" style="font-size:11px; padding:3px 8px; min-width:104px;" aria-label="Hook type">
+                    <option value="" ${ht === '' ? 'selected' : ''}>Untagged</option>
+                    <option value="contrarian" ${ht === 'contrarian' ? 'selected' : ''}>Contrarian</option>
+                    <option value="listicle" ${ht === 'listicle' ? 'selected' : ''}>Listicle</option>
+                    <option value="story" ${ht === 'story' ? 'selected' : ''}>Story</option>
+                    <option value="howto" ${ht === 'howto' ? 'selected' : ''}>How-To</option>
+                  </select>
+                </div>
                 <div class="user-meta">${escapeHtml((s.caption || s.hook || s.url || '').slice(0, 160))}</div>
-                <input type="text" class="input pa-swipe-principle-input" data-idx="${idx}" value="${escapeHtml(s.principle || '')}" placeholder="💡 Timeless principle (e.g., Specific knowledge beats generic hustle)" style="margin-top:6px; width:100%; font-size:12px;">
+                <input type="text" class="input pa-swipe-principle-input" data-idx="${idx}" value="${escapeHtml(s.principle || '')}" placeholder="Timeless principle (e.g., Specific knowledge beats generic hustle)" style="margin-top:6px; width:100%; font-size:12px;">
               </div>
               <div class="user-actions">
-                <button type="button" class="btn btn-sm btn-primary pa-swipe-repurpose-btn" data-idx="${idx}">Repurpose</button>
+                <button type="button" class="btn btn-sm btn-primary pa-swipe-remix-btn" data-idx="${idx}" title="Adapt into 30-Day Launchpad 3-beat draft">Remix</button>
+                <button type="button" class="btn btn-sm pa-swipe-repurpose-btn" data-idx="${idx}">Repurpose</button>
                 <button type="button" class="btn btn-sm pa-swipe-draft-btn" data-idx="${idx}">To Draft</button>
                 <button type="button" class="btn btn-sm btn-danger pa-swipe-del-btn" data-idx="${idx}">×</button>
               </div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       `}
     </div>
@@ -455,8 +504,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ${crossSummary.accounts.length > 1 ? `
       <div class="card" style="margin-bottom:20px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <strong>🌐 Cross-Platform Rollup (${crossSummary.accounts.length} Workspaces · ${crossSummary.totalReach.toLocaleString()} Total Reach)</strong>
-          <span class="user-meta">Avg PR: <strong>${crossSummary.avgPrScore}/100</strong> · Avg Popularity: <strong>${crossSummary.avgPopularityScore}/100</strong></span>
+          <strong>Account Rollup (${crossSummary.accounts.length} Profiles · ${crossSummary.totalReach.toLocaleString()} Total Reach)</strong>
         </div>
         <div class="user-list">
           ${crossSummary.accounts.map((a) => `
@@ -465,7 +513,6 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
                 <div class="username">${escapeHtml(a.name)} <span class="policy-pill" style="margin-left:6px;">${escapeHtml(PLATFORM_LABELS[a.platform] || a.platform)}</span></div>
                 <div class="user-meta">${a.followersCount.toLocaleString()} followers · ${a.curRatio}x ratio</div>
               </div>
-              <div class="user-meta">PR <strong>${a.prScore}/100</strong> · Pop <strong>${a.popularityScore}/100</strong></div>
             </div>
           `).join('')}
         </div>
@@ -473,7 +520,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
     ` : ''}
 
     <div class="card" style="margin-bottom:20px;">
-      <h3 style="margin-top:0;">🌐 1-Click Cross-Platform Content Repurposer</h3>
+      <h3 style="margin-top:0;">1-Click Cross-Platform Content Repurposer</h3>
       <p class="user-meta" style="margin-top:0;">Turn 1 idea into ready-to-post copy for Instagram Reels, X Threads, LinkedIn, and YouTube Shorts.</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <input id="pa-repurpose-topic" type="text" class="input" style="flex:1; min-width:220px;" placeholder="Enter 1-line idea (e.g., 3 productivity habits for med students)">
@@ -490,8 +537,8 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <h3 style="margin:0;">⚙️ Jarvis Automation &amp; Webhook Settings</h3>
-        <button id="jarvis-backup-now-btn" type="button" class="btn btn-sm">💾 Export Workspace Backup</button>
+        <h3 style="margin:0;">Jarvis Automation &amp; Webhook Settings</h3>
+        <button id="jarvis-backup-now-btn" type="button" class="btn btn-sm">Export Workspace Backup</button>
       </div>
       <div class="user-list">
         <div class="user-row">
@@ -548,152 +595,14 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
       </div>
     </div>
 
-    ${(() => {
-      const todayKey = getLocalDateKey();
-      const lh = account.lifeHabits || {};
-      const completed = lh.date === todayKey && Array.isArray(lh.completed) ? lh.completed : [];
-      const streak = Number(lh.streak) || 0;
-      const habits = [
-        ['workout', '🏋️ Workout + 8k–10k Steps (posture & lean frame)'],
-        ['nutrition', '🥩 High Protein (1.6g/kg) + 3L Water (zero liquid sugar)'],
-        ['skincare', '🧴 AM SPF 50 + PM Cleanser & Retinoid/Moisturizer'],
-        ['sleep', '😴 7.5h+ Sleep + 45m Offline Morning before Instagram'],
-        ['create', '🎬 Reel/Carousel Progress + 60m Comment Replies'],
-        ['pr_clean', '🛡 Zero PR-Risk Likes (no thirst-traps, alcohol, drugs, fake news)'],
-      ];
-      const pct = Math.round((completed.length / habits.length) * 100);
-      return `
-      <div class="card" style="margin-top:16px;">
-        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span>🏆 Best-Life &amp; Creator Operating System</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <span class="policy-pill" title="${escapeHtml(brief.neverMissTwice?.message || '')}">${escapeHtml(brief.neverMissTwice?.badge || '🌱 2-Min Start')}</span>
-            <span class="badge badge-success" style="font-size:12px;">Today: ${pct}% (${completed.length}/${habits.length}) · 🔥 ${streak}d Streak</span>
-          </div>
-        </div>
-        <div style="display:flex; gap:4px; align-items:center; margin-bottom:10px;" title="7-Day Integrity & Focus Streak">
-          ${Array.from({ length: 7 }, (_, i) => {
-            const active = i < Math.min(7, streak || (pct === 100 ? 1 : 0));
-            return `<span style="width:18px;height:8px;border-radius:3px;background:${active ? '#10b981' : 'rgba(255,255,255,0.1)'};display:inline-block;"></span>`;
-          }).join('')}
-          <span class="user-meta" style="margin-left:6px;">7-Day Integrity Streak</span>
-        </div>
-        <p class="user-meta" style="margin:0 0 12px;">Great content documents a great life. Lock in your bare-minimum physique, skin, focus, and clean-PR habits daily.</p>
-        <div class="user-list" style="margin-bottom:14px;">
-          ${habits.map(([key, label]) => `
-            <label class="user-row" style="cursor:pointer;">
-              <span class="username" style="font-weight:500;">${label}</span>
-              <input type="checkbox" class="life-habit-check" data-habit="${key}" ${completed.includes(key) ? 'checked' : ''}>
-            </label>
-          `).join('')}
-        </div>
-        <div class="stats-grid" style="margin-bottom:12px;">
-          <div class="stat-card">
-            <div class="stat-label">Follow-Back Predictor</div>
-            <div class="user-meta" style="margin-top:6px;">Ratio <strong>&lt; 2.0x</strong> + <strong>2+ Mutuals</strong> + <strong>C/L &gt; 2.5%</strong> = High odds (~75–95%). Save <strong>&gt; 5x</strong> accounts privately instead.</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Winning Content Cadence</div>
-            <div class="user-meta" style="margin-top:6px;"><strong>3 Reels</strong> (Shares, 2s hook) + <strong>2 Carousels</strong> (Saves, Grade A/B) + <strong>3 Pinned Pillars</strong> (Craft, Story, Portrait).</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Things to Avoid</div>
-            <div class="user-meta" style="margin-top:6px;">No engagement pods, no unverified promos, no deleting posts early, and keep <strong>PR Like-Guard</strong> ON.</div>
-          </div>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button id="copy-ethical-pitch-btn" class="btn btn-sm btn-primary" type="button">💼 Copy Honest Brand-Deal Pitch</button>
-          <a href="#/deals" class="btn btn-sm">📄 Open Media Kit &amp; Deals</a>
-        </div>
-      </div>`;
-    })()}
 
-    ${(() => {
-      const vault = Array.isArray(account.swipeVault) ? account.swipeVault : [];
-      return `
-      <div class="card" style="margin-top:16px;">
-        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span>🎵 Audio &amp; Hook Swipe Vault</span>
-          <span class="user-meta">${vault.length} saved</span>
-        </div>
-        ${vault.length === 0 ? `
-          <div class="user-meta">Click <strong>🎵 Save Hook</strong> on any post or Reel comment bar on Instagram to save winning opening hooks &amp; trending audio here.</div>
-        ` : `
-          <div class="user-list">
-            ${vault.slice(0, 15).map((v, idx) => `
-              <div class="user-row" style="align-items:flex-start; gap:10px;">
-                <div style="flex:1; min-width:0;">
-                  <div class="username">@${escapeHtml(v.handle || 'creator')} · <span style="color:var(--accent); font-weight:500;">${escapeHtml(v.audio || 'Original Audio')}</span></div>
-                  <div class="user-meta" style="margin-top:3px;">${escapeHtml(v.hook || '')}</div>
-                </div>
-                <div style="display:flex; gap:6px; flex-shrink:0;">
-                  <button type="button" class="btn btn-sm swipe-copy-btn" data-idx="${idx}">Copy</button>
-                  <button type="button" class="btn btn-sm swipe-del-btn" data-idx="${idx}">×</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        `}
-      </div>`;
-    })()}
-
-    ${(() => {
-      const latestSnap = Array.isArray(account.snapshots) && account.snapshots.length
-        ? [...account.snapshots].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0]
-        : null;
-      const followersCount = Number(account.ownMonitor?.followers) || latestSnap?.followers?.length || 0;
-      const tier = followersCount >= 10000
-        ? { name: '10K+ Monetize', missions: ['Pitch 2 brands with your Media Kit PDF', 'Ship 1 high-retention Reel from Swipe Vault', 'Audit & reply to every top comment in 60m'] }
-        : followersCount >= 1000
-          ? { name: '1K–10K Breakout', missions: ['Warm up 5 Core Fans 15m before posting', 'Publish 1 save-worthy Carousel or Reel', 'Pitch 1 UGC / Gifted-to-Paid brand collab'] }
-          : { name: '0–1K Foundation', missions: ['Leave 5 thoughtful comments on niche peers', 'Optimize your 3-Second Bio in Alt+I Studio', 'Save 2 winning hooks to your Swipe Vault'] };
-      const todayKey = getLocalDateKey();
-      const dm = account.dailyMissions || {};
-      const doneMissions = dm.date === todayKey && Array.isArray(dm.completed) ? dm.completed : [];
-      const coreFans = Object.values(account.tags || {}).filter((t) => t === 'Core Fan').length;
-      const peak = computePeakAudienceWindow(account, latestSnap);
-      const vault = Array.isArray(account.swipeVault) ? account.swipeVault : [];
-      const daysPlan = [
-        ['Mon', 'Reel', vault[0]?.hook || '2-sec pattern interrupt + niche lesson'],
-        ['Tue', 'Carousel', vault[1]?.hook || 'Step-by-step saveable checklist (5–7 slides)'],
-        ['Wed', 'Stories', 'Behind-the-scenes + 1 interactive Poll'],
-        ['Thu', 'Reel', vault[2]?.hook || 'Contrarian truth / myth-buster in your niche'],
-        ['Fri', 'Carousel', 'Case study or personal story + soft CTA'],
-        ['Sat', 'Reel', 'Fast 10s visual transformation / day-in-life'],
-        ['Sun', 'Recap', 'Weekly reflection + Q&A box for next week ideas'],
-      ];
-      return `
-      <div class="card" style="margin-top:16px;">
-        <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span>🚀 Influencer Growth Engine (${escapeHtml(tier.name)})</span>
-          <span class="badge badge-info" style="font-size:12px;">⭐ Core Fans: ${coreFans}/50 · ⏰ Best Window: ${escapeHtml(peak?.windowLabel || '7–9 PM')}</span>
-        </div>
-        <div class="user-list" style="margin-bottom:14px;">
-          ${tier.missions.map((m, i) => `
-            <label class="user-row" style="cursor:pointer;">
-              <span class="username" style="font-weight:500;">Mission ${i + 1}: ${escapeHtml(m)}</span>
-              <input type="checkbox" class="daily-mission-check" data-midx="${i}" ${doneMissions.includes(i) ? 'checked' : ''}>
-            </label>
-          `).join('')}
-        </div>
-        <div class="user-meta" style="margin-bottom:8px;"><strong>Auto-Generated 7-Day Content Calendar</strong> (woven from your Swipe Vault &amp; peak window):</div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px;">
-          ${daysPlan.map(([day, fmt, idea]) => `
-            <div class="stat-card" style="padding:10px;">
-              <div class="stat-label">${day} · ${fmt}</div>
-              <div class="user-meta" style="margin-top:4px;">${escapeHtml(String(idea).slice(0, 72))}</div>
-            </div>
-          `).join('')}
-        </div>
-      </div>`;
-    })()}
 
     ${(() => {
       const churn = computeTimelineChurnStats(account.snapshots || []);
       if (churn.totalTracked === 0) return '';
       return `
       <div class="card" style="margin-top:16px;">
-        <h3 style="margin-top:0;">📉 Timeline Retention &amp; Serial Churners (${churn.totalTracked.toLocaleString()} tracked)</h3>
+        <h3 style="margin-top:0;">Timeline Retention &amp; Serial Churners (${churn.totalTracked.toLocaleString()} tracked)</h3>
         <div class="stats-grid" style="margin-bottom:${churn.serialChurners.length ? '12px' : '0'};">
           <div class="stat-card"><div class="stat-label">30-Day Retention</div><div class="stat-value">${churn.retained30dPct !== null ? `${churn.retained30dPct}%` : '—'}</div></div>
           <div class="stat-card"><div class="stat-label">60-Day Retention</div><div class="stat-value">${churn.retained60dPct !== null ? `${churn.retained60dPct}%` : '—'}</div></div>
@@ -732,6 +641,151 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 }
 
 export function attachPaListeners({ account, state, profileCache, saveState, setBanner, render, generatePaStrategy, generateCrossPlatformPack, onApplyTab, onStrategyGenerated, onCrossPackGenerated }) {
+  const ensureLaunchpad = () => {
+    if (!state.launchpad || typeof state.launchpad !== 'object') {
+      state.launchpad = { niche: '', pillars: ['', '', ''], startedAt: 0, dailyLog: {}, scriptDraft: { hook: '', value: '', cta: '', hashtags: '' } };
+    }
+    if (!Array.isArray(state.launchpad.pillars)) state.launchpad.pillars = ['', '', ''];
+    if (!state.launchpad.dailyLog || typeof state.launchpad.dailyLog !== 'object') state.launchpad.dailyLog = {};
+    if (!state.launchpad.scriptDraft || typeof state.launchpad.scriptDraft !== 'object') {
+      state.launchpad.scriptDraft = { hook: '', value: '', cta: '', hashtags: '' };
+    }
+    return state.launchpad;
+  };
+  const lpSlopTerms = ['game-changer', 'game changer', 'unlock', 'delve', 'tapestry', 'leverage', 'synergy', 'dive deep', 'secret sauce', 'level up', 'paradigm shift', 'supercharge', 'revolutionize'];
+  const lpTodayKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const lpNicheEl = document.getElementById('lp-niche-input');
+  if (lpNicheEl) {
+    lpNicheEl.addEventListener('change', async () => {
+      ensureLaunchpad().niche = lpNicheEl.value.trim();
+      await saveState(state);
+    });
+  }
+  document.querySelectorAll('.lp-pillar-input').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const idx = Number(inp.dataset.idx);
+      const lp = ensureLaunchpad();
+      if (idx >= 0 && idx < 3) lp.pillars[idx] = inp.value.trim();
+      await saveState(state);
+    });
+  });
+  document.querySelectorAll('.lp-daily-check').forEach((cb) => {
+    cb.addEventListener('change', async () => {
+      const task = cb.dataset.task;
+      if (!task) return;
+      const lp = ensureLaunchpad();
+      const set = new Set(Array.isArray(lp.dailyLog[lpTodayKey]) ? lp.dailyLog[lpTodayKey] : []);
+      if (cb.checked) set.add(task);
+      else set.delete(task);
+      lp.dailyLog[lpTodayKey] = Array.from(set);
+      if (!lp.startedAt) lp.startedAt = Date.now();
+      await saveState(state);
+      render();
+    });
+  });
+  const lpHookEl = document.getElementById('lp-hook-input');
+  const lpValEl = document.getElementById('lp-value-input');
+  const lpCtaEl = document.getElementById('lp-cta-input');
+  const lpTagsEl = document.getElementById('lp-tags-input');
+  const lpSyncLivePreview = () => {
+    const hook = lpHookEl?.value || '';
+    const value = lpValEl?.value || '';
+    const cta = lpCtaEl?.value || '';
+    const hashtags = lpTagsEl?.value || '';
+    const hookLen = hook.trim().length;
+    const tagCount = (hashtags.match(/#[a-z0-9_]+/gi) || []).length;
+    const hookCntEl = document.getElementById('lp-hook-count');
+    if (hookCntEl) {
+      hookCntEl.textContent = `${hookLen}/125`;
+      hookCntEl.style.color = hookLen > 125 ? 'var(--warning)' : 'var(--text-muted)';
+    }
+    const tagCntEl = document.getElementById('lp-tag-count');
+    if (tagCntEl) {
+      tagCntEl.textContent = `${tagCount}/5`;
+      tagCntEl.style.color = tagCount > 5 ? 'var(--warning)' : 'var(--text-muted)';
+    }
+    const foldEl = document.getElementById('lp-fold-preview');
+    const preview = hook.trim() || 'Your opening hook appears here before the "...more" cut.';
+    if (foldEl) foldEl.textContent = preview.length > 125 ? `${preview.slice(0, 125)}… more` : preview;
+    const safeEl = document.getElementById('lp-safezone-text');
+    if (safeEl) safeEl.textContent = preview.slice(0, 72);
+    const slopEl = document.getElementById('lp-slop-note');
+    if (slopEl) {
+      const low = [hook, value, cta, hashtags].join('\n').toLowerCase();
+      const hits = lpSlopTerms.filter((t) => low.includes(t));
+      slopEl.style.color = hits.length ? 'var(--warning)' : 'var(--success)';
+      slopEl.textContent = hits.length ? `AI-slop phrases found: ${hits.slice(0, 3).join(', ')}` : 'Clean copy — no AI-slop filler detected.';
+    }
+  };
+  const lpPersistDraft = async () => {
+    const lp = ensureLaunchpad();
+    lp.scriptDraft = {
+      hook: lpHookEl?.value || '',
+      value: lpValEl?.value || '',
+      cta: lpCtaEl?.value || '',
+      hashtags: lpTagsEl?.value || '',
+    };
+    await saveState(state);
+  };
+  [lpHookEl, lpValEl, lpCtaEl, lpTagsEl].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('input', lpSyncLivePreview);
+    el.addEventListener('change', lpPersistDraft);
+  });
+  const lpStripBtn = document.getElementById('lp-strip-slop-btn');
+  if (lpStripBtn) {
+    lpStripBtn.addEventListener('click', async () => {
+      const clean = (txt) => {
+        let out = String(txt || '');
+        for (const p of lpSlopTerms) {
+          const re = new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+          out = out.replace(re, '').replace(/\s{2,}/g, ' ');
+        }
+        return out.replace(/\n{3,}/g, '\n\n').trim();
+      };
+      if (lpHookEl) lpHookEl.value = clean(lpHookEl.value);
+      if (lpValEl) lpValEl.value = clean(lpValEl.value);
+      if (lpCtaEl) lpCtaEl.value = clean(lpCtaEl.value);
+      lpSyncLivePreview();
+      await lpPersistDraft();
+      setBanner('success', 'Stripped AI-slop filler phrases from your script.');
+      render();
+    });
+  }
+  const lpBuildCaption = () => [lpHookEl?.value, lpValEl?.value, lpCtaEl?.value, lpTagsEl?.value]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join('\n\n');
+  const lpCopyBtn = document.getElementById('lp-copy-caption-btn');
+  if (lpCopyBtn) {
+    lpCopyBtn.addEventListener('click', async () => {
+      const txt = lpBuildCaption();
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        setBanner('success', 'Copied Reel caption to clipboard.');
+      } catch {
+        setBanner('error', 'Clipboard permission denied.');
+      }
+      render();
+    });
+  }
+  const lpSendBtn = document.getElementById('lp-send-draft-btn');
+  if (lpSendBtn) {
+    lpSendBtn.addEventListener('click', async () => {
+      const txt = lpBuildCaption();
+      if (!txt) return;
+      await lpPersistDraft();
+      state.captionDraft = txt;
+      await saveState(state);
+      setBanner('success', 'Saved 3-beat script to Caption Draft in Toolkit.');
+      render();
+    });
+  }
+
   const requestHostAccess = async (rawUrl) => {
     try {
       const url = new URL(rawUrl);
@@ -739,15 +793,6 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       return Boolean(await chrome.permissions.request({ origins: [`https://${url.hostname}/*`] }));
     } catch { return false; }
   };
-  const oPersonaSel = document.getElementById('odyssey-persona-select');
-  if (oPersonaSel) {
-    oPersonaSel.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), truthPersona: oPersonaSel.value };
-      await saveState(state);
-      setBanner('success', `Truth Persona switched to ${TRUTH_PERSONAS[oPersonaSel.value]?.label || oPersonaSel.value}.`);
-      render();
-    });
-  }
   const oJargonToggle = document.getElementById('odyssey-jargon-toggle');
   if (oJargonToggle) {
     oJargonToggle.addEventListener('change', async () => {
@@ -793,72 +838,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       render();
     });
   }
-  const ragaToggleBtn = document.getElementById('odyssey-raga-toggle-btn');
-  if (ragaToggleBtn) {
-    ragaToggleBtn.addEventListener('click', () => {
-      const rApi = globalThis.__odysseyRaga;
-      if (!rApi) return;
-      const curP = state.odysseyPrefs || {};
-      const out = rApi.toggleRagaAudio(new Date().getHours(), {
-        ragaId: curP.ragaOverride || 'auto',
-        volume: Number.isFinite(Number(curP.ragaVolume)) ? Number(curP.ragaVolume) : 0.18,
-        droneOnly: curP.ragaMode === 'drone',
-      });
-      setBanner('info', out.playing ? `Playing ${out.raga.name} (${out.raga.mood}).` : 'Raga paused.');
-      render();
-    });
-  }
-  const ragaSel = document.getElementById('odyssey-raga-select');
-  if (ragaSel) {
-    ragaSel.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaOverride: ragaSel.value };
-      await saveState(state);
-      const rApi = globalThis.__odysseyRaga;
-      if (rApi?.isRagaPlaying?.()) {
-        rApi.startRagaAudio(new Date().getHours(), {
-          ragaId: ragaSel.value,
-          volume: Number(state.odysseyPrefs.ragaVolume ?? 0.18),
-          droneOnly: state.odysseyPrefs.ragaMode === 'drone',
-        });
-      }
-      render();
-    });
-  }
-  const ragaModeSel = document.getElementById('odyssey-raga-mode');
-  if (ragaModeSel) {
-    ragaModeSel.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaMode: ragaModeSel.value };
-      await saveState(state);
-      const rApi = globalThis.__odysseyRaga;
-      if (rApi?.isRagaPlaying?.()) {
-        rApi.startRagaAudio(new Date().getHours(), {
-          ragaId: state.odysseyPrefs.ragaOverride || 'auto',
-          volume: Number(state.odysseyPrefs.ragaVolume ?? 0.18),
-          droneOnly: ragaModeSel.value === 'drone',
-        });
-      }
-      render();
-    });
-  }
-  const ragaVol = document.getElementById('odyssey-raga-volume');
-  if (ragaVol) {
-    ragaVol.addEventListener('input', () => {
-      globalThis.__odysseyRaga?.setRagaVolume?.(Number(ragaVol.value));
-    });
-    ragaVol.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaVolume: Number(ragaVol.value) };
-      globalThis.__odysseyRaga?.setRagaVolume?.(Number(ragaVol.value));
-      await saveState(state);
-    });
-  }
-  const ragaAutoChk = document.getElementById('odyssey-raga-auto');
-  if (ragaAutoChk) {
-    ragaAutoChk.addEventListener('change', async () => {
-      state.odysseyPrefs = { ...(state.odysseyPrefs || {}), ragaAuto: ragaAutoChk.checked };
-      await saveState(state);
-      render();
-    });
-  }
+
   const gateToggle = document.getElementById('odyssey-gate-toggle');
   if (gateToggle) {
     gateToggle.addEventListener('change', async () => {
@@ -949,79 +929,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     });
   }
 
-  document.querySelectorAll('.swipe-copy-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const idx = Number(btn.dataset.idx);
-      const item = (account.swipeVault || [])[idx];
-      if (!item) return;
-      try {
-        await navigator.clipboard.writeText(`${item.hook || ''}\n[Audio: ${item.audio || 'Original Audio'}]`);
-        setBanner('success', `Copied hook from @${item.handle || 'creator'}.`);
-        render();
-      } catch {}
-    });
-  });
 
-  document.querySelectorAll('.swipe-del-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const idx = Number(btn.dataset.idx);
-      if (!Array.isArray(account.swipeVault) || idx < 0 || idx >= account.swipeVault.length) return;
-      account.swipeVault.splice(idx, 1);
-      await saveState(state);
-      render();
-    });
-  });
-
-  document.querySelectorAll('.daily-mission-check').forEach((chk) => {
-    chk.addEventListener('change', async () => {
-      const idx = Number(chk.dataset.midx);
-      if (!Number.isFinite(idx)) return;
-      const todayKey = getLocalDateKey();
-      const prev = account.dailyMissions || {};
-      let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
-      if (chk.checked && !completed.includes(idx)) completed.push(idx);
-      if (!chk.checked) completed = completed.filter((i) => i !== idx);
-      account.dailyMissions = { date: todayKey, completed };
-      await saveState(state);
-      render();
-    });
-  });
-
-  document.querySelectorAll('.life-habit-check').forEach((chk) => {
-    chk.addEventListener('change', async () => {
-      const key = chk.dataset.habit;
-      if (!key) return;
-      const todayKey = getLocalDateKey();
-      const prev = account.lifeHabits || {};
-      let completed = prev.date === todayKey && Array.isArray(prev.completed) ? [...prev.completed] : [];
-      if (chk.checked && !completed.includes(key)) completed.push(key);
-      if (!chk.checked) completed = completed.filter((k) => k !== key);
-      let streak = Number(prev.streak) || 0;
-      let lastCompletedDate = prev.lastCompletedDate || '';
-      if (completed.length === 6 && lastCompletedDate !== todayKey) {
-        const yesterday = getLocalDateKey(Date.now() - 86400000);
-        streak = lastCompletedDate === yesterday ? streak + 1 : 1;
-        lastCompletedDate = todayKey;
-      }
-      account.lifeHabits = { date: todayKey, completed, streak, lastCompletedDate };
-      await saveState(state);
-      render();
-    });
-  });
-
-  const pitchBtn = document.getElementById('copy-ethical-pitch-btn');
-  if (pitchBtn) {
-    pitchBtn.addEventListener('click', async () => {
-      const jb = buildMorningJarvisBrief(account, state, profileCache);
-      const rc = jb.rateCard || {};
-      const pitch = `Hi [Brand Team], I genuinely use [Product] and would love to partner on an authentic Reel + Story sequence. My account (${account.name || 'Creator'}) holds a ${rc.engagementRate ?? 3.5}% ER across ${(rc.followers || 0).toLocaleString()} followers with an organic Audience Authenticity focus (always disclosed with #ad). Happy to share my Media Kit & concept — best, ${account.name || 'Creator'}`;
-      try {
-        await navigator.clipboard.writeText(pitch);
-        setBanner('success', 'Copied honest brand-deal pitch to clipboard.');
-        render();
-      } catch {}
-    });
-  }
 
   document.querySelectorAll('.pa-dismiss-tip-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1358,6 +1266,62 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     });
   });
 
+  document.querySelectorAll('.pa-swipe-hook-select').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      const idx = Number(sel.dataset.idx);
+      if (!Array.isArray(state.swipeFile) || !state.swipeFile[idx]) return;
+      state.swipeFile[idx].hookType = sel.value;
+      await saveState(state);
+    });
+  });
+
+  document.querySelectorAll('.pa-swipe-remix-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.idx);
+      const item = (state.swipeFile || [])[idx];
+      if (!item) return;
+      const lp = ensureLaunchpad();
+      const niche = (lp.niche || '').trim() || 'your niche';
+      const core = (item.principle || item.hook || item.caption || 'this habit').trim().replace(/\s+/g, ' ').slice(0, 72);
+      const ht = item.hookType || '';
+      let hook;
+      if (ht === 'contrarian') {
+        hook = `Most people in ${niche} get this wrong: ${core}`;
+      } else if (ht === 'listicle') {
+        hook = `3 quick shifts for ${niche} (starting with this):`;
+      } else if (ht === 'story') {
+        hook = `I tried this in ${niche}—here is what changed:`;
+      } else if (ht === 'howto') {
+        hook = `How to fix ${core} in under 60 seconds:`;
+      } else {
+        hook = `What nobody tells you about ${niche}:`;
+      }
+      if (hook.length > 120) hook = `${hook.slice(0, 117).trim()}...`;
+      const existingTags = (lp.scriptDraft?.hashtags || '').trim();
+      const nicheSlug = niche.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const defaultTags = nicheSlug && nicheSlug !== 'yourniche'
+        ? `#${nicheSlug.slice(0, 20)} #reels #creator`
+        : '#reels #creator';
+      lp.scriptDraft = {
+        hook,
+        value: `1. Name the common mistake.
+2. Core shift: ${core}
+3. Show one real example from your week.`,
+        cta: 'Save this before your next post.',
+        hashtags: existingTags || defaultTags,
+      };
+      await saveState(state);
+      const label = ht ? `${ht.charAt(0).toUpperCase()}${ht.slice(1)}` : 'Swipe';
+      setBanner('success', `Remixed ${label} hook into your 30-Day Launchpad.`);
+      render();
+      const hookEl = document.getElementById('lp-hook-input');
+      if (hookEl) {
+        hookEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        hookEl.focus();
+      }
+    });
+  });
+
   document.querySelectorAll('.pa-swipe-del-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const idx = Number(btn.dataset.idx);
@@ -1369,188 +1333,3 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
   });
 }
 
-export function renderFood({ state, previewIntel, renderBanner }) {
-  const list = Array.isArray(state.foodBucketList) ? state.foodBucketList : [];
-  const rules = Array.isArray(state.dietaryRules) ? state.dietaryRules : [];
-  const cities = Array.from(new Set(list.map((s) => s.city).filter(Boolean)));
-  const activeCity = state._foodCityFilter || 'All';
-  const visible = activeCity === 'All' ? list : list.filter((s) => s.city === activeCity);
-  const crawl = buildFoodCrawlRoute(visible, activeCity === 'All' ? (visible[0]?.city || '') : activeCity);
-
-  return `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">🍽 City Food Bucket List &amp; Nutrition Intel</h1>
-        <p class="page-subtitle">Save dishes from Instagram posts, check ₹ prices, calories, recipes, and launch multi-stop Food Crawl routes.</p>
-      </div>
-      ${crawl.stops.length > 0 ? `
-        <a href="${escapeHtml(sanitizeUrl(crawl.mapsRouteUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-          🗺 Launch ${crawl.stops.length}-Stop Crawl (Est. ₹${crawl.totalBudgetInr.toLocaleString()}) ↗
-        </a>
-      ` : ''}
-    </div>
-
-    ${renderBanner()}
-
-    <div class="card" style="margin-bottom:18px;">
-      <h3 style="margin-top:0;">🥗 Dietary Guardrail Profile</h3>
-      <p class="user-meta" style="margin-top:0;">Toggle your personal rules — every Instagram food post and saved dish is auto-badged 🟢 / 🟡 / 🔴.</p>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        ${DIETARY_RULES.map((r) => {
-          const active = rules.includes(r);
-          return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : ''} food-rule-toggle" data-rule="${escapeHtml(r)}">${active ? '✓ ' : ''}${escapeHtml(r)}</button>`;
-        }).join('')}
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:18px;">
-      <h3 style="margin-top:0;">🔎 Instant Dish, Price, Calorie &amp; Recipe Analyzer</h3>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-        <input id="food-query-input" type="text" class="input" style="flex:2; min-width:220px;" placeholder="e.g. Devilled Crab @ Mocambo" value="${escapeHtml(previewIntel?.rawQuery || '')}">
-        <input id="food-city-input" type="text" class="input" style="flex:1; min-width:140px;" placeholder="City (e.g. Kolkata)" value="${escapeHtml(previewIntel?.city || 'Kolkata')}">
-        <button id="food-analyze-btn" type="button" class="btn btn-primary">Analyze Dish</button>
-      </div>
-      ${previewIntel ? `
-        <div class="alert alert-info" style="margin-bottom:10px;">
-          <strong>${escapeHtml(previewIntel.dish)}</strong> @ <strong>${escapeHtml(previewIntel.venue)}</strong> (${escapeHtml(previewIntel.city)})
-          · <span class="policy-pill">${escapeHtml(previewIntel.guardrail.badge)}</span>
-          <div style="margin-top:6px;">
-            💰 <strong>${escapeHtml(previewIntel.priceRange)}</strong> (For Two: ${escapeHtml(previewIntel.costForTwo)})
-            · 🔥 <strong>${previewIntel.kcal} kcal</strong> (P ${previewIntel.macros.protein}g · C ${previewIntel.macros.carbs}g · F ${previewIntel.macros.fat}g)
-            · 🚶 ${previewIntel.walkMinutes} min walk
-            ${previewIntel.allergens.length ? ` · ⚠ Allergens: ${escapeHtml(previewIntel.allergens.join(', '))}` : ''}
-          </div>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-          <button id="food-save-preview-btn" type="button" class="btn btn-sm btn-primary">🔖 Save to Bucket List</button>
-          <button id="food-copy-grocery-btn" type="button" class="btn btn-sm">📋 Copy Grocery List</button>
-          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">📍 Maps ↗</a>
-          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.zomatoUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">🍽 Zomato ↗</a>
-          <a href="${escapeHtml(sanitizeUrl(previewIntel.links.swiggyUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">🛵 Swiggy ↗</a>
-        </div>
-        <div class="user-meta"><strong>Healthy Swap:</strong> ${escapeHtml(previewIntel.swap)}</div>
-        <ol style="margin:8px 0 0; padding-left:18px; font-size:12px; color:var(--text-muted);">
-          ${previewIntel.steps.map((st) => `<li>${escapeHtml(st)}</li>`).join('')}
-        </ol>
-      ` : ''}
-    </div>
-
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">📍 Saved Food Spots (${visible.length})</h3>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm ${activeCity === 'All' ? 'btn-primary' : ''} food-city-filter" data-city="All">All (${list.length})</button>
-          ${cities.map((c) => `<button type="button" class="btn btn-sm ${activeCity === c ? 'btn-primary' : ''} food-city-filter" data-city="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
-        </div>
-      </div>
-      ${visible.length === 0 ? '<p class="user-meta">No saved food spots yet. Click <strong>🍽 Food</strong> on any Instagram post or analyze a dish above!</p>' : `
-        <div class="user-list">
-          ${visible.map((s, idx) => {
-            const liveCheck = estimateFoodIntel({ ...s, dietaryRules: rules });
-            return `
-              <div class="user-row" style="align-items:flex-start;">
-                <div style="min-width:0; flex:1;">
-                  <div class="username">${escapeHtml(s.dish)} @ ${escapeHtml(s.venue)} <span class="policy-pill" style="margin-left:6px;">${escapeHtml(s.city || 'City')}</span> <span class="policy-pill" style="margin-left:4px;">${escapeHtml(liveCheck.guardrail.badge)}</span></div>
-                  <div class="user-meta">${escapeHtml(s.priceRange || liveCheck.priceRange)} · ${s.kcal || liveCheck.kcal} kcal · P ${liveCheck.macros.protein}g / C ${liveCheck.macros.carbs}g / F ${liveCheck.macros.fat}g</div>
-                </div>
-                <div class="user-actions">
-                  <a href="${escapeHtml(sanitizeUrl(liveCheck.links.mapsUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Maps ↗</a>
-                  <button type="button" class="btn btn-sm btn-danger food-del-btn" data-id="${escapeHtml(s.id || String(idx))}">×</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `}
-    </div>
-  `;
-}
-
-export function attachFoodListeners({ state, saveState, setBanner, render, onPreviewUpdate }) {
-  document.querySelectorAll('.food-rule-toggle').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const rule = btn.dataset.rule;
-      state.dietaryRules = Array.isArray(state.dietaryRules) ? state.dietaryRules : [];
-      if (state.dietaryRules.includes(rule)) {
-        state.dietaryRules = state.dietaryRules.filter((r) => r !== rule);
-      } else {
-        state.dietaryRules.push(rule);
-      }
-      await saveState(state);
-      render();
-    });
-  });
-
-  document.querySelectorAll('.food-city-filter').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state._foodCityFilter = btn.dataset.city || 'All';
-      render();
-    });
-  });
-
-  const analyzeBtn = document.getElementById('food-analyze-btn');
-  const queryInput = document.getElementById('food-query-input');
-  const cityInput = document.getElementById('food-city-input');
-  if (analyzeBtn && queryInput) {
-    analyzeBtn.addEventListener('click', () => {
-      const rawQuery = queryInput.value.trim();
-      const city = (cityInput?.value || 'Kolkata').trim();
-      if (!rawQuery) return;
-      const parsed = parseFoodPostContext({ dishOverride: rawQuery, location: city });
-      const intel = estimateFoodIntel({
-        dish: parsed.dish,
-        venue: parsed.venue || rawQuery,
-        city: parsed.city,
-        dietaryRules: state.dietaryRules || [],
-      });
-      onPreviewUpdate({ ...intel, rawQuery });
-      render();
-    });
-  }
-
-  const savePreviewBtn = document.getElementById('food-save-preview-btn');
-  if (savePreviewBtn) {
-    savePreviewBtn.addEventListener('click', async () => {
-      const intel = onPreviewUpdate();
-      if (!intel) return;
-      state.foodBucketList = Array.isArray(state.foodBucketList) ? state.foodBucketList : [];
-      state.foodBucketList.unshift({
-        id: `food_${Date.now()}`,
-        dish: intel.dish,
-        venue: intel.venue,
-        city: intel.city,
-        priceRange: intel.priceRange,
-        priceMid: intel.priceMid,
-        kcal: intel.kcal,
-        savedAt: Date.now(),
-      });
-      await saveState(state);
-      setBanner('success', `Saved ${intel.dish} @ ${intel.venue} to your ${intel.city} Food Bucket List!`);
-      render();
-    });
-  }
-
-  const copyGroceryBtn = document.getElementById('food-copy-grocery-btn');
-  if (copyGroceryBtn) {
-    copyGroceryBtn.addEventListener('click', async () => {
-      const intel = onPreviewUpdate();
-      if (!intel) return;
-      try {
-        await navigator.clipboard.writeText(`${intel.dish} Grocery List:\n- ${intel.groceries.join('\n- ')}`);
-        setBanner('success', 'Copied grocery list to clipboard!');
-      } catch {
-        setBanner('error', 'Clipboard permission denied.');
-      }
-      render();
-    });
-  }
-
-  document.querySelectorAll('.food-del-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.id;
-      state.foodBucketList = (state.foodBucketList || []).filter((s, idx) => (s.id || String(idx)) !== id);
-      await saveState(state);
-      render();
-    });
-  });
-}

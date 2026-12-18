@@ -826,3 +826,386 @@ export function computeTimelineChurnStats(snapshots = [], now = Date.now()) {
   };
 }
 
+export function computeMutualDragBreakdown(username, ctx = {}, now = Date.now()) {
+  const account = ctx.account || {};
+  const tagsMap = account.tags || {};
+  const tag = tagsMap[username] || '';
+  const wl = Array.isArray(account.whitelist) ? account.whitelist : [];
+  const safeKws = (Array.isArray(account.safeKeywords) ? account.safeKeywords : [])
+    .map((k) => String(k || '').trim().toLowerCase())
+    .filter(Boolean);
+  const unameLow = String(username || '').toLowerCase();
+
+  const isShielded = wl.includes(username)
+    || tag === 'Inner Circle'
+    || tag === 'Keep'
+    || tag === 'Social Obligation'
+    || safeKws.some((k) => unameLow.includes(k));
+
+  if (isShielded) {
+    return { score: 0, reasons: [], severePr: false, isZeroContext30d: false, shielded: true };
+  }
+
+  const hist = (ctx.profileHistory || account.profileHistory || {})[username] || {};
+  const prSet = ctx.prSet instanceof Set ? ctx.prSet : new Set();
+  const engagedSet = ctx.engagedSet instanceof Set ? ctx.engagedSet : new Set();
+  const hasDm = Boolean(account.lastDmAt?.[username] || account.lastInteractionAt?.[username]);
+  const hasReason = Boolean(account.followReasons?.[username]);
+  const hasContext = hasDm || hasReason;
+  const fAt = Number(account.followedAt?.[username]) || 0;
+  const isOlder30d = fAt > 0
+    ? (now - fAt >= 30 * 86400000)
+    : (Number(ctx.userTimestamp) > 0 ? (now - Number(ctx.userTimestamp) * 1000 >= 30 * 86400000) : false);
+
+  let score = 0;
+  const reasons = [];
+  const severePr = Boolean(prSet.has(username) || hist.isPrRisk);
+
+  if (severePr) {
+    score += 40;
+    reasons.push('PR Risk');
+  }
+  if (hist.unavailable) {
+    score += 35;
+    reasons.push('Gone / Renamed');
+  }
+  if (!hasContext) {
+    score += 20;
+    reasons.push('No context');
+  }
+  if (hist.hasMutuals === false) {
+    score += 15;
+    reasons.push('0 mutuals');
+  }
+  if (account.offHoursFollows?.[username]) {
+    score += 15;
+    reasons.push('Off-hours');
+  }
+  if (!engagedSet.has(username)) {
+    score += 10;
+    reasons.push('0 likes');
+  }
+  const isZeroContext30d = !hasContext && !engagedSet.has(username) && isOlder30d;
+  if (isZeroContext30d) {
+    score += 10;
+    reasons.push('30d+ silent');
+  }
+
+  return {
+    score: Math.min(100, score),
+    reasons,
+    severePr,
+    isZeroContext30d,
+    shielded: false,
+  };
+}
+
+export function computeMutualDragScore(username, ctx = {}, now = Date.now()) {
+  return computeMutualDragBreakdown(username, ctx, now).score;
+}
+
+export const DATING_INTENT_TAGS = ['Dating', 'Serious', 'Casual', 'Friend First', 'Not a Match', 'Vibe'];
+export const CONNECTION_SOURCES = ['IG', 'Mutual', 'IRL', 'Hinge', 'Bumble', 'Other'];
+
+export function getIsoWeekKey(now = Date.now()) {
+  const d = new Date(now);
+  const target = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((target - yearStart) / 86400000) + 1) / 7);
+  return `${target.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function generateContextOpener(username, account = {}, profileHistory = {}) {
+  const reason = String(account?.followReasons?.[username] || '').trim();
+  const note = String(account?.notes?.[username] || '').trim();
+  const hasMutuals = profileHistory?.[username]?.hasMutuals === true;
+  if (note) {
+    return `Hey — I remembered "${note.slice(0, 60)}" and wanted to ask how that's been going lately?`;
+  }
+  if (reason) {
+    return `Hey — since we connected around ${reason.slice(0, 60)}, what's something good you've been into lately?`;
+  }
+  if (hasMutuals) {
+    return `Hey — looks like we share a few mutuals! Always good to actually say hi instead of just scrolling past. What keeps you busy these days?`;
+  }
+  return `Hey — I'm trying to actually talk to interesting people here instead of just lurking. What's the highlight of your week so far?`;
+}
+
+export function computeConnectionsSummary(account = {}, current = null, profileHistory = {}, now = Date.now()) {
+  const tagsMap = account.tags || {};
+  const dg = account.datingGuard || {};
+  const logs = dg.logs || {};
+  const weekKey = getIsoWeekKey(now);
+  const activeIntentSet = new Set(['Dating', 'Serious', 'Casual', 'Friend First', 'Vibe']);
+  const excludeTags = new Set(['Not a Match', 'Unfollow', 'Social Obligation', 'PR Risk']);
+  const prFlags = account.prFlags || {};
+  const doneSet = new Set(account.doneUnfollowed || []);
+
+  const mutualSet = new Set();
+  const followerSet = new Set((current?.followers || []).map((u) => u.username));
+  for (const u of (current?.following || [])) {
+    if (followerSet.has(u.username)) mutualSet.add(u.username);
+  }
+
+  const buildTrustStrip = (uname) => {
+    const hist = profileHistory[uname] || {};
+    const src = String(logs[uname]?.source || '').trim();
+    const parts = [];
+    if (src) parts.push(`Source: ${src}`);
+    if (hist.hasMutuals === true) parts.push('Shared mutuals');
+    if (account.followReasons?.[uname]) parts.push(`Met: ${String(account.followReasons[uname]).slice(0, 28)}`);
+    if (hist.isPrRisk || prFlags[uname]) parts.push('⚠ PR Flag');
+    else parts.push('Clean PR');
+    if (mutualSet.has(uname)) parts.push('Mutual');
+    return parts;
+  };
+
+  const candidates = new Set();
+  for (const [uname, tag] of Object.entries(tagsMap)) {
+    if (activeIntentSet.has(tag) && !doneSet.has(uname)) candidates.add(uname);
+  }
+  for (const uname of mutualSet) {
+    if (!doneSet.has(uname) && !excludeTags.has(tagsMap[uname] || '')) candidates.add(uname);
+  }
+
+  const scored = Array.from(candidates)
+    .filter((uname) => !excludeTags.has(tagsMap[uname] || '') && !profileHistory[uname]?.unavailable && !prFlags[uname] && !profileHistory[uname]?.isPrRisk)
+    .map((uname) => {
+      const tag = tagsMap[uname] || '';
+      const hist = profileHistory[uname] || {};
+      const log = logs[uname] || {};
+      let score = 0;
+      if (activeIntentSet.has(tag)) score += 40;
+      if (hist.hasMutuals === true) score += 20;
+      if (account.followReasons?.[uname]) score += 15;
+      if (account.notes?.[uname]) score += 15;
+      if (!log.metIrlAt) score += 5;
+      if (mutualSet.has(uname)) score += 10;
+      return {
+        username: uname,
+        tag,
+        score,
+        trustStrip: buildTrustStrip(uname),
+        metIrlAt: log.metIrlAt || null,
+        note: account.notes?.[uname] || '',
+        keptPlans: Number(log.keptPlans) || 0,
+        flakedPlans: Number(log.flakedPlans) || 0,
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.username.localeCompare(b.username));
+
+  const savedPick = Array.isArray(dg.weeklyPicks?.[weekKey]) ? dg.weeklyPicks[weekKey] : null;
+  let weekly3;
+  if (savedPick && savedPick.length > 0) {
+    weekly3 = savedPick.slice(0, 3).map((uname) => {
+      const found = scored.find((s) => s.username === uname);
+      if (found) return found;
+      const log = logs[uname] || {};
+      return {
+        username: uname,
+        tag: tagsMap[uname] || '',
+        score: 0,
+        trustStrip: buildTrustStrip(uname),
+        metIrlAt: log.metIrlAt || null,
+        note: account.notes?.[uname] || '',
+        keptPlans: Number(log.keptPlans) || 0,
+        flakedPlans: Number(log.flakedPlans) || 0,
+      };
+    });
+  } else {
+    weekly3 = scored.slice(0, 3);
+  }
+
+  const chatClocks = [];
+  const lowReciprocity = [];
+  const allTracked = new Set([...Object.keys(logs), ...Object.entries(tagsMap).filter(([, t]) => activeIntentSet.has(t)).map(([u]) => u)]);
+
+  for (const uname of allTracked) {
+    if (doneSet.has(uname) || tagsMap[uname] === 'Not a Match' || tagsMap[uname] === 'Social Obligation') continue;
+    const log = logs[uname] || {};
+    const firstDmAt = Number(log.firstDmAt || account.lastDmAt?.[uname]) || 0;
+    const lastDmAt = Number(log.lastDmAt || account.lastDmAt?.[uname]) || 0;
+    const initYou = Number(log.initiatedYou) || 0;
+    const initThem = Number(log.initiatedThem) || 0;
+
+    if (activeIntentSet.has(tagsMap[uname] || '') && firstDmAt > 0 && !log.metIrlAt) {
+      const daysSinceStart = Math.max(0, Math.floor((now - firstDmAt) / 86400000));
+      let stage = 'warm';
+      let hint = 'Keep it light & specific.';
+      if (daysSinceStart >= 7) {
+        stage = 'decide';
+        hint = 'Day 7+: Ask to meet IRL or send a kind exit.';
+      } else if (daysSinceStart >= 4) {
+        stage = 'nudge';
+        hint = 'Good vibe — move toward a coffee/walk ask.';
+      }
+      chatClocks.push({
+        username: uname,
+        tag: tagsMap[uname] || '',
+        daysSinceStart,
+        stage,
+        hint,
+        initYou,
+        initThem,
+        lastInitiator: log.lastInitiator || '',
+      });
+    }
+
+    const daysSinceLast = lastDmAt > 0 ? Math.floor((now - lastDmAt) / 86400000) : 0;
+    if ((initYou >= 3 && initThem === 0) || (log.lastInitiator === 'you' && initYou >= 2 && daysSinceLast >= 10 && !log.metIrlAt)) {
+      lowReciprocity.push({
+        username: uname,
+        tag: tagsMap[uname] || '',
+        initYou,
+        initThem,
+        daysSinceLast,
+      });
+    }
+  }
+
+  chatClocks.sort((a, b) => b.daysSinceStart - a.daysSinceStart);
+  lowReciprocity.sort((a, b) => b.initYou - a.initYou || b.daysSinceLast - a.daysSinceLast);
+
+  const startedLogs = Object.values(logs).filter((l) => l && Number(l.firstDmAt) > 0);
+  const metLogs = startedLogs.filter((l) => Number(l.metIrlAt) > 0);
+  const dmToIrlPct = startedLogs.length > 0 ? Math.round((metLogs.length / startedLogs.length) * 100) : null;
+  const durations = metLogs
+    .map((l) => Math.max(0, Math.round((Number(l.metIrlAt) - Number(l.firstDmAt)) / 86400000)))
+    .sort((a, b) => a - b);
+  const medianDaysToCoffee = durations.length > 0 ? durations[Math.floor(durations.length / 2)] : null;
+  const cleanExits = Object.values(logs).filter((l) => l && Number(l.exitedAt) > 0).length;
+
+  const clarityChecks = [];
+  for (const [uname, log] of Object.entries(logs)) {
+    if (!log || !Number(log.metIrlAt) || Number(log.clarityDoneAt) || Number(log.exitedAt)) continue;
+    if (doneSet.has(uname) || tagsMap[uname] === 'Not a Match') continue;
+    const daysSinceMet = Math.floor((now - Number(log.metIrlAt)) / 86400000);
+    if (daysSinceMet >= 21) {
+      clarityChecks.push({
+        username: uname,
+        daysSinceMet,
+        keptPlans: Number(log.keptPlans) || 0,
+        flakedPlans: Number(log.flakedPlans) || 0,
+      });
+    }
+  }
+  clarityChecks.sort((a, b) => b.daysSinceMet - a.daysSinceMet);
+
+  const lessons = (Array.isArray(dg.lessons) ? dg.lessons : []).slice(0, 3);
+
+  return {
+    weekKey,
+    weekly3,
+    chatClocks,
+    lowReciprocity,
+    clarityChecks,
+    lessons,
+    scorecard: {
+      openLoops: chatClocks.length,
+      dmToIrlPct,
+      medianDaysToCoffee,
+      cleanExits,
+    },
+  };
+}
+
+export const STORY_ARCS = [
+  { key: 'problem_payoff', label: 'Problem → Messy Middle → Payoff', hook: 'Most people quit right before this part:' },
+  { key: 'before_rule', label: 'Before → Turning Point → Rule', hook: 'One moment changed how I do this forever:' },
+  { key: 'mistake_fix', label: '1 Mistake → Cost → Fix', hook: 'This mistake cost me time (and how I fixed it):' },
+  { key: 'day_build', label: 'Day X of Building Y', hook: 'Today looked boring until this happened:' },
+];
+
+export const CREATIVE_SPARKS = [
+  'Show the tool, desk, or messy sketch you used — not the finished result.',
+  'Tell a 3-slide story with zero face selfies — only hands, notes, or moments.',
+  'Document one failure or roadblock from today in under 40 honest words.',
+  'Ask one person building something real what they struggled with this week.',
+  'Share the exact number behind one small win (minutes, reps, ₹, or lessons).',
+  'Turn a question someone asked you in DMs into a crisp 3-line story.',
+  'Compare what you thought would work vs. what actually worked in real life.',
+];
+
+const FLAT_FILLER_PATTERNS = [
+  { re: /\bgood vibes\b/i, label: 'good vibes' },
+  { re: /\b(grateful|blessed|blessing)\b/i, label: 'grateful/blessed' },
+  { re: /\blink in bio\b/i, label: 'link in bio' },
+  { re: /\b(new post|dump|vibes)\b/i, label: 'generic label' },
+  { re: /\blife lately\b/i, label: 'life lately' },
+  { re: /\bhustle\b/i, label: 'hustle cliché' },
+];
+
+export function lintCaptionForStory(text = '') {
+  const str = String(text || '').trim();
+  if (!str) return { score: 0, flatFlags: [], missing: ['Start with a draft caption to check story tension.'], ok: false };
+  const flatFlags = FLAT_FILLER_PATTERNS.filter((p) => p.re.test(str)).map((p) => p.label);
+  const missing = [];
+  if (!/\d/.test(str)) missing.push('Add 1 concrete number (time, ₹, count, or days)');
+  if (!/\b(but|until|instead|however|mistake|failed|broke|stopped|changed|realized|cost|learned)\b/i.test(str)) {
+    missing.push('Add tension or a turning point (but, until, mistake, changed…)');
+  }
+  if (str.split(/\s+/).length < 12) missing.push('Too short for a story — add 1 sensory or real-world detail');
+  const score = Math.max(10, Math.min(100, 100 - flatFlags.length * 18 - missing.length * 22));
+  return { score, flatFlags, missing, ok: flatFlags.length === 0 && missing.length === 0 };
+}
+
+export function buildStoryBlueprint({ arc = 'problem_payoff', topic = '', detail = '', payoff = '' } = {}) {
+  const meta = STORY_ARCS.find((a) => a.key === arc) || STORY_ARCS[0];
+  const t = String(topic || '').trim() || '[what you were trying to do]';
+  const d = String(detail || '').trim() || '[the messy middle / obstacle / exact moment]';
+  const p = String(payoff || '').trim() || '[what changed / rule someone can steal]';
+  return `${meta.hook}\n\n1. Setup: ${t}\n2. Turning point: ${d}\n3. Takeaway: ${p}\n\nWhat would you have done differently?`;
+}
+
+export function computeStoryEngineSummary(state = {}, account = {}, now = Date.now()) {
+  const se = state?.storyEngine || {};
+  const quests = se.dailyQuests && typeof se.dailyQuests === 'object' ? se.dailyQuests : {};
+  const todayKey = getLocalDateKey(now);
+  const todayQuest = { build: false, story: false, earn: false, shipNote: '', ...(quests[todayKey] || {}) };
+
+  const days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const key = getLocalDateKey(now - i * 86400000);
+    const q = quests[key] || {};
+    const count = (q.build ? 1 : 0) + (q.story ? 1 : 0) + (q.earn ? 1 : 0);
+    days.push({ key, count, active: count > 0 });
+  }
+
+  let streak = 0;
+  const startOffset = todayQuest.build || todayQuest.story || todayQuest.earn ? 0 : 1;
+  for (let i = startOffset; i < 60; i += 1) {
+    const q = quests[getLocalDateKey(now - i * 86400000)] || {};
+    if (q.build || q.story || q.earn) streak += 1;
+    else break;
+  }
+
+  const dayOfYear = Math.floor((now - new Date(new Date(now).getFullYear(), 0, 0).getTime()) / 86400000);
+  const spark = CREATIVE_SPARKS[Math.abs(dayOfYear) % CREATIVE_SPARKS.length];
+
+  const leads = Array.isArray(se.earnLeads) ? se.earnLeads : [];
+  const totalEarnedInr = leads.filter((l) => l.stage === 'Paid').reduce((s, l) => s + (Number(l.amountInr) || 0), 0);
+  const openLeads = leads.filter((l) => l.stage !== 'Paid').length;
+
+  const vault = Array.isArray(se.storyVault) ? se.storyVault : [];
+  const inspiresCount = Object.values(account?.tags || {}).filter((t) => t === 'Inspires Craft').length;
+
+  return {
+    todayKey,
+    todayQuest,
+    days,
+    streak,
+    spark,
+    leads: leads.slice(0, 8),
+    totalEarnedInr,
+    openLeads,
+    vaultCount: vault.length,
+    vault,
+    inspiresCount,
+    lastArc: typeof se.lastArc === 'string' ? se.lastArc : 'problem_payoff',
+  };
+}
+
+
+

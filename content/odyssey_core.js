@@ -649,35 +649,35 @@
 
   const LIFE_HABIT_PRESETS = {
     everyday: [
-      ['move', '🚶 20m Walk / Stretch'],
-      ['water', '💧 2.5L Water'],
-      ['connect', '💬 Message 1 Real Friend'],
-      ['sunset', '🌙 Screen Off 10 PM'],
+      ['move', '20m Walk / Stretch'],
+      ['water', '2.5L Water'],
+      ['connect', 'Message 1 Real Friend'],
+      ['sunset', 'Screen Off 10 PM'],
     ],
     creator: [
-      ['workout', '🏋️ Workout + 8k–10k steps'],
-      ['nutrition', '🥩 High protein + 3L water'],
-      ['skincare', '🧴 AM SPF 50 + PM skincare'],
-      ['sleep', '😴 7.5h+ sleep · 45m offline AM'],
-      ['create', '🎬 Ship 1 Reel / Carousel + reply 60m'],
+      ['workout', 'Workout + 8k–10k steps'],
+      ['nutrition', 'High protein + 3L water'],
+      ['skincare', 'AM SPF 50 + PM skincare'],
+      ['sleep', '7.5h+ sleep · 45m offline AM'],
+      ['create', 'Ship 1 Reel / Carousel + reply 60m'],
     ],
     student: [
-      ['focus', '📚 2x 50m Deep Study Blocks'],
-      ['recall', '🧠 Active Recall / Anki Review'],
-      ['move', '🏋️ 30m Exercise + Walk'],
-      ['sleep', '😴 7.5h+ Sleep · Zero Midnight Scroll'],
+      ['focus', '2x 50m Deep Study Blocks'],
+      ['recall', 'Active Recall / Anki Review'],
+      ['move', '30m Exercise + Walk'],
+      ['sleep', '7.5h+ Sleep · Zero Midnight Scroll'],
     ],
     armor: [
-      ['prune', '✂️ Cut 3 Zero-Context Mutuals'],
-      ['vault', '🛡 Weekly .igvault Backup'],
-      ['create', '⚡ Log 1 Real-World Win'],
-      ['sunset', '🌙 Digital Sunset < 10 PM'],
+      ['prune', 'Cut 3 Zero-Context Mutuals'],
+      ['vault', 'Weekly .igvault Backup'],
+      ['create', 'Log 1 Real-World Win'],
+      ['sunset', 'Digital Sunset < 10 PM'],
     ],
   };
 
   const ONBOARDING_MODES = {
     calm: {
-      label: '🧘 Everyday Calm',
+      label: 'Everyday Calm',
       desc: 'Hide Suggested posts, Ads & Reels. Keep only real friends.',
       lifePreset: 'everyday',
       uiDensity: 'balanced',
@@ -685,7 +685,7 @@
       offNicheFilter: true,
     },
     creator: {
-      label: '🎨 Creator & Photographer',
+      label: 'Creator & Photographer',
       desc: 'Hook & Reach Studio, 4:5/3:4 safe-crop, and Deal Calculator.',
       lifePreset: 'creator',
       uiDensity: 'warroom',
@@ -693,7 +693,7 @@
       offNicheFilter: false,
     },
     student: {
-      label: '📚 Student & Deep-Work',
+      label: 'Student & Deep-Work',
       desc: 'Lock Reels & Explore, enable Prahar Raga focus, track study wins.',
       lifePreset: 'student',
       uiDensity: 'balanced',
@@ -701,7 +701,7 @@
       offNicheFilter: true,
     },
     armor: {
-      label: '🛡 Privacy & Account Armor',
+      label: 'Privacy & Account Armor',
       desc: 'Zero-Context Mutual cleanup, DM Scam Shield & .igvault backups.',
       lifePreset: 'armor',
       uiDensity: 'balanced',
@@ -759,8 +759,8 @@
     const mid = Math.floor(scores.length / 2);
     const baseline = scores.length % 2 === 0 ? Math.round((scores[mid - 1] + scores[mid]) / 2) : scores[mid];
     const ratio = Number((curScore / Math.max(1, baseline)).toFixed(2));
-    if (ratio >= 1.5) return { status: 'SURGE', ratio, baseline, summary: `🚀 ${ratio}x above 30d median (${baseline})` };
-    if (ratio <= 0.45) return { status: 'THROTTLED', ratio, baseline, summary: `⚠ ${ratio}x of median (${baseline}) — possible non-follower throttle` };
+    if (ratio >= 1.5) return { status: 'SURGE', ratio, baseline, summary: `${ratio}x above 30d median (${baseline})` };
+    if (ratio <= 0.45) return { status: 'THROTTLED', ratio, baseline, summary: `${ratio}x of median (${baseline}) — possible non-follower throttle` };
     return { status: 'NORMAL', ratio, baseline, summary: `✓ Normal variance (${ratio}x of ${baseline} median)` };
   }
 

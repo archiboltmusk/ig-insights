@@ -54,7 +54,7 @@ test('buildCreatorMediaKitHtml renders creator stats, rate card, and escaped par
   assert.match(html, /Notion &amp; Co/);
 });
 
-test('renderPa includes Best-Life & Creator Operating System habits and playbooks', () => {
+test('renderPa includes Action Center focus guard, PR flags, and analytics cards', () => {
   const html = renderPa({
     account: {
       id: 'default',
@@ -63,18 +63,13 @@ test('renderPa includes Best-Life & Creator Operating System habits and playbook
       whitelist: [],
       tags: {},
       deals: [],
-      swipeVault: [{ handle: 'nike', hook: '3 mistakes every runner makes', audio: 'Original Audio' }],
     },
     state: { accounts: [], paPrefs: {}, jarvisPrefs: {} },
     profileCache: {},
     renderBanner: () => '',
   });
-  assert.match(html, /Best-Life &amp; Creator Operating System/);
-  assert.match(html, /Follow-Back Predictor/);
-  assert.match(html, /Winning Content Cadence/);
-  assert.match(html, /Copy Honest Brand-Deal Pitch/);
-  assert.match(html, /Audio &amp; Hook Swipe Vault/);
-  assert.match(html, /3 mistakes every runner makes/);
-  assert.match(html, /Influencer Growth Engine/);
-  assert.match(html, /Auto-Generated 7-Day Content Calendar/);
+  assert.match(html, /Action Center \(Main\)/);
+  assert.match(html, /Signal Firewall &amp; Focus Guard/);
+  assert.match(html, /PR Safety Flags/);
+  assert.match(html, /Pending Triage/);
 });

@@ -18,8 +18,8 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
         <p class="page-subtitle">Track sponsorships, deliverables, rates, and generate invoices locally.</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button id="export-media-kit-btn" class="btn" type="button">📄 Media Kit</button>
-        <button id="compare-shortlist-btn" class="btn" type="button">⚖️ Shortlist Compare</button>
+        <button id="export-media-kit-btn" class="btn" type="button">Media Kit</button>
+        <button id="compare-shortlist-btn" class="btn" type="button">Shortlist Compare</button>
         <button id="export-deals-csv-btn" class="btn" type="button">Export Deals CSV</button>
         <button id="add-deal-btn" class="btn btn-primary" type="button">+ Add Deal</button>
       </div>
@@ -43,7 +43,7 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
     </div>
 
     <div class="card" style="margin-bottom:16px;">
-      <strong style="font-size:13px;">📊 Campaign ROI &amp; CPM Calculator</strong>
+      <strong style="font-size:13px;">Campaign ROI &amp; CPM Calculator</strong>
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:8px;">
         <label class="user-meta">Spend ($)<input id="roi-spend" type="number" min="0" class="input" style="width:110px; display:block; margin-top:4px;" value="${pipelineValue || earnedValue || 250}"></label>
         <label class="user-meta">Views<input id="roi-views" type="number" min="0" class="input" style="width:120px; display:block; margin-top:4px;" value="25000"></label>
@@ -53,12 +53,12 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
     </div>
 
     <div class="card" style="margin-bottom:16px;">
-      <strong style="font-size:13px;">🎯 Nano / Micro UGC &amp; Gifted-to-Paid Pitch Pack</strong>
+      <strong style="font-size:13px;">Nano / Micro UGC &amp; Gifted-to-Paid Pitch Pack</strong>
       <p class="user-meta" style="margin:4px 0 10px;">Land deals at any follower count by pitching UGC video rights &amp; authentic testing instead of just shoutouts.</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="ugc">🎬 Copy UGC Rights Pitch</button>
-        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="gifted">🎁 Copy Gifted Collab Pitch</button>
-        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="upgrade">📈 Copy Gifted → Paid Upgrade</button>
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="ugc">Copy UGC Rights Pitch</button>
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="gifted">Copy Gifted Collab Pitch</button>
+        <button type="button" class="btn btn-sm deal-pitch-copy" data-kind="upgrade">Copy Gifted → Paid Upgrade</button>
       </div>
     </div>
 
@@ -79,13 +79,13 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
                 <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
                   ${['script', 'draft', 'live', 'invoice'].map((cp) => {
                     const done = Boolean(d.checkpoints?.[cp]);
-                    return `<button type="button" class="btn btn-sm deal-cp-btn${done ? ' btn-primary' : ''}" data-id="${escapeHtml(d.id)}" data-cp="${cp}" style="padding:2px 8px; font-size:11px;">${done ? '✓ ' : ''}${cp.charAt(0).toUpperCase() + cp.slice(1)}</button>`;
+                    return `<button type="button" class="btn btn-sm deal-cp-btn${done ? ' btn-primary' : ''}" data-id="${escapeHtml(d.id)}" data-cp="${cp}" style="padding:2px 8px; font-size:11px;">${done ? '' : ''}${cp.charAt(0).toUpperCase() + cp.slice(1)}</button>`;
                   }).join('')}
                 </div>
               </div>
               <div class="user-actions">
-                <button type="button" class="btn btn-sm deal-brief-btn" data-id="${escapeHtml(d.id)}" title="Copy creator brief">📋 Brief</button>
-                <button type="button" class="btn btn-sm deal-invoice-btn" data-id="${escapeHtml(d.id)}" title="Download print-ready HTML invoice">📄 Invoice</button>
+                <button type="button" class="btn btn-sm deal-brief-btn" data-id="${escapeHtml(d.id)}" title="Copy creator brief">Brief</button>
+                <button type="button" class="btn btn-sm deal-invoice-btn" data-id="${escapeHtml(d.id)}" title="Download print-ready HTML invoice">Invoice</button>
                 <select class="select btn-sm deal-status-select" data-id="${escapeHtml(d.id)}" aria-label="Deal status">
                   ${dealStatuses.map((st) => `<option value="${escapeHtml(st)}" ${d.status === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}
                 </select>
@@ -274,8 +274,8 @@ export function attachDealsListeners({ account, state, saveState, setBanner, ren
       const text = `Brand: ${deal.brand}${deal.handle ? ` (@${deal.handle})` : ''}\nDeliverable: ${deal.deliverable || 'Reel / Story'}\nRate: $${deal.rate || 0}\nDue: ${deal.dueDate || 'TBD'}\nStatus: ${deal.status}\nCheckpoints: ${cps}`;
       try {
         await navigator.clipboard.writeText(text);
-        btn.textContent = '✓ Copied';
-        setTimeout(() => { btn.textContent = '📋 Brief'; }, 1200);
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Brief'; }, 1200);
       } catch {}
     });
   });

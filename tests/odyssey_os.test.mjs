@@ -5,10 +5,8 @@ import { TRUTH_PERSONAS, stripJargon, deliverBrutalTruth, getDayOneChecklist } f
 import { evaluateSignalValue } from '../src/signal_firewall.js';
 import { normalizeState, sanitizeBackupState } from '../src/storage.js';
 import { applyStatePatch } from '../src/state_patch.js';
-import '../content/raga_engine.js';
 import '../content/odyssey_core.js';
 
-const ragaEngine = globalThis.__odysseyRaga;
 const odysseyCore = globalThis.__odysseyCore;
 
 test('stripJargon translates social metric jargon into plain human language', () => {
@@ -72,20 +70,6 @@ test('evaluateSignalValue respects allowlist, blocklist, and offline patterns', 
   assert.equal(clean.blocked, false);
 });
 
-test('Prahar Raga maps all 6 time-of-day windows and returns contextual wisdom', () => {
-  assert.equal(ragaEngine.getPraharRaga(5).id, 'bhairav');
-  assert.equal(ragaEngine.getPraharRaga(9).id, 'ahir_bhairav');
-  assert.equal(ragaEngine.getPraharRaga(14).id, 'bhimpalasi');
-  assert.equal(ragaEngine.getPraharRaga(17).id, 'yaman');
-  assert.equal(ragaEngine.getPraharRaga(21).id, 'darbari');
-  assert.equal(ragaEngine.getPraharRaga(1).id, 'malkauns');
-  assert.equal(ragaEngine.getPraharRaga(9, 'yaman').id, 'yaman');
-  assert.equal(ragaEngine.setRagaVolume(0.25), 0.25);
-  assert.equal(ragaEngine.getRagaState(9, 'yaman').raga.id, 'yaman');
-
-  const wisdom = ragaEngine.getContextualWisdom('vanity', 0);
-  assert.ok(wisdom.source && wisdom.line);
-});
 
 test('normalizeState and sanitizeBackupState handle odysseyPrefs and redact API keys', () => {
   const state = normalizeState({

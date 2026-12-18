@@ -57,8 +57,8 @@ html.ig-insights-mobile-frame main[role="main"] article {
   box-sizing: border-box !important;
 }
 
-html.ig-insights-mobile-frame nav,
-html.ig-insights-mobile-frame div[role="navigation"] {
+html.ig-insights-mobile-frame:not(.ig-insights-on-direct) nav,
+html.ig-insights-mobile-frame:not(.ig-insights-on-direct) div[role="navigation"] {
   display: none !important;
 }
 
@@ -574,9 +574,6 @@ main article[data-ig-insights-pr="1"]:hover img:not(header img):not([alt*="profi
 main article[data-ig-insights-pr="1"]:hover video {
   filter: none;
 }
-  filter: blur(16px);
-  transition: filter 0.16s ease;
-}
 
 html.ig-insights-hide-pr-feed main article[data-ig-insights-pr="1"] {
   max-height: 46px !important;
@@ -907,9 +904,9 @@ html.ig-insights-wide-feed main[role="main"] article {
 }
 
 /* Cinema / Theater Mode (C key) */
-html.ig-insights-cinema-mode nav,
-html.ig-insights-cinema-mode aside,
-html.ig-insights-cinema-mode div[role="complementary"] {
+html.ig-insights-cinema-mode:not(.ig-insights-on-direct) nav,
+html.ig-insights-cinema-mode:not(.ig-insights-on-direct) aside,
+html.ig-insights-cinema-mode:not(.ig-insights-on-direct) div[role="complementary"] {
   opacity: 0.12 !important;
   transition: opacity 0.2s ease;
 }
@@ -1346,8 +1343,8 @@ html.ig-insights-cinema-mode aside:hover {
 }
 
 /* Clean Screenshot Mode (hides IG left sidebar & bottom-right Messages launcher) */
-html.ig-insights-clean-view nav,
-html.ig-insights-clean-view div[role="navigation"],
+html.ig-insights-clean-view:not(.ig-insights-on-direct) nav,
+html.ig-insights-clean-view:not(.ig-insights-on-direct) div[role="navigation"],
 html.ig-insights-clean-view:not(.ig-insights-on-direct) div[aria-label*="Messages" i] {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -1394,6 +1391,89 @@ li:hover .ig-insights-modal-act,
 .ig-insights-modal-act.good,
 .ig-insights-modal-act.warn {
   opacity: 1;
+}
+
+/* In-Modal Cleanup Mode */
+.ig-insights-modal-cleanup-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 12px;
+  background: rgba(239, 68, 68, 0.09);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.28);
+  color: #f5f5f5;
+  font-size: 11px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.ig-insights-modal-cleanup-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+
+.ig-insights-modal-cleanup-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ig-insights-modal-cleanup-active .ig-insights-modal-row-safe {
+  opacity: 0.24;
+  filter: grayscale(0.65);
+  transition: opacity 0.15s ease;
+}
+
+.ig-insights-modal-cleanup-active .ig-insights-modal-row-safe:hover {
+  opacity: 0.72;
+}
+
+.ig-insights-modal-cleanup-active.ig-insights-modal-hide-safe .ig-insights-modal-row-safe {
+  display: none !important;
+}
+
+.ig-insights-modal-cleanup-active .ig-insights-modal-row-cut {
+  background: rgba(239, 68, 68, 0.08);
+  border-radius: 8px;
+}
+
+.ig-insights-modal-cleanup-active.ig-insights-modal-cuts-first .ig-insights-modal-row-cut {
+  order: -1;
+}
+
+.ig-insights-modal-quota-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 10px;
+  color: #a1a1aa;
+}
+
+.ig-insights-modal-quota-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.ig-insights-modal-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #30d158, #f59e0b);
+  transition: width 0.2s ease;
+}
+
+.ig-insights-cleanup-focus {
+  outline: 2px solid #f59e0b !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.28) !important;
 }
 
 /* Dim Not-Back Posts in Home Feed */
@@ -1533,7 +1613,7 @@ html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
 }
 
 /* ==========================================================================
-   Phase 4A: Apple Liquid Glass × Monochrome Tactical Stealth ("Batman OS")
+   Apple Standard Liquid Glass (macOS Tahoe / iOS 26)
    ========================================================================== */
 .ig-insights-profile-bar,
 .ig-insights-intel-card,
@@ -1543,22 +1623,57 @@ html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
 .ig-insights-sticky-bar,
 .ig-insights-hover-card,
 .ig-insights-toast,
-.ig-insights-modal-bar {
-  background: rgba(10, 12, 16, 0.74) !important;
-  backdrop-filter: blur(28px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(140%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 18px 48px rgba(0, 0, 0, 0.65) !important;
+.ig-insights-post-follow-pill,
+.ig-insights-celebration-pill,
+.ig-insights-modal-bar,
+.ig-insights-modal-filter-bar,
+.ig-insights-modal-cleanup-hud,
+.ig-insights-pill-btn,
+.ig-insights-video-bar,
+.ig-insights-lightbox-zoom-hud,
+.ig-insights-comment-bar,
+.ig-insights-dm-context {
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.72) 0%, rgba(16, 19, 26, 0.68) 100%) !important;
+  backdrop-filter: blur(28px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 48px rgba(0, 0, 0, 0.56) !important;
   color: #f5f5f7 !important;
+}
+
+.ig-insights-profile-bar {
+  border-radius: 999px !important;
+  padding: 2px 4px !important;
+}
+
+.ig-insights-intel-card,
+.ig-insights-drawer,
+.ig-insights-cmd-box,
+.ig-insights-guided-hud,
+.ig-insights-hover-card {
+  border-radius: 18px !important;
+}
+
+.ig-insights-seg-item,
+.ig-insights-intel-tab,
+.ig-insights-intel-chip,
+.ig-insights-drawer-tab,
+.ig-insights-modal-btn,
+.ig-insights-sticky-btn,
+.ig-insights-modal-pill {
+  border-radius: 999px !important;
+  transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 .ig-insights-seg-item.active,
 .ig-insights-intel-tab.active,
 .ig-insights-intel-chip.good,
 .ig-insights-drawer-tab.active,
-.ig-insights-seg-select.has-tag {
-  background: rgba(255, 255, 255, 0.16) !important;
-  border-color: rgba(255, 255, 255, 0.34) !important;
+.ig-insights-seg-select.has-tag,
+.ig-insights-sticky-btn.active {
+  background: rgba(10, 132, 255, 0.24) !important;
+  border-color: rgba(10, 132, 255, 0.52) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
   color: #ffffff !important;
 }
 
@@ -1566,29 +1681,51 @@ html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
 .ig-insights-intel-tab,
 .ig-insights-modal-btn,
 .ig-insights-sticky-btn {
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  color: #e4e4e7 !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  color: #f5f5f7 !important;
 }
 
 .ig-insights-intel-chip:hover,
 .ig-insights-intel-tab:hover,
 .ig-insights-modal-btn:hover,
-.ig-insights-sticky-btn:hover {
-  background: rgba(255, 255, 255, 0.14) !important;
+.ig-insights-sticky-btn:hover,
+.ig-insights-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.17) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
   color: #ffffff !important;
+}
+
+.ig-insights-modal-pill.good {
+  background: rgba(48, 209, 88, 0.18) !important;
+  border-color: rgba(48, 209, 88, 0.42) !important;
+  color: #6ee7b7 !important;
+}
+
+.ig-insights-modal-pill.warn,
+.ig-insights-modal-btn.warn:hover {
+  background: rgba(255, 69, 58, 0.2) !important;
+  border-color: rgba(255, 69, 58, 0.45) !important;
+  color: #fca5a5 !important;
 }
 
 .ig-insights-intel-verdict {
-  background: rgba(255, 255, 255, 0.05) !important;
-  border-left: 2px solid rgba(255, 255, 255, 0.45) !important;
+  background: rgba(10, 132, 255, 0.1) !important;
+  border-left: 3px solid #0a84ff !important;
+  border-radius: 10px !important;
   color: #f5f5f7 !important;
 }
 
+.ig-insights-intel-verdict.good {
+  background: rgba(48, 209, 88, 0.12) !important;
+  border-left-color: #30d158 !important;
+  color: #6ee7b7 !important;
+}
+
 .ig-insights-intel-verdict.warn {
-  border-left-color: rgba(255, 255, 255, 0.85) !important;
-  background: rgba(255, 255, 255, 0.09) !important;
-  color: #ffffff !important;
+  border-left-color: #ff453a !important;
+  background: rgba(255, 69, 58, 0.14) !important;
+  color: #fca5a5 !important;
 }
 
 /* Floating Monochrome Tactical Pill (Raga + Wisdom + Truth Mode) */
@@ -1600,14 +1737,14 @@ html.odyssey-zero-number-zen a[href*="/following/"]:hover span {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
-  padding: 3px 8px;
+  height: 32px;
+  padding: 3px 10px;
   border-radius: 9999px;
-  background: rgba(14, 15, 18, 0.78);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.76) 0%, rgba(16, 19, 26, 0.72) 100%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 12px 32px rgba(0, 0, 0, 0.5);
   color: #e4e4e7;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
   font-size: 11px;
@@ -1758,10 +1895,12 @@ a[data-odyssey-explore-filtered="1"] video {
   width: 420px;
   max-width: calc(100vw - 32px);
   padding: 24px;
-  border-radius: 20px;
-  background: rgba(18, 20, 26, 0.82);
+  border-radius: 22px;
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.8) 0%, rgba(16, 19, 26, 0.76) 100%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 24px 64px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 64px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1938,9 +2077,11 @@ a[data-odyssey-explore-filtered="1"] video {
   width: min(520px, 94vw);
   padding: 22px;
   border-radius: 22px;
-  background: rgba(16, 18, 24, 0.88);
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.84) 0%, rgba(16, 19, 26, 0.8) 100%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 28px 72px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 28px 72px rgba(0, 0, 0, 0.72);
   color: #f5f5f7;
   display: flex;
   flex-direction: column;
@@ -1975,14 +2116,14 @@ a[data-odyssey-explore-filtered="1"] video {
   justify-content: center;
   width: fit-content;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   margin: 0 auto 14px auto;
   border-radius: 9999px;
-  background: rgba(14, 15, 18, 0.78);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.76) 0%, rgba(16, 19, 26, 0.72) 100%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px rgba(0, 0, 0, 0.45);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
   font-size: 11.5px;
   color: #a1a1aa;
@@ -2025,12 +2166,12 @@ a[data-odyssey-explore-filtered="1"] video {
 .ig-insights-home-todo {
   margin-top: 14px;
   padding: 14px;
-  border-radius: 14px;
-  background: rgba(14, 15, 18, 0.78);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.76) 0%, rgba(16, 19, 26, 0.72) 100%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 12px 32px rgba(0, 0, 0, 0.45);
   color: #e4e4e7;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
   font-size: 12px;
@@ -2201,4 +2342,643 @@ body.odyssey-density-ghost .ig-insights-modal-pill {
 body.odyssey-density-ghost article:hover .ig-insights-modal-pill,
 body.odyssey-density-ghost a:hover .ig-insights-grid-badge {
   opacity: 1;
+}
+
+/* Post-Follow Liquid Glass Pill & Follow-Back Celebration Pill */
+.ig-insights-post-follow-pill,
+.ig-insights-celebration-pill {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%) translateY(14px);
+  z-index: 2147483644;
+  width: min(520px, calc(100vw - 28px));
+  padding: 11px 14px;
+  border-radius: 20px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+  font-size: 12px;
+  color: #f5f5f7;
+  opacity: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ig-insights-post-follow-pill.visible,
+.ig-insights-celebration-pill.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.ig-insights-pf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ig-insights-pf-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+  min-width: 0;
+}
+
+.ig-insights-pf-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ig-insights-pf-budget {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #d4d4d8;
+}
+
+.ig-insights-pf-budget.warn {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.ig-insights-pf-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #d4d4d8;
+  font-size: 11px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ig-insights-pf-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.ig-insights-pf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.ig-insights-pf-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #a1a1aa;
+  margin-right: 2px;
+}
+
+.ig-insights-pf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.ig-insights-pf-chip:hover {
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.ig-insights-pf-chip.active {
+  background: rgba(10, 132, 255, 0.26);
+  border-color: rgba(10, 132, 255, 0.56);
+  color: #ffffff;
+}
+
+.ig-insights-pf-chip.good {
+  background: rgba(48, 209, 88, 0.2);
+  border-color: rgba(48, 209, 88, 0.45);
+  color: #6ee7b7;
+}
+
+.ig-insights-pf-chip.warn {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.ig-insights-pf-hint {
+  font-size: 11px;
+  color: #a1a1aa;
+  line-height: 1.35;
+}
+
+/* ==========================================================================
+   Life Guard: Purpose Gate, Time-Cost Mirror, Create-First Lock & Exit Ramp
+   ========================================================================== */
+html.ig-life-dms-only a[href*="/explore/"],
+html.ig-life-dms-only a[href*="/reels/"],
+html.ig-life-late-night a[href*="/explore/"],
+html.ig-life-late-night a[href*="/reels/"] {
+  display: none !important;
+}
+
+html.ig-life-cap-reached:not(.ig-insights-on-direct) main {
+  filter: grayscale(100%) brightness(0.65) !important;
+  transition: filter 0.3s ease;
+}
+
+html.ig-life-late-night:not(.ig-insights-on-direct) main {
+  filter: grayscale(65%) brightness(0.72) !important;
+  transition: filter 0.3s ease;
+}
+
+.ig-life-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(8, 8, 10, 0.72);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+  color: #f5f5f7;
+}
+
+.ig-life-card {
+  width: min(352px, 92vw);
+  padding: 28px 24px 20px;
+  border-radius: 26px;
+  background: rgba(28, 28, 30, 0.78);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  text-align: center;
+}
+
+.ig-life-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ig-life-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+
+.ig-life-sub {
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(235, 235, 245, 0.6);
+}
+
+.ig-life-late {
+  font-size: 12px;
+  color: rgba(255, 214, 10, 0.9);
+  margin-top: -8px;
+}
+
+.ig-life-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ig-life-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.ig-life-btn {
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.14s ease, border-color 0.15s ease;
+}
+
+.ig-life-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ig-life-btn.primary {
+  background: #ffffff;
+  color: #000000;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.ig-life-btn.primary:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.ig-life-btn.danger {
+  background: transparent;
+  border-color: rgba(255, 69, 58, 0.35);
+  color: #ff6961;
+}
+
+.ig-life-link {
+  margin-top: -4px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: rgba(235, 235, 245, 0.45);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  align-self: center;
+  transition: color 0.15s ease;
+}
+
+.ig-life-link:hover {
+  color: #ff6961;
+}
+
+.ig-life-time-pill {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483641;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: linear-gradient(165deg, rgba(32, 36, 46, 0.82) 0%, rgba(16, 19, 26, 0.78) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 28px rgba(0, 0, 0, 0.52);
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ig-life-time-pill.warn {
+  border-color: rgba(255, 69, 58, 0.5);
+  color: #fecaca;
+}
+
+.ig-life-pill-action {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ig-life-pill-action:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Unified Apple Liquid Glass Polish (HUDs, Overlays & Floating Pills) */
+.ig-insights-guided-hud,
+.ig-life-card,
+.ig-life-time-pill,
+.ig-insights-toast {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif !important;
+  backdrop-filter: blur(28px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(150%) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.ig-life-btn,
+.ig-life-pill-action,
+.ig-insights-guided-hud button {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.ig-life-btn:active,
+.ig-life-pill-action:active,
+.ig-insights-guided-hud button:active {
+  transform: scale(0.96) !important;
+}
+
+.ig-life-btn.primary {
+  background: #f5f5f7 !important;
+  color: #0b0b0d !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Purpose Gate inline @username jump & adaptive light glass */
+.ig-life-jump-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.ig-life-jump-form[hidden] {
+  display: none !important;
+}
+
+.ig-life-jump-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 13px;
+  outline: none;
+}
+
+.ig-life-jump-input:focus {
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ig-life-overlay.is-light {
+  background: rgba(242, 242, 247, 0.72);
+  color: #1d1d1f;
+}
+
+.ig-life-overlay.is-light .ig-life-card {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.14) !important;
+}
+
+.ig-life-overlay.is-light .ig-life-title {
+  color: #1d1d1f;
+}
+
+.ig-life-overlay.is-light .ig-life-sub {
+  color: rgba(60, 60, 67, 0.68);
+}
+
+.ig-life-overlay.is-light .ig-life-btn {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #1d1d1f;
+}
+
+.ig-life-overlay.is-light .ig-life-btn:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.ig-life-overlay.is-light .ig-life-btn.primary {
+  background: #1d1d1f !important;
+  color: #ffffff !important;
+}
+
+.ig-life-overlay.is-light .ig-life-jump-input {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.12);
+  color: #1d1d1f;
+}
+
+.ig-life-overlay.is-light .ig-life-link {
+  color: rgba(60, 60, 67, 0.55);
+}
+
+/* Calm DM mode: fade time pill on /direct/ & hide while typing */
+html.ig-insights-on-direct .ig-life-time-pill {
+  opacity: 0.45;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+html.ig-insights-on-direct .ig-life-time-pill:hover {
+  opacity: 1;
+}
+
+html.ig-insights-on-direct:has([contenteditable="true"]:focus) .ig-life-time-pill,
+html.ig-insights-on-direct:has(textarea:focus) .ig-life-time-pill {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+}
+
+/* Fix DM overlaps: hide Odyssey bottom-left pill & top-right FAB on /direct/ */
+html.ig-insights-on-direct .odyssey-tactical-pill,
+html.ig-insights-on-direct .ig-insights-drawer-fab {
+  display: none !important;
+}
+
+/* Persona Message Helper Popover */
+.ig-dm-helper-pop {
+  position: fixed;
+  top: 108px;
+  right: 24px;
+  z-index: 2147483645;
+  width: min(360px, 92vw);
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(24, 24, 27, 0.86);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ig-dm-helper-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ig-dm-helper-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.ig-dm-helper-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 12px;
+  outline: none;
+}
+
+.ig-dm-helper-lang {
+  padding: 5px 9px;
+  border-radius: 10px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ig-dm-helper-close {
+  border: none;
+  background: transparent;
+  color: rgba(235, 235, 245, 0.55);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.ig-dm-helper-close:hover {
+  color: #ffffff;
+}
+
+.ig-dm-helper-context {
+  font-size: 11px;
+  color: rgba(235, 235, 245, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ig-dm-helper-drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ig-dm-helper-draft {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f5f7;
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ig-dm-helper-draft:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.ig-dm-helper-tone {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: rgba(235, 235, 245, 0.5);
+  margin-bottom: 3px;
+}
+
+/* Steve Jobs Minimal Profile Bar & Collapsed Creator Stats */
+.ig-insights-profile-bar {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  margin-top: 10px !important;
+  border-radius: 999px !important;
+  background: rgba(28, 28, 30, 0.78) !important;
+  backdrop-filter: blur(20px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32) !important;
+  overflow: hidden !important;
+}
+
+.ig-insights-profile-bar .ig-insights-seg-item,
+.ig-insights-profile-bar button,
+.ig-insights-profile-bar span {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+/* Default collapsed view: hide noisy bar items, full 12-metric card, and duplicate Green Flag row */
+html:not(.ig-insights-show-profile-stats) .ig-insights-intel-card,
+html:not(.ig-insights-show-profile-stats) .ig-insights-substrip {
+  display: none !important;
+  visibility: hidden !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Keep ONLY ER + Save + Stats toggle visible when collapsed */
+html:not(.ig-insights-show-profile-stats) .ig-insights-profile-bar > *:not(.ig-insights-stats-toggle):not([title*="Save"]):not([data-role="save"]):not(.ig-insights-seg-er) {
+  display: none !important;
+}
+
+/* Expanded view when user clicks Stats ▾ */
+html.ig-insights-show-profile-stats .ig-insights-profile-bar {
+  border-radius: 14px !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+
+html.ig-insights-show-profile-stats .ig-insights-profile-bar::-webkit-scrollbar {
+  display: none !important;
+}
+
+.ig-insights-stats-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 7px 14px !important;
+  border: none !important;
+  background: transparent !important;
+  color: #f5f5f7 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  cursor: pointer !important;
+  transition: background 0.14s ease !important;
+}
+
+.ig-insights-stats-toggle:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
 }

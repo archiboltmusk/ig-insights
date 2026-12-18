@@ -134,6 +134,29 @@ const DEFAULT_STATE = {
     signalBlocklist: [],
   },
   signalCache: {},
+  lifeGuard: {
+    purposeGate: true,
+    dailyCapMinutes: 15,
+    createBeforeConsume: true,
+    lateNightExit: true,
+    dailySeconds: {},
+    createdDates: {},
+    walkAwayDates: {},
+    coolOffDraft: '',
+  },
+  storyEngine: {
+    dailyQuests: {},
+    earnLeads: [],
+    storyVault: [],
+    lastArc: 'problem_payoff',
+  },
+  launchpad: {
+    niche: '',
+    pillars: ['', '', ''],
+    startedAt: 0,
+    dailyLog: {},
+    scriptDraft: { hook: '', value: '', cta: '', hashtags: '' },
+  },
   pro: {
     active: false,
     licenseKey: '',
@@ -275,6 +298,38 @@ export function normalizeState(raw) {
       signalBlocklist: Array.isArray(raw.odysseyPrefs?.signalBlocklist) ? raw.odysseyPrefs.signalBlocklist : [],
     },
     signalCache: raw.signalCache && typeof raw.signalCache === 'object' ? raw.signalCache : {},
+    lifeGuard: {
+      purposeGate: raw.lifeGuard?.purposeGate !== false,
+      dailyCapMinutes: Number.isFinite(Number(raw.lifeGuard?.dailyCapMinutes))
+        ? Math.max(5, Math.min(180, Math.round(Number(raw.lifeGuard.dailyCapMinutes))))
+        : 15,
+      createBeforeConsume: raw.lifeGuard?.createBeforeConsume !== false,
+      lateNightExit: raw.lifeGuard?.lateNightExit !== false,
+      dailySeconds: raw.lifeGuard?.dailySeconds && typeof raw.lifeGuard.dailySeconds === 'object' ? raw.lifeGuard.dailySeconds : {},
+      createdDates: raw.lifeGuard?.createdDates && typeof raw.lifeGuard.createdDates === 'object' ? raw.lifeGuard.createdDates : {},
+      walkAwayDates: raw.lifeGuard?.walkAwayDates && typeof raw.lifeGuard.walkAwayDates === 'object' ? raw.lifeGuard.walkAwayDates : {},
+      coolOffDraft: typeof raw.lifeGuard?.coolOffDraft === 'string' ? raw.lifeGuard.coolOffDraft.slice(0, 600) : '',
+    },
+    storyEngine: {
+      dailyQuests: raw.storyEngine?.dailyQuests && typeof raw.storyEngine.dailyQuests === 'object' ? raw.storyEngine.dailyQuests : {},
+      earnLeads: Array.isArray(raw.storyEngine?.earnLeads) ? raw.storyEngine.earnLeads.slice(0, 50) : [],
+      storyVault: Array.isArray(raw.storyEngine?.storyVault) ? raw.storyEngine.storyVault.slice(0, 50) : [],
+      lastArc: typeof raw.storyEngine?.lastArc === 'string' ? raw.storyEngine.lastArc : 'problem_payoff',
+    },
+    launchpad: {
+      niche: typeof raw.launchpad?.niche === 'string' ? raw.launchpad.niche.slice(0, 80) : '',
+      pillars: Array.isArray(raw.launchpad?.pillars)
+        ? [0, 1, 2].map((i) => String(raw.launchpad.pillars[i] || '').slice(0, 48))
+        : ['', '', ''],
+      startedAt: Number(raw.launchpad?.startedAt) || 0,
+      dailyLog: raw.launchpad?.dailyLog && typeof raw.launchpad.dailyLog === 'object' ? raw.launchpad.dailyLog : {},
+      scriptDraft: {
+        hook: typeof raw.launchpad?.scriptDraft?.hook === 'string' ? raw.launchpad.scriptDraft.hook.slice(0, 260) : '',
+        value: typeof raw.launchpad?.scriptDraft?.value === 'string' ? raw.launchpad.scriptDraft.value.slice(0, 1200) : '',
+        cta: typeof raw.launchpad?.scriptDraft?.cta === 'string' ? raw.launchpad.scriptDraft.cta.slice(0, 220) : '',
+        hashtags: typeof raw.launchpad?.scriptDraft?.hashtags === 'string' ? raw.launchpad.scriptDraft.hashtags.slice(0, 260) : '',
+      },
+    },
     pro: {
       active: Boolean(raw.pro?.active),
       licenseKey: String(raw.pro?.licenseKey || ''),

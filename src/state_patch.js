@@ -130,10 +130,16 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
         timestamp: Math.floor(now / 1000),
       };
       let opChanged = false;
+      let followedBackInDays = null;
+      let wasMuted = false;
 
-      if (opts.addFollowing && !latest.following.some((u) => u.username === username)) {
-        latest.following.unshift(entry);
-        target.liveEvents = [{ type: 'new_following', username, at: now }, ...(Array.isArray(target.liveEvents) ? target.liveEvents : [])].slice(0, 50);
+      if (opts.addFollowing) {
+        if (!latest.following.some((u) => u.username === username)) {
+          latest.following.unshift(entry);
+          target.liveEvents = [{ type: 'new_following', username, at: now }, ...(Array.isArray(target.liveEvents) ? target.liveEvents : [])].slice(0, 50);
+        }
+        target.followPaceLog = (Array.isArray(target.followPaceLog) ? target.followPaceLog : []).filter((t) => now - t <= 86400000);
+        target.followPaceLog.push(now);
         opChanged = true;
       }
 
@@ -169,17 +175,31 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
         opChanged = true;
       }
 
-      if (opts.addFollower && !latest.followers.some((u) => u.username === username)) {
-        latest.followers.unshift(entry);
-        target.liveEvents = [{ type: 'follow_back', username, at: now }, ...(Array.isArray(target.liveEvents) ? target.liveEvents : [])].slice(0, 50);
-        opChanged = true;
+      if (opts.addFollower) {
+        const followedTs = target.followedAt?.[username];
+        if (followedTs) {
+          followedBackInDays = Math.max(0, Math.round((now - followedTs) / 86400000));
+          delete target.followedAt[username];
+          wasMuted = Boolean(target.mutedProfiles?.[username]);
+          opChanged = true;
+        }
+        if (!latest.followers.some((u) => u.username === username)) {
+          latest.followers.unshift(entry);
+          const ev = { type: 'follow_back', username, at: now };
+          if (followedBackInDays !== null) {
+            ev.followedBackInDays = followedBackInDays;
+            if (wasMuted) ev.wasMuted = true;
+          }
+          target.liveEvents = [ev, ...(Array.isArray(target.liveEvents) ? target.liveEvents : [])].slice(0, 50);
+          opChanged = true;
+        }
       }
 
       if (opChanged) {
         target.liveSyncChanges = (target.liveSyncChanges || 0) + 1;
         changed = true;
       }
-      result = { synced: opChanged, username };
+      result = { synced: opChanged, username, followedBackInDays, wasMuted };
       break;
     }
 
@@ -289,9 +309,11 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
     case 'setGuidedCleanupQueue': {
       if (Array.isArray(patch.queue) && patch.queue.length > 0) {
         target.guidedCleanupQueue = patch.queue.map(normalizeHandle).filter(Boolean).slice(0, 100);
+        if (patch.mode) target.guidedMode = String(patch.mode);
         changed = true;
-      } else if (target.guidedCleanupQueue) {
+      } else if (target.guidedCleanupQueue || target.guidedMode) {
         delete target.guidedCleanupQueue;
+        delete target.guidedMode;
         changed = true;
       }
       break;
@@ -309,6 +331,23 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
         delete target.tags[username];
         changed = true;
       }
+      break;
+    }
+
+    case 'markProfileUnavailable': {
+      const username = normalizeHandle(patch.username);
+      if (!username) break;
+      target.profileHistory = target.profileHistory || {};
+      const prev = target.profileHistory[username] || {};
+      target.profileHistory[username] = { ...prev, unavailable: true, checkedAt: now };
+      target.doneUnfollowed = Array.isArray(target.doneUnfollowed) ? target.doneUnfollowed : [];
+      if (!target.doneUnfollowed.includes(username)) {
+        target.doneUnfollowed.push(username);
+      }
+      if (target.tags?.[username] === 'Unfollow') {
+        delete target.tags[username];
+      }
+      changed = true;
       break;
     }
 
@@ -540,6 +579,153 @@ export function applyStatePatch(draft, patch, now = Date.now()) {
       }
       changed = true;
       result = { entry, total: target.proofOfWorkLog.length };
+      break;
+    }
+
+    case 'recordIgSeconds': {
+      const sec = Math.max(0, Math.min(120, Math.round(Number(patch.seconds) || 0)));
+      if (!sec) break;
+      const todayKey = getLocalDateKey(now);
+      draft.lifeGuard = draft.lifeGuard && typeof draft.lifeGuard === 'object' ? draft.lifeGuard : {};
+      const ds = draft.lifeGuard.dailySeconds && typeof draft.lifeGuard.dailySeconds === 'object' ? { ...draft.lifeGuard.dailySeconds } : {};
+      ds[todayKey] = (Number(ds[todayKey]) || 0) + sec;
+      const keys = Object.keys(ds).sort();
+      if (keys.length > 14) {
+        for (const k of keys.slice(0, keys.length - 14)) delete ds[k];
+      }
+      draft.lifeGuard.dailySeconds = ds;
+      changed = true;
+      result = { todaySeconds: ds[todayKey] };
+      break;
+    }
+
+    case 'markMainThingDone': {
+      const todayKey = getLocalDateKey(now);
+      draft.lifeGuard = draft.lifeGuard && typeof draft.lifeGuard === 'object' ? draft.lifeGuard : {};
+      const cd = draft.lifeGuard.createdDates && typeof draft.lifeGuard.createdDates === 'object' ? { ...draft.lifeGuard.createdDates } : {};
+      if (patch.done === false) delete cd[todayKey];
+      else cd[todayKey] = true;
+      const keys = Object.keys(cd).sort();
+      if (keys.length > 30) {
+        for (const k of keys.slice(0, keys.length - 30)) delete cd[k];
+      }
+      draft.lifeGuard.createdDates = cd;
+      changed = true;
+      result = { done: Boolean(cd[todayKey]) };
+      break;
+    }
+
+    case 'recordWalkAway': {
+      const todayKey = getLocalDateKey(now);
+      draft.lifeGuard = draft.lifeGuard && typeof draft.lifeGuard === 'object' ? draft.lifeGuard : {};
+      const wd = draft.lifeGuard.walkAwayDates && typeof draft.lifeGuard.walkAwayDates === 'object' ? { ...draft.lifeGuard.walkAwayDates } : {};
+      wd[todayKey] = (Number(wd[todayKey]) || 0) + 1;
+      draft.lifeGuard.walkAwayDates = wd;
+      changed = true;
+      result = { count: wd[todayKey] };
+      break;
+    }
+
+    case 'setLifeGuardPrefs': {
+      draft.lifeGuard = draft.lifeGuard && typeof draft.lifeGuard === 'object' ? { ...draft.lifeGuard } : {};
+      if (typeof patch.purposeGate === 'boolean') draft.lifeGuard.purposeGate = patch.purposeGate;
+      if (typeof patch.createBeforeConsume === 'boolean') draft.lifeGuard.createBeforeConsume = patch.createBeforeConsume;
+      if (typeof patch.lateNightExit === 'boolean') draft.lifeGuard.lateNightExit = patch.lateNightExit;
+      if (patch.dailyCapMinutes !== undefined) {
+        const cap = Math.max(5, Math.min(180, Math.round(Number(patch.dailyCapMinutes) || 15)));
+        draft.lifeGuard.dailyCapMinutes = cap;
+      }
+      changed = true;
+      result = { lifeGuard: draft.lifeGuard };
+      break;
+    }
+
+    case 'markIrlCheckin': {
+      const username = normalizeHandle(patch.username);
+      if (!username) break;
+      target.lastDmAt = target.lastDmAt && typeof target.lastDmAt === 'object' ? target.lastDmAt : {};
+      target.lastDmAt[username] = now;
+      changed = true;
+      result = { username, at: now };
+      break;
+    }
+
+    case 'logConnectionEvent': {
+      const username = normalizeHandle(patch.username);
+      if (!username) break;
+      const action = String(patch.action || '');
+      target.datingGuard = target.datingGuard && typeof target.datingGuard === 'object' ? target.datingGuard : { weeklyPicks: {}, logs: {} };
+      target.datingGuard.logs = target.datingGuard.logs && typeof target.datingGuard.logs === 'object' ? target.datingGuard.logs : {};
+      const log = target.datingGuard.logs[username] || {
+        firstDmAt: null,
+        lastDmAt: null,
+        initiatedYou: 0,
+        initiatedThem: 0,
+        lastInitiator: '',
+        metIrlAt: null,
+        exitedAt: null,
+        source: '',
+      };
+      target.lastDmAt = target.lastDmAt && typeof target.lastDmAt === 'object' ? target.lastDmAt : {};
+      target.tags = target.tags && typeof target.tags === 'object' ? target.tags : {};
+
+      if (action === 'init_you') {
+        if (!log.firstDmAt) log.firstDmAt = now;
+        log.lastDmAt = now;
+        log.initiatedYou = (Number(log.initiatedYou) || 0) + 1;
+        log.lastInitiator = 'you';
+        target.lastDmAt[username] = now;
+        changed = true;
+      } else if (action === 'init_them') {
+        if (!log.firstDmAt) log.firstDmAt = now;
+        log.lastDmAt = now;
+        log.initiatedThem = (Number(log.initiatedThem) || 0) + 1;
+        log.lastInitiator = 'them';
+        target.lastDmAt[username] = now;
+        changed = true;
+      } else if (action === 'met_irl') {
+        log.metIrlAt = now;
+        log.lastDmAt = now;
+        target.lastDmAt[username] = now;
+        if (!['Inner Circle', 'Core Fan', 'Work', 'Work / Peer', 'Work-Life'].includes(target.tags[username] || '')) {
+          target.tags[username] = 'Inner Circle';
+        }
+        changed = true;
+      } else if (action === 'exit') {
+        log.exitedAt = now;
+        target.tags[username] = 'Not a Match';
+        target.mutedProfiles = target.mutedProfiles && typeof target.mutedProfiles === 'object' ? target.mutedProfiles : {};
+        target.mutedProfiles[username] = now;
+        changed = true;
+      } else if (action === 'set_intent') {
+        if (patch.intent) target.tags[username] = String(patch.intent);
+        if (patch.source) log.source = String(patch.source);
+        changed = true;
+      } else if (action === 'kept_plan') {
+        log.keptPlans = (Number(log.keptPlans) || 0) + 1;
+        log.lastDmAt = now;
+        target.lastDmAt[username] = now;
+        changed = true;
+      } else if (action === 'flaked_plan') {
+        log.flakedPlans = (Number(log.flakedPlans) || 0) + 1;
+        changed = true;
+      } else if (action === 'clarity_done') {
+        log.clarityDoneAt = now;
+        changed = true;
+      } else if (action === 'save_lesson') {
+        const text = String(patch.text || '').trim().slice(0, 180);
+        if (text) {
+          target.datingGuard.lessons = Array.isArray(target.datingGuard.lessons) ? target.datingGuard.lessons : [];
+          target.datingGuard.lessons.unshift({ username, text, at: now });
+          target.datingGuard.lessons = target.datingGuard.lessons.slice(0, 20);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        target.datingGuard.logs[username] = log;
+        result = { username, action, log };
+      }
       break;
     }
 

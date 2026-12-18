@@ -1,22 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "Odyssey — Craft & Social PA",
+  "name": "IG Insights \u2014 Social Hygiene & PA",
   "version": "18.0.0",
-  "description": "Odyssey: Work-first Social PA, 48 Laws strategy, Clean/Fit/Active habits, PR guard & local IG insights. Zero cookies or servers.",
+  "description": "100% local Instagram hygiene, unfollow triage, PR safety guard, and daily action center \u2014 zero automation.",
   "permissions": [
     "storage",
     "alarms",
     "unlimitedStorage",
     "notifications",
-    "idle",
-    "offscreen"
+    "idle"
   ],
   "host_permissions": [
-    "https://generativelanguage.googleapis.com/*",
-    "https://api.themoviedb.org/*",
-    "https://raw.githubusercontent.com/*"
+    "https://generativelanguage.googleapis.com/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -27,38 +26,31 @@
         "default": "Ctrl+Shift+J",
         "mac": "Command+Shift+J"
       },
-      "description": "Open Odyssey Jarvis Command Palette & Voice Briefing"
+      "description": "Open IG Insights Command Palette & Daily Brief"
     }
   },
   "content_scripts": [
     {
-      "matches": ["https://www.instagram.com/*"],
-      "css": ["content/ig_enhance.css"],
-      "js": [
-        "content/odyssey_core.js",
-        "content/raga_engine.js",
-        "content/selectors.js",
-        "content/focus_and_zen.js",
-        "content/ig_enhance.js",
-        "content/jarvis_command.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
       "matches": [
-        "https://x.com/*",
-        "https://twitter.com/*",
-        "https://www.linkedin.com/*",
-        "https://www.youtube.com/*",
-        "https://studio.youtube.com/*",
-        "https://www.tiktok.com/*",
-        "https://www.threads.net/*"
+        "https://www.instagram.com/*"
       ],
-      "css": ["content/ig_enhance.css"],
+      "css": [
+        "content/ig_enhance.css"
+      ],
       "js": [
         "content/odyssey_core.js",
-        "content/raga_engine.js",
-        "content/social_monitor.js",
+        "content/selectors.js",
+        "content/dm_helper.js",
+        "content/life_guard.js",
+        "content/media_viewer.js",
+        "content/comments_dm.js",
+        "content/modal_cleanup.js",
+        "content/feed_reels.js",
+        "content/zen_focus.js",
+        "content/creator_drawer.js",
+        "content/command_zapper.js",
+        "content/intel_card.js",
+        "content/ig_enhance.js",
         "content/jarvis_command.js"
       ],
       "run_at": "document_idle"
@@ -66,7 +58,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Odyssey — Craft & Social PA",
+    "default_title": "IG Insights \u2014 Social Hygiene & PA",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

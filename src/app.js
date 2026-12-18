@@ -9,10 +9,8 @@ import { openFormModal, openConfirmModal } from './components/modal.js';
 import { renderPolicy } from './views/policy.js';
 import { renderPro, attachProListeners } from './views/pro.js';
 import { renderDeals, attachDealsListeners } from './views/deals.js';
-import { renderPa, attachPaListeners, renderFood, attachFoodListeners } from './views/pa.js';
-let foodPreviewIntel = null;
-import { computePersonalPaBrief, computePeakAudienceWindow, computeDeadWeightBreakdown, computeDeadWeightScore } from './pa.js';
-import { computeDynamicRateCard } from './jarvis.js';
+import { renderPa, attachPaListeners } from './views/pa.js';
+import { computePersonalPaBrief, computePeakAudienceWindow, computeDeadWeightBreakdown, computeDeadWeightScore, computeMutualDragBreakdown, computeMutualDragScore, DATING_INTENT_TAGS, CONNECTION_SOURCES, getIsoWeekKey, computeConnectionsSummary, generateContextOpener, STORY_ARCS, lintCaptionForStory, buildStoryBlueprint, computeStoryEngineSummary } from './pa.js';
 
 const PERSONA_CONFIG = {
   all: { label: 'All Tools', defaultTab: 'notFollowingBack', tabs: null },
@@ -24,7 +22,7 @@ const PERSONA_CONFIG = {
   hygiene: {
     label: 'Audience Hygiene',
     defaultTab: 'cleanupQueue',
-    tabs: ['cleanupQueue', 'prAudit', 'notFollowingBack', 'notFollowingBackPublic', 'notFollowingBackPrivate', 'notFollowingBackUnscanned', 'pending7d', 'offHoursReview', 'unfollowedSinceLast', 'serialChurners', 'whitelisted', 'stalePendingRequests'],
+    tabs: ['cleanupQueue', 'expired7d', 'prAudit', 'notFollowingBack', 'pending7d', 'offHoursReview', 'unfollowedSinceLast', 'serialChurners', 'whitelisted', 'stalePendingRequests'],
   },
   scout: {
     label: 'Talent Scout',
@@ -80,9 +78,9 @@ function analyzeCaptionHygiene(text = '') {
   if (tags.length > 30) warnings.push(`Too many hashtags (${tags.length}/30)`);
   if (dupes.size > 0) warnings.push(`Duplicate hashtag${dupes.size > 1 ? 's' : ''}: ${Array.from(dupes).slice(0, 4).join(', ')}`);
   if (warnings.length === 0) {
-    return '<span style="color:var(--success);">✓ Caption hygiene clean (no duplicate hashtags, within limits)</span>';
+    return '<span style="color:var(--success);">Caption hygiene clean (no duplicate hashtags, within limits)</span>';
   }
-  return `<span style="color:var(--warning);">⚠ ${escapeHtml(warnings.join(' · '))}</span>`;
+  return `<span style="color:var(--warning);">${escapeHtml(warnings.join(' · '))}</span>`;
 }
 
 let state = {
@@ -92,7 +90,7 @@ let state = {
   pro: { active: false, licenseKey: '', activatedAt: null },
 };
 const ACCOUNT_TAGS = [
-  'PR Risk', 'Muted', 'Inner Circle', 'Vibe', 'Prospect', 'Outreach Sent', 'Negotiating',
+  'PR Risk', 'Muted', 'Social Obligation', 'Comparison Trigger', 'Inspires Craft', 'Inner Circle', 'Dating', 'Serious', 'Casual', 'Friend First', 'Not a Match', 'Vibe', 'Prospect', 'Outreach Sent', 'Negotiating',
   'Contracted', 'Posted / UGC', 'Client', 'Private', 'Keep',
   'Unfollow', 'Celebrity', 'Inactive',
 ];
@@ -125,7 +123,7 @@ function openShortlistCompareModal(account) {
     const following = h.following ?? null;
     const ratio = followers !== null && following ? (followers / Math.max(1, following)).toFixed(1) + 'x' : '—';
     const vis = h.isPrivate === true ? 'Private' : h.isPrivate === false ? 'Public' : '—';
-    const pr = h.isPrRisk ? '⚠ PR Risk' : '✓ Clean';
+    const pr = h.isPrRisk ? 'PR Risk' : 'Clean';
     return { username: u.username, followers: followers !== null ? followers.toLocaleString() : '—', er: u.er !== null && u.er !== undefined ? `${u.er}%` : '—', ratio, vis, pr };
   });
 
@@ -137,10 +135,10 @@ function openShortlistCompareModal(account) {
   box.style.padding = '18px';
   box.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="margin:0;">⚖️ Creator Shortlist Comparison (${rows.length})</h3>
+      <h3 style="margin:0;">Creator Shortlist Comparison (${rows.length})</h3>
       <div style="display:flex; gap:8px;">
-        ${rows.length > 0 ? '<button id="sl-copy-md" type="button" class="btn btn-sm btn-primary">📋 Copy Markdown Table</button>' : ''}
-        <button id="sl-close" type="button" class="btn btn-sm">✕</button>
+        ${rows.length > 0 ? '<button id="sl-copy-md" type="button" class="btn btn-sm btn-primary">Copy Markdown Table</button>' : ''}
+        <button id="sl-close" type="button" class="btn btn-sm"></button>
       </div>
     </div>
     ${rows.length === 0 ? '<p class="user-meta">Save creators to your Watchlist on Instagram to compare them side-by-side here.</p>' : `
@@ -175,7 +173,7 @@ function openShortlistCompareModal(account) {
     ].join('\n');
     try {
       await navigator.clipboard.writeText(md);
-      box.querySelector('#sl-copy-md').textContent = '✓ Copied';
+      box.querySelector('#sl-copy-md').textContent = 'Copied';
     } catch {}
   });
 }
@@ -277,17 +275,14 @@ function openDashboardCommandBar() {
   listEl.className = 'cmd-palette-list';
 
   const commands = [
-    { label: 'Not Back · Public', hint: 'Tab', run: () => { activeTab = 'notFollowingBackPublic'; window.location.hash = '#/dashboard'; render(); } },
-    { label: 'Not Back · Private', hint: 'Tab', run: () => { activeTab = 'notFollowingBackPrivate'; window.location.hash = '#/dashboard'; render(); } },
-    { label: 'Not Back · Unscanned', hint: 'Tab', run: () => { activeTab = 'notFollowingBackUnscanned'; window.location.hash = '#/dashboard'; render(); } },
-    { label: 'PR Audit', hint: 'Tab', run: () => { activeTab = 'prAudit'; window.location.hash = '#/dashboard'; render(); } },
-    { label: 'Cleanup Queue', hint: 'Tab', run: () => { activeTab = 'cleanupQueue'; window.location.hash = '#/dashboard'; render(); } },
+    { label: 'Risky Accounts', hint: 'Tab', run: () => { activeTab = 'prAudit'; window.location.hash = '#/dashboard'; render(); } },
+    { label: 'To Unfollow', hint: 'Tab', run: () => { activeTab = 'cleanupQueue'; window.location.hash = '#/dashboard'; render(); } },
     { label: 'Mutuals', hint: 'Tab', run: () => { activeTab = 'mutuals'; window.location.hash = '#/dashboard'; render(); } },
     { label: 'Filter: Cut Only', hint: 'Toggle', run: () => { cutOnlyFilter = !cutOnlyFilter; render(); } },
     { label: 'Filter: 0 Mutuals', hint: 'Filter', run: () => { mutualsFilter = 'no_mutuals'; render(); } },
     { label: 'Filter: Silent One-Way', hint: 'Filter', run: () => { relationFilter = 'oneway'; render(); } },
     { label: 'Filter: Hide Verified', hint: 'Toggle', run: () => { hideVerifiedFilter = !hideVerifiedFilter; render(); } },
-    { label: 'Sort: Dead-Weight (High→Low)', hint: 'Sort', run: () => { sortOrder = 'deadweight_desc'; render(); } },
+    { label: 'Sort: Suggested Unfollows', hint: 'Sort', run: () => { sortOrder = 'deadweight_desc'; render(); } },
     { label: 'Reset All Filters', hint: 'Clear', run: () => { searchQuery = ''; tagFilter = 'all'; visibilityFilter = 'all'; mutualsFilter = 'all'; relationFilter = 'all'; ageFilter = 'all'; hideVerifiedFilter = false; cutOnlyFilter = false; render(); } },
     { label: 'Toggle Speed Triage (J/K/U/W)', hint: 'Mode', run: () => { triageEnabled = !triageEnabled; triageIndex = 0; render(); } },
     { label: 'Start Guided Cleanup', hint: 'Action', run: () => document.getElementById('start-guided-cleanup-btn')?.click() },
@@ -432,6 +427,7 @@ function buildFollowQueues(account, current) {
 
   const cleanupSet = new Set();
   const cleanupQueue = [];
+  const expired7d = [];
   const pending7d = [];
   const offHoursReview = [];
   const prAudit = [];
@@ -486,6 +482,7 @@ function buildFollowQueues(account, current) {
       timestamp: Math.floor(ts / 1000),
     };
     if (now - ts >= sevenDaysMs) {
+      expired7d.push(entry);
       if (!cleanupSet.has(uname)) {
         cleanupSet.add(uname);
         cleanupQueue.push(entry);
@@ -498,8 +495,9 @@ function buildFollowQueues(account, current) {
   const verifiedKeepCount = (account.whitelist || []).filter((u) => mergedHist[u]?.isVerified).length;
   const queueCtx = { account, followerSet, engagedSet: new Set(), prSet, profileHistory: mergedHist, verifiedKeepCount };
   cleanupQueue.sort((a, b) => computeDeadWeightScore(b.username, queueCtx) - computeDeadWeightScore(a.username, queueCtx));
+  expired7d.sort((a, b) => computeDeadWeightScore(b.username, queueCtx) - computeDeadWeightScore(a.username, queueCtx));
 
-  return { cleanupQueue, pending7d, offHoursReview, prAudit, prSet, followerSet };
+  return { cleanupQueue, expired7d, pending7d, offHoursReview, prAudit, prSet, followerSet };
 }
 
 function getHourlyDoneCount() {
@@ -541,6 +539,7 @@ let hideVerifiedFilter = false;
 let cutOnlyFilter = false;
 let showMoreTools = false;
 let showLiveEventsFeed = false;
+let showStatusDrawer = false;
 let triageEnabled = false;
 let triageIndex = 0;
 let triageCount = 0;
@@ -577,38 +576,49 @@ function computeRelationshipTier(username, ctx) {
   const hasDm = Boolean(ctx.account?.lastDmAt?.[username] || ctx.account?.lastInteractionAt?.[username]);
   const hasReason = Boolean(ctx.account?.followReasons?.[username]);
   if (ctx.account?.whitelist?.includes(username) || (isF && (isEng || hasDm))) {
-    return { key: 'inner', label: '💎 Inner Circle', tone: 'good' };
+    return { key: 'inner', label: 'Inner Circle', tone: 'good' };
   }
   if (isF || hasDm || hasReason) {
-    return { key: 'warm', label: '🟢 Warm', tone: 'good' };
+    return { key: 'warm', label: 'Warm', tone: 'good' };
   }
   if (isEng) {
-    return { key: 'quiet', label: '🟡 Quiet Fan', tone: '' };
+    return { key: 'quiet', label: 'Quiet Fan', tone: '' };
   }
-  return { key: 'oneway', label: '🔴 Silent One-Way', tone: 'warn' };
+  return { key: 'oneway', label: 'Silent One-Way', tone: 'warn' };
 }
 
 function computeDashboardVerdict(username, ctx) {
-  if (ctx.account?.whitelist?.includes(username)) {
-    return { key: 'keep', label: '🛡 Keep', tone: 'good' };
+  const tag = ctx.account?.tags?.[username] || '';
+  if (tag === 'Social Obligation') {
+    return { key: 'muted_keep', label: 'Keep (Muted)', tone: '' };
   }
+  if (ctx.account?.whitelist?.includes(username)) {
+    return { key: 'keep', label: 'Keep', tone: 'good' };
+  }
+  const isF = ctx.followerSet.has(username);
   if (ctx.prSet.has(username) || ctx.profileHistory?.[username]?.isPrRisk) {
-    return { key: 'cut', label: '✂ Cut (PR Risk)', tone: 'warn' };
+    return { key: 'cut', label: isF ? 'Cut · Remove Follower' : 'Cut (PR Risk)', tone: 'warn' };
+  }
+  if (ctx.profileHistory?.[username]?.unavailable) {
+    return { key: 'cut', label: 'Cut (Gone)', tone: 'warn' };
   }
   const fAt = ctx.account?.followedAt?.[username];
-  if (fAt && !ctx.followerSet.has(username)) {
+  if (fAt && !isF) {
     const days = Math.max(1, Math.ceil((Date.now() - fAt) / 86400000));
     if (days <= 7) return { key: 'pending', label: `⏳ Day ${days}/7`, tone: '' };
   }
-  if (!ctx.followerSet.has(username)) {
+  if (!isF) {
     const hasDm = Boolean(ctx.account?.lastDmAt?.[username] || ctx.account?.lastInteractionAt?.[username]);
     const hasReason = Boolean(ctx.account?.followReasons?.[username]);
     if (!hasDm && !hasReason) {
-      return { key: 'cut', label: '✂ Cut (Forgotten)', tone: 'warn' };
+      return { key: 'cut', label: 'Cut (Forgotten)', tone: 'warn' };
     }
-    return { key: 'review', label: '⚖ Review', tone: '' };
+    return { key: 'review', label: 'Review', tone: '' };
   }
-  return { key: 'keep', label: '✓ Mutual', tone: 'good' };
+  if (Number(ctx.mutualDragScore) >= 45) {
+    return { key: 'review', label: 'Review Mutual', tone: 'warn' };
+  }
+  return { key: 'keep', label: 'Mutual', tone: 'good' };
 }
 let statusBanner = null;
 let gridPreviewImages = [];
@@ -664,7 +674,7 @@ const VIRAL_HOOKS = [
 function getCurrentRoute() {
   const hash = window.location.hash || '#/dashboard';
   const clean = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase();
-  return ['dashboard', 'pa', 'food', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
+  return ['dashboard', 'focus', 'pa', 'toolkit', 'deals', 'import', 'history', 'pro', 'policy'].includes(clean) ? clean : 'dashboard';
 }
 
 function getActiveAccount() {
@@ -697,7 +707,7 @@ function getLatestSnapshots() {
   };
 }
 
-function filterAndSortUsers(list, tagsMap = {}, dealsMap = {}, profileHistory = {}, deadWeightMap = {}, relationMap = {}, verdictMap = {}) {
+function filterAndSortUsers(list, tagsMap = {}, dealsMap = {}, profileHistory = {}, deadWeightMap = {}, relationMap = {}, verdictMap = {}, mutualDragMap = {}) {
   const q = searchQuery.trim().toLowerCase();
   let filtered = q ? list.filter((u) => u.username.includes(q)) : [...list];
   if (tagFilter === 'untagged') {
@@ -744,6 +754,8 @@ function filterAndSortUsers(list, tagsMap = {}, dealsMap = {}, profileHistory = 
     filtered.sort((a, b) => ((dealsMap[b.username]?.amount ?? -1) - (dealsMap[a.username]?.amount ?? -1)) || a.username.localeCompare(b.username));
   } else if (sortOrder === 'deadweight_desc') {
     filtered.sort((a, b) => ((deadWeightMap[b.username] ?? 0) - (deadWeightMap[a.username] ?? 0)) || a.username.localeCompare(b.username));
+  } else if (sortOrder === 'mutualdrag_desc') {
+    filtered.sort((a, b) => ((mutualDragMap[b.username] ?? 0) - (mutualDragMap[a.username] ?? 0)) || a.username.localeCompare(b.username));
   } else {
     filtered.sort((a, b) => (b.timestamp - a.timestamp) || a.username.localeCompare(b.username));
   }
@@ -832,16 +844,21 @@ function renderDashboard() {
         </div>
       </div>
       ${renderBanner()}
-      <div class="card empty-state" style="margin-bottom:20px;">
-        <h2>No Snapshot for ${escapeHtml(account.name)}</h2>
-        <p style="max-width: 520px; margin: 10px auto 22px;">
-          To stay 100% compliant with Instagram's Terms of Use, this extension never scrapes your account or automates unfollows.
-          Upload your official JSON export from Meta Accounts Center, or start bookmarking profiles directly on Instagram.
+      <div class="card empty-state" style="margin-bottom:20px; padding:34px 28px; text-align:center;">
+        <div class="section-eyebrow" style="margin-bottom:8px;">100% Local · No Password · Zero Automation</div>
+        <h2 style="margin:0 0 10px; font-size:22px; letter-spacing:-0.02em;">See who isn’t following back in 60 seconds</h2>
+        <p style="max-width:520px; margin:0 auto 22px; color:var(--text-secondary, rgba(255,255,255,0.72)); line-height:1.5;">
+          Everything runs privately in your browser for <strong>${escapeHtml(account.name)}</strong>.
+          Request your official <strong>JSON</strong> followers &amp; following export from Meta, then drop the ZIP here.
         </p>
-        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-          <a href="#/import" class="btn btn-primary">Import Export</a>
+        <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-bottom:20px;">
+          <a href="#/import" class="btn btn-primary">Import Meta ZIP</a>
           <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" class="btn">Request Meta Export ↗</a>
-          <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
+          <button id="load-demo-btn" class="btn" type="button">Try Demo Snapshot</button>
+        </div>
+        <div class="hairline-list" style="max-width:460px; margin:0 auto; text-align:left;">
+          <div class="hairline-row"><span class="user-meta"><strong>Step 1.</strong> Meta Accounts Center → Download your information → JSON (All time)</span></div>
+          <div class="hairline-row"><span class="user-meta"><strong>Step 2.</strong> Click Import Meta ZIP above to audit not-backs, PR flags, and safe cleanup</span></div>
         </div>
       </div>
 
@@ -927,7 +944,7 @@ function renderDashboard() {
 
   const doneSet = new Set(account.doneUnfollowed || []);
   const pendingNotFollowingBack = analysis.notFollowingBack.filter((u) => !doneSet.has(u.username));
-  const { cleanupQueue, pending7d, offHoursReview, prAudit, prSet, followerSet } = buildFollowQueues(account, current);
+  const { cleanupQueue, expired7d, pending7d, offHoursReview, prAudit, prSet, followerSet } = buildFollowQueues(account, current);
 
   const mergedProfileHistory = getMergedProfileHistory(account);
   const notFollowingBackPublic = pendingNotFollowingBack.filter((u) => mergedProfileHistory[u.username]?.isPrivate === false);
@@ -936,11 +953,9 @@ function renderDashboard() {
 
   const allTabConfig = [
     { key: 'notFollowingBack', label: 'Not Following Back', list: pendingNotFollowingBack },
-    { key: 'notFollowingBackPublic', label: 'Not Back · Public', list: notFollowingBackPublic },
-    { key: 'notFollowingBackPrivate', label: 'Not Back · Private', list: notFollowingBackPrivate },
-    { key: 'notFollowingBackUnscanned', label: 'Not Back · Unscanned', list: notFollowingBackUnscanned },
-    { key: 'cleanupQueue', label: 'Cleanup Queue', list: cleanupQueue },
-    { key: 'prAudit', label: 'PR Audit', list: prAudit },
+    { key: 'cleanupQueue', label: 'To Unfollow', list: cleanupQueue },
+    { key: 'expired7d', label: 'Expired Grace (7d+)', list: expired7d },
+    { key: 'prAudit', label: 'Risky Accounts', list: prAudit },
     { key: 'pending7d', label: 'Pending (7d)', list: pending7d },
     { key: 'offHoursReview', label: 'Off-Hours Review', list: offHoursReview },
     { key: 'unfollowedSinceLast', label: 'Unfollowed You', list: analysis.unfollowedSinceLast },
@@ -949,6 +964,7 @@ function renderDashboard() {
     { key: 'loyalFans', label: 'Loyal Fans', list: loyalFans },
     { key: 'fans', label: "You Don't Follow Back", list: analysis.fans },
     { key: 'mutuals', label: 'Mutuals', list: analysis.mutuals },
+    { key: 'mutualAudit', label: 'Inactive Mutuals', list: [] },
     { key: 'whitelisted', label: 'Whitelisted', list: whitelistedUsers },
     { key: 'pendingRequests', label: 'Pending Requests', list: analysis.pendingRequests },
     { key: 'stalePendingRequests', label: 'Stale Requests (30d+)', list: analysis.stalePendingRequests },
@@ -957,27 +973,47 @@ function renderDashboard() {
     { key: 'savedProfiles', label: 'Saved Watchlist', list: account.savedProfiles || [] },
   ];
 
+  const tagsMap = account.tags || {};
+  const engagedSet = new Set((analysis.topEngaged || []).map((u) => u.username));
+  const verifiedKeepCount = (account.whitelist || []).filter((u) => mergedProfileHistory[u]?.isVerified).length;
+  const dwCtx = { followerSet, engagedSet, prSet, account, profileHistory: mergedProfileHistory, verifiedKeepCount };
+
+  const mutualAuditBreakdownMap = {};
+  const mutualAudit = [];
+  for (const u of (analysis.mutuals || [])) {
+    if (doneSet.has(u.username)) continue;
+    const bd = computeMutualDragBreakdown(u.username, { ...dwCtx, userTimestamp: u.timestamp });
+    mutualAuditBreakdownMap[u.username] = bd;
+    if (!bd.shielded && (bd.score >= 25 || bd.severePr || bd.isZeroContext30d || mergedProfileHistory[u.username]?.unavailable)) {
+      mutualAudit.push(u);
+    }
+  }
+  mutualAudit.sort((a, b) => (mutualAuditBreakdownMap[b.username]?.score || 0) - (mutualAuditBreakdownMap[a.username]?.score || 0));
+  const mutualAuditTab = allTabConfig.find((t) => t.key === 'mutualAudit');
+  if (mutualAuditTab) mutualAuditTab.list = mutualAudit;
+
   const personaKey = PERSONA_MODES.includes(account.persona) ? account.persona : 'all';
   const personaCfg = PERSONA_CONFIG[personaKey] || PERSONA_CONFIG.all;
   const tabConfig = personaCfg.tabs
     ? allTabConfig.filter((t) => personaCfg.tabs.includes(t.key))
     : allTabConfig;
 
-  const tagsMap = account.tags || {};
   const activeTabObj = tabConfig.find((t) => t.key === activeTab) || tabConfig[0];
-  const engagedSet = new Set((analysis.topEngaged || []).map((u) => u.username));
-  const verifiedKeepCount = (account.whitelist || []).filter((u) => mergedProfileHistory[u]?.isVerified).length;
-  const dwCtx = { followerSet, engagedSet, prSet, account, profileHistory: mergedProfileHistory, verifiedKeepCount };
   const deadWeightMap = {};
+  const mutualDragMap = {};
   const relationMap = {};
   const verdictMap = {};
   for (const u of activeTabObj.list) {
-    const rowCtx = { ...dwCtx, churnCount: churnMap?.get(u.username) || 0 };
+    const md = mutualAuditBreakdownMap[u.username]
+      ? mutualAuditBreakdownMap[u.username].score
+      : computeMutualDragScore(u.username, { ...dwCtx, userTimestamp: u.timestamp });
+    mutualDragMap[u.username] = md;
+    const rowCtx = { ...dwCtx, churnCount: churnMap?.get(u.username) || 0, mutualDragScore: md };
     deadWeightMap[u.username] = computeDeadWeightScore(u.username, rowCtx);
     relationMap[u.username] = computeRelationshipTier(u.username, dwCtx);
-    verdictMap[u.username] = computeDashboardVerdict(u.username, dwCtx);
+    verdictMap[u.username] = computeDashboardVerdict(u.username, rowCtx);
   }
-  const visibleUsers = filterAndSortUsers(activeTabObj.list, tagsMap, account.creatorDeals || {}, mergedProfileHistory, deadWeightMap, relationMap, verdictMap);
+  const visibleUsers = filterAndSortUsers(activeTabObj.list, tagsMap, account.creatorDeals || {}, mergedProfileHistory, deadWeightMap, relationMap, verdictMap, mutualDragMap);
   currentVisibleTriageList = visibleUsers;
   if (triageIndex >= visibleUsers.length) triageIndex = Math.max(0, visibleUsers.length - 1);
 
@@ -1008,12 +1044,12 @@ function renderDashboard() {
         <h1 class="page-title">${escapeHtml(account.name)} — Dashboard <span class="policy-pill" style="vertical-align:middle; margin-left:6px;">${escapeHtml(personaCfg.label)}</span></h1>
         <p class="page-subtitle">Full snapshot: ${fullAgeDays === 0 ? 'Today' : `${fullAgeDays}d ago`} (${escapeHtml(formatDateTime(lastFullSnap.createdAt))})${account.liveSyncChanges ? ` · <span style="color:#30d158;">● ${account.liveSyncChanges} live updates</span>` : ''}${(() => {
           const { streak, todayCount } = computeStreakAndToday(state.activityLog);
-          return ` · 🔥 ${streak}d streak · Today: ${todayCount}/20`;
+          return ` · ${streak}d streak · Today: ${todayCount}/20`;
         })()}</p>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <button id="cmd-palette-btn" class="btn" type="button" title="Quick Command Bar (Cmd+K or /)">⌘K Quick Jump</button>
-        <button id="check-live-ig-btn" class="btn" type="button" title="Open Instagram Notifications to auto-sync recent followers live">⚡ Check Live on IG ↗</button>
+        <button id="check-live-ig-btn" class="btn" type="button" title="Open Instagram Notifications to auto-sync recent followers live">Check Live on IG ↗</button>
         <a href="#/import" class="btn btn-primary">+ New Snapshot</a>
       </div>
     </div>
@@ -1021,72 +1057,88 @@ function renderDashboard() {
     ${renderBanner()}
     ${(() => {
       const brief = computePersonalPaBrief(account, state, activeProfileCache);
-      const topPr = brief.prSuggestions[0];
-      const topGrowth = brief.growthSuggestions[0];
-      return `
-        <div class="alert alert-info" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div>
-            <strong>🎩 Personal PA (${escapeHtml(brief.greeting)}):</strong>
-            PR <strong>${brief.prScore}/100</strong> · Popularity <strong>${brief.popularityScore}/100</strong>
-            ${topPr ? ` · 🛡 ${escapeHtml(topPr.title)}` : ''}
-            ${topGrowth ? ` · 🚀 ${escapeHtml(topGrowth.title)}` : ''}
-          </div>
-          <a href="#/pa" class="btn btn-sm btn-primary">Open PA Briefing →</a>
-        </div>
-      `;
-    })()}
-    ${liveEventsSinceFull.length > 0 ? (() => {
-      const fBacks = liveEventsSinceFull.filter((e) => e.type === 'follow_back').length;
-      const unfs = liveEventsSinceFull.filter((e) => e.type === 'unfollow').length;
-      const spotted = liveEventsSinceFull.filter((e) => e.type === 'spot_unfollower').length;
-      const latestEv = liveEventsSinceFull[0];
-      const parts = [];
-      if (fBacks > 0) parts.push(`+${fBacks} followed back`);
-      if (unfs > 0) parts.push(`-${unfs} unfollowed`);
-      if (spotted > 0) parts.push(`${spotted} unfollowers spotted`);
-      if (parts.length === 0) parts.push(`${liveEventsSinceFull.length} live change(s)`);
-      const typeLabel = { follow_back: '🎉 Followed Back', unfollow: '✂ Unfollowed', spot_unfollower: '⚠ Unfollower Spotted', new_following: '+ Following' };
-      const feedHtml = showLiveEventsFeed ? `
-        <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.1); display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto;">
-          ${liveEventsSinceFull.slice(0, 25).map((ev) => `
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px;">
-              <span>${escapeHtml(typeLabel[ev.type] || ev.type)} · <strong>@${escapeHtml(ev.username)}</strong></span>
-              <span style="display:flex; gap:8px; align-items:center;">
-                <span class="user-meta">${escapeHtml(formatDateTime(ev.at))}</span>
-                <a href="https://www.instagram.com/${encodeURIComponent(ev.username)}/" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open ↗</a>
-              </span>
-            </div>
-          `).join('')}
-        </div>
-      ` : '';
-      return `<div class="alert alert-info">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span><strong>● Live Since Full Export:</strong> ${escapeHtml(parts.join(' · '))} · latest: <code>@${escapeHtml(latestEv.username)}</code></span>
-          <span style="display:flex; gap:6px;">
-            <button id="toggle-live-events-btn" type="button" class="btn btn-sm">${showLiveEventsFeed ? 'Hide ▴' : `Details (${liveEventsSinceFull.length}) ▾`}</button>
-            <button id="clear-live-events-btn" type="button" class="btn btn-sm">Clear</button>
-          </span>
-        </div>
-        ${feedHtml}
-      </div>`;
-    })() : ''}
-    ${fullAgeDays >= 14 ? `<div class="alert alert-info"><strong>Baseline Export is ${fullAgeDays}d old:</strong> Run <strong>⚡ Check Live on IG ↗</strong> + <strong>🔍 Spot Unfollowers</strong> or import a fresh Meta ZIP for a full baseline.</div>` : ''}
-    ${(() => {
       const nowMs = Date.now();
       const dueFollowUps = Object.entries(account.followUps || {}).filter(([, ts]) => ts && ts <= nowMs).map(([u]) => `@${u}`);
       const recentBacks = (account.recentFollowBacks || []).filter((r) => nowMs - r.at <= 14 * 86400000).map((r) => `@${r.username}`);
-      const parts = [];
-      if (recentBacks.length > 0) parts.push(`<strong>Followed Back:</strong> ${escapeHtml(recentBacks.slice(0, 5).join(', '))}`);
-      if (dueFollowUps.length > 0) parts.push(`<strong>Due Follow-Ups (${dueFollowUps.length}):</strong> ${escapeHtml(dueFollowUps.slice(0, 5).join(', '))}`);
-      if (cleanupQueue.length > 0) parts.push(`<strong>Cleanup Queue:</strong> ${cleanupQueue.length} ready to review`);
-      if (parts.length === 0) return '';
-      return `<div class="alert alert-info">${parts.join(' · ')}</div>`;
+      const hasWarn = fullAgeDays >= 14 || looksLikeOneYearExport || prAudit.length > 0 || dueFollowUps.length > 0;
+      const summaryParts = [
+        `${prAudit.length} risky`,
+        `${cleanupQueue.length} to unfollow`,
+        `${notFollowingBackPublic.length} public / ${notFollowingBackPrivate.length} private`,
+      ];
+      if (liveEventsSinceFull.length > 0) summaryParts.unshift(`${liveEventsSinceFull.length} live changes`);
+      if (fullAgeDays >= 14) summaryParts.push(`baseline ${fullAgeDays}d old`);
+      if (looksLikeOneYearExport) summaryParts.push('partial 1y export');
+      if (dueFollowUps.length > 0) summaryParts.push(`${dueFollowUps.length} due`);
+
+      const drawerItems = [];
+      drawerItems.push(`<div class="hairline-row"><span><strong>Action Center (${escapeHtml(brief.greeting)})</strong> · ${prAudit.length} PR flags · ${cleanupQueue.length} queued cuts</span><a href="#/pa" class="btn btn-sm btn-primary">Open</a></div>`);
+      if (liveEventsSinceFull.length > 0) {
+        const fBacks = liveEventsSinceFull.filter((e) => e.type === 'follow_back').length;
+        const unfs = liveEventsSinceFull.filter((e) => e.type === 'unfollow').length;
+        const spotted = liveEventsSinceFull.filter((e) => e.type === 'spot_unfollower').length;
+        const lParts = [];
+        if (fBacks > 0) lParts.push(`+${fBacks} followed back`);
+        if (unfs > 0) lParts.push(`-${unfs} unfollowed`);
+        if (spotted > 0) lParts.push(`${spotted} unfollowers spotted`);
+        if (lParts.length === 0) lParts.push(`${liveEventsSinceFull.length} live change(s)`);
+        const latestEv = liveEventsSinceFull[0];
+        const typeLabel = { follow_back: 'Followed Back', unfollow: 'Unfollowed', spot_unfollower: 'Unfollower Spotted', new_following: 'Following' };
+        drawerItems.push(`<div class="hairline-row"><span><strong>Live Since Export:</strong> ${escapeHtml(lParts.join(' · '))} · latest @${escapeHtml(latestEv.username)}</span><span style="display:flex; gap:6px;"><button id="toggle-live-events-btn" type="button" class="btn btn-sm">${showLiveEventsFeed ? 'Hide Feed' : `Feed (${liveEventsSinceFull.length})`}</button><button id="clear-live-events-btn" type="button" class="btn btn-sm">Clear</button></span></div>`);
+        if (showLiveEventsFeed) {
+          drawerItems.push(`<div style="display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; padding:4px 0 8px;">${liveEventsSinceFull.slice(0, 25).map((ev) => `<div style="display:flex; justify-content:space-between; align-items:center; font-size:12px;"><span>${escapeHtml(typeLabel[ev.type] || ev.type)} · <strong>@${escapeHtml(ev.username)}</strong>${ev.followedBackInDays !== undefined && ev.followedBackInDays !== null ? ` (${ev.followedBackInDays}d)` : ''}</span><span style="display:flex; gap:8px; align-items:center;"><span class="user-meta">${escapeHtml(formatDateTime(ev.at))}</span><a href="https://www.instagram.com/${encodeURIComponent(ev.username)}/" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open</a></span></div>`).join('')}</div>`);
+        }
+      }
+      if (recentBacks.length > 0 || dueFollowUps.length > 0) {
+        const fParts = [];
+        if (recentBacks.length > 0) fParts.push(`Followed Back: ${escapeHtml(recentBacks.slice(0, 5).join(', '))}`);
+        if (dueFollowUps.length > 0) fParts.push(`Due Follow-Ups (${dueFollowUps.length}): ${escapeHtml(dueFollowUps.slice(0, 5).join(', '))}`);
+        drawerItems.push(`<div class="hairline-row"><span>${fParts.join(' · ')}</span></div>`);
+      }
+      if (fullAgeDays >= 14) {
+        drawerItems.push(`<div class="hairline-row"><span><strong>Baseline is ${fullAgeDays}d old.</strong> Run Check Live on IG or import a fresh Meta ZIP.</span><a href="#/import" class="btn btn-sm">Import</a></div>`);
+      }
+      if (looksLikeOneYearExport) {
+        drawerItems.push(`<div class="hairline-row"><span><strong>Partial Export:</strong> Followers list spans ~1 year. Re-export with Date range set to All time.</span></div>`);
+      }
+      const hist = mergedProfileHistory;
+      let backSum = 0, backCnt = 0, cutSum = 0, cutCnt = 0;
+      for (const [uname, h] of Object.entries(hist)) {
+        if (!h?.following || h?.followers === null || h?.followers === undefined) continue;
+        const r = h.followers / Math.max(1, h.following);
+        if (followerSet.has(uname)) { backSum += r; backCnt += 1; } else { cutSum += r; cutCnt += 1; }
+      }
+      const dnaPart = (backCnt + cutCnt >= 3)
+        ? ` · Follower DNA: Back ${backCnt ? (backSum / backCnt).toFixed(1) : '—'}x vs Not-Back ${cutCnt ? (cutSum / cutCnt).toFixed(1) : '—'}x`
+        : '';
+      const cleanupImpact = cleanupQueue.length > 0
+        ? (() => {
+            const curF = current.following.length;
+            const afterF = Math.max(0, curF - cleanupQueue.length);
+            const curR = (current.followers.length / Math.max(1, curF)).toFixed(2);
+            const afterR = (current.followers.length / Math.max(1, afterF)).toFixed(2);
+            return ` · After Cleanup: ${curF}→${afterF} (${curR}x→${afterR}x)`;
+          })()
+        : '';
+      drawerItems.push(`<div class="hairline-row"><span><strong>Not Back Split:</strong> ${notFollowingBackPublic.length} Public · ${notFollowingBackPrivate.length} Private · ${notFollowingBackUnscanned.length} Unscanned${dnaPart}${cleanupImpact}</span></div>`);
+
+      return `
+        <div class="status-strip">
+          <div class="status-strip-row">
+            <div class="status-strip-items">
+              <span class="status-dot${hasWarn ? ' warn' : ''}" aria-hidden="true"></span>
+              <span>${escapeHtml(summaryParts.join(' · '))}</span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <a href="#/focus" class="btn btn-sm">Focus</a>
+              <a href="#/pa" class="btn btn-sm">Action Center</a>
+              <button id="toggle-status-drawer-btn" type="button" class="btn btn-sm">${showStatusDrawer ? 'Hide Details' : 'Details'}</button>
+            </div>
+          </div>
+          ${showStatusDrawer ? `<div class="status-strip-drawer"><div class="hairline-list">${drawerItems.join('')}</div></div>` : ''}
+        </div>
+      `;
     })()}
-    ${looksLikeOneYearExport ? `
-      <div class="alert alert-info">
-        <strong>Partial Export Detected:</strong> Your followers list only spans the last ~1 year. If older followers appear as "Not back", re-export from Meta Accounts Center with <strong>Date range → All time</strong>.
-      </div>
-    ` : ''}
 
     <div class="stats-grid">
       <div class="stat-card">
@@ -1115,159 +1167,76 @@ function renderDashboard() {
         <div class="stat-delta">${analysis.mutuals.length.toLocaleString()} mutuals</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">PR Reputation</div>
-        <div class="stat-value">${computePersonalPaBrief(account, state, activeProfileCache).prScore}/100</div>
-        <div class="stat-delta">${prAudit.length} PR flagged · ${doneSet.size} cleaned up</div>
+        <div class="stat-label">Risky Accounts</div>
+        <div class="stat-value">${prAudit.length}</div>
+        <div class="stat-delta">${doneSet.size} cleaned up · ${cleanupQueue.length} queued</div>
       </div>
     </div>
 
     ${renderGrowthChart(account.snapshots)}
 
-    ${(() => {
-      const peak = computePeakAudienceWindow(account, current);
-      const bestTimeHtml = peak && peak.top3?.length > 0
-        ? `<div class="card" style="padding:12px 14px; margin-bottom:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <strong style="font-size:13px;">🕒 Best Time to Post (Recency-Weighted)</strong>
-              <span class="policy-pill">${escapeHtml(peak.confidence)} confidence (${peak.rawCount} signals)</span>
-            </div>
-            <div class="user-meta" style="margin-top:4px;">Peak audience windows: ${peak.top3.map(([w, c]) => `<strong>${escapeHtml(w)}</strong> (${c})`).join(' · ')}</div>
-          </div>`
-        : '';
-      const rosterHtml = state.accounts.length > 1
-        ? `<div class="card" style="padding:12px 14px; margin-bottom:14px;">
-            <strong style="font-size:13px;">🏢 All Workspaces Roster (${state.accounts.length})</strong>
-            <div style="margin-top:8px; display:flex; flex-direction:column; gap:4px; font-size:12px;">
-              ${state.accounts.map((acc) => {
-                const s = [...(acc.snapshots || [])].sort((a, b) => b.createdAt - a.createdAt)[0];
-                const fCnt = s?.followers?.length || 0;
-                const fgCnt = s?.following?.length || 0;
-                const prCnt = Object.keys(acc.prFlags || {}).length;
-                const pipe = (acc.deals || []).reduce((sum, d) => sum + (Number(d.rate) || 0), 0);
-                return `<div style="display:flex; justify-content:space-between;"><span><strong>${escapeHtml(acc.name)}</strong>${acc.id === account.id ? ' (Active)' : ''}</span><span class="user-meta">${fCnt.toLocaleString()} followers · ${fgCnt.toLocaleString()} following · ${prCnt} PR · \$${pipe.toLocaleString()}</span></div>`;
-              }).join('')}
-            </div>
-          </div>`
-        : '';
-      return `${bestTimeHtml}${rosterHtml}`;
-    })()}
-
-    ${(() => {
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const dt = account.dashboardTodos || {};
-      const doneList = dt.date === todayKey && Array.isArray(dt.done) ? dt.done : [];
-      const prTotal = Object.keys(account.prFlags || {}).filter((u) => !doneSet.has(u)).length;
-      const notBackTotal = pendingNotFollowingBack.length;
-      const inboundTotal = (analysis.fansNotFollowedBack || []).length;
-      const snapAgeDays = current?.createdAt ? Math.floor((Date.now() - current.createdAt) / 86400000) : 99;
-      const erVal = Number(account.ownMonitor?.engagementRate) || 0;
-      const todos = [];
-      if (prTotal > 0) todos.push(['pr_clean', `🛡 Clean ${prTotal} PR-Risk account(s) from Following`, 'High PR Impact']);
-      if (notBackTotal > 20) todos.push(['ratio_trim', `✂ Trim ${Math.min(15, notBackTotal)} Not-Back accounts (${notBackTotal} pending)`, 'Ratio Boost']);
-      if (erVal > 0 && erVal < 3.0) todos.push(['er_boost', `🔥 Boost ER (${erVal.toFixed(1)}% → 3.0%+): Reply to every comment in 60m`, 'Reach Boost']);
-      if (inboundTotal > 0) todos.push(['inbound_check', `💚 Review ${inboundTotal} Inbound Fans who already follow you`, 'Easy Mutuals']);
-      if (snapAgeDays >= 7) todos.push(['snap_refresh', `📥 Import fresh Meta JSON export (${snapAgeDays}d old)`, 'Data Accuracy']);
-      todos.push(['ship_post', `🎬 Ship 1 Reel (2s hook) or Carousel in your Peak Window`, 'Daily Growth']);
-      const doneCountTodo = todos.filter(([k]) => doneList.includes(k)).length;
-      return `
-        <div class="card" style="margin-bottom:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <strong style="font-size:14px;">📋 Profile Performance To-Do List</strong>
-            <span class="badge badge-info">${doneCountTodo}/${todos.length} Done Today</span>
-          </div>
-          <div class="user-list">
-            ${todos.map(([k, label, tag]) => `
-              <label class="user-row" style="cursor:pointer;">
-                <span class="username" style="font-weight:500;">${escapeHtml(label)} <span class="badge" style="margin-left:6px; font-size:10px;">${escapeHtml(tag)}</span></span>
-                <input type="checkbox" class="dash-todo-check" data-todo="${k}" ${doneList.includes(k) ? 'checked' : ''}>
-              </label>
-            `).join('')}
-          </div>
-        </div>`;
-    })()}
-
-    ${(() => {
-      const topTrue = [...analysis.mutuals]
-        .map((u) => {
-          let s = 1;
-          if (engagedSet.has(u.username)) s += 3;
-          if (account.lastDmAt?.[u.username]) s += 3;
-          if (account.lastInteractionAt?.[u.username]) s += 2;
-          if (account.whitelist?.includes(u.username)) s += 2;
-          return { u, s };
-        })
-        .sort((a, b) => b.s - a.s)
-        .slice(0, 5);
-      const topDead = [...pendingNotFollowingBack]
-        .filter((u) => !account.whitelist?.includes(u.username))
-        .map((u) => ({ u, dw: computeDeadWeightScore(u.username, dwCtx) }))
-        .sort((a, b) => b.dw - a.dw)
-        .slice(0, 5);
-      if (topTrue.length === 0 && topDead.length === 0) return '';
-      return `
-        <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom:16px;">
-          <div class="card" style="padding:12px 14px;">
-            <strong style="font-size:13px;">💎 Top True Supporters</strong>
-            <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px; font-size:12px;">
-              ${topTrue.map(({ u, s }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span class="user-meta">(score ${s})</span></span><a href="${escapeHtml(sanitizeUrl(u.href))}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">No mutuals yet</span>'}
-            </div>
-          </div>
-          <div class="card" style="padding:12px 14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="font-size:13px;">💀 Top Dead-Weight Cuts</strong>
-              ${topDead.length > 0 ? `<button id="queue-top-deadweight-btn" class="btn btn-sm btn-danger" type="button" data-users="${escapeHtml(topDead.map((x) => x.u.username).join(','))}">✂ Queue All ${topDead.length}</button>` : ''}
-            </div>
-            <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px; font-size:12px;">
-              ${topDead.map(({ u, dw }) => `<div style="display:flex; justify-content:space-between;"><span>@${escapeHtml(u.username)} <span style="color:var(--warning);">(💀 ${dw})</span></span><a href="${escapeHtml(sanitizeUrl(u.href))}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Open ↗</a></div>`).join('') || '<span class="user-meta">Zero dead-weight accounts</span>'}
-            </div>
-          </div>
+    ${state.accounts.length > 1 ? `
+      <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+        <div class="clean-card-head">
+          <strong class="clean-card-title">All Workspaces (${state.accounts.length})</strong>
         </div>
-      `;
-    })()}
+        <div class="hairline-list">
+          ${state.accounts.map((acc) => {
+            const s = [...(acc.snapshots || [])].sort((a, b) => b.createdAt - a.createdAt)[0];
+            const fCnt = s?.followers?.length || 0;
+            const fgCnt = s?.following?.length || 0;
+            const prCnt = Object.keys(acc.prFlags || {}).length;
+            return `<div class="hairline-row"><span><strong>${escapeHtml(acc.name)}</strong></span><span class="user-meta">${fCnt} followers · ${fgCnt} following · ${prCnt} PR flags</span></div>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
 
-    ${(() => {
-      const hist = mergedProfileHistory;
-      let backSum = 0;
-      let backCnt = 0;
-      let cutSum = 0;
-      let cutCnt = 0;
-      for (const [uname, h] of Object.entries(hist)) {
-        if (!h?.following || h?.followers === null || h?.followers === undefined) continue;
-        const r = h.followers / Math.max(1, h.following);
-        if (followerSet.has(uname)) { backSum += r; backCnt += 1; }
-        else { cutSum += r; cutCnt += 1; }
-      }
-      const dnaPart = (backCnt + cutCnt >= 3)
-        ? ` · <strong>Follower DNA:</strong> Back avg ${backCnt ? (backSum / backCnt).toFixed(1) : '—'}x vs Not-Back ${cutCnt ? (cutSum / cutCnt).toFixed(1) : '—'}x`
-        : '';
-      const cleanupImpact = cleanupQueue.length > 0
-        ? (() => {
-            const curF = current.following.length;
-            const afterF = Math.max(0, curF - cleanupQueue.length);
-            const curR = (current.followers.length / Math.max(1, curF)).toFixed(2);
-            const afterR = (current.followers.length / Math.max(1, afterF)).toFixed(2);
-            return ` · <strong>After Cleanup:</strong> Following ${curF}→${afterF} (${curR}x→${afterR}x)`;
-          })()
-        : '';
-      return `<div class="alert alert-info" style="margin-bottom:16px;">
-        <strong>Not Back Split:</strong> 🌐 ${notFollowingBackPublic.length} Public · 🔒 ${notFollowingBackPrivate.length} Private · ❓ ${notFollowingBackUnscanned.length} Unscanned · <strong>PR Risk:</strong> ⚠ ${prAudit.length}${dnaPart}${cleanupImpact}
-      </div>`;
-    })()}
+    ${mutualAudit.length > 0 ? `
+      <div class="card" style="padding:14px 16px; margin-bottom:16px;">
+        <div class="clean-card-head">
+          <strong class="clean-card-title">Inactive Mutuals (${mutualAudit.length})</strong>
+          <button id="start-mutual-audit-btn" class="btn btn-sm btn-primary" type="button" data-users="${escapeHtml(mutualAudit.slice(0, 100).map((r) => r.username).join(','))}">Audit Top ${Math.min(100, mutualAudit.length)}</button>
+        </div>
+        <div class="hairline-list">
+          ${mutualAudit.slice(0, 5).map((r) => `
+            <div class="hairline-row">
+              <span><strong>@${escapeHtml(r.username)}</strong> <span class="user-meta">${escapeHtml(r.reasons.join(' · '))}</span></span>
+              <span class="policy-pill">Score ${r.score}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     <div class="card">
-      <div class="tabs" role="tablist">
-        ${tabConfig.map((t) => `
-          <button
-            type="button"
-            class="tab-btn${t.key === activeTabObj.key ? ' active' : ''}${t.list.length === 0 ? ' is-empty' : ''}"
-            data-tab="${escapeHtml(t.key)}"
-          >
-            ${escapeHtml(t.label)} (${t.list.length.toLocaleString()})
-          </button>
-        `).join('')}
-      </div>
+      ${(() => {
+        const primaryKeys = ['notFollowingBack', 'mutualAudit', 'cleanupQueue', 'prAudit', 'mutuals'];
+        const primaryTabs = primaryKeys.map((k) => tabConfig.find((t) => t.key === k)).filter(Boolean);
+        const overflowTabs = tabConfig.filter((t) => !primaryKeys.includes(t.key));
+        const activeInOverflow = overflowTabs.some((t) => t.key === activeTabObj.key);
+        return `
+          <div class="segmented-bar" role="tablist">
+            <div class="segmented-control">
+              ${primaryTabs.map((t) => `
+                <button
+                  type="button"
+                  class="seg-btn tab-btn${t.key === activeTabObj.key ? ' active' : ''}${t.list.length === 0 ? ' is-empty' : ''}"
+                  data-tab="${escapeHtml(t.key)}"
+                >${escapeHtml(t.label)} <span class="user-meta" style="opacity:0.75;">(${t.list.length.toLocaleString()})</span></button>
+              `).join('')}
+            </div>
+            ${overflowTabs.length > 0 ? `
+              <select id="more-tabs-select" class="select${activeInOverflow ? ' btn-primary' : ''}" aria-label="More views">
+                <option value="" ${activeInOverflow ? '' : 'selected'}>More Views…</option>
+                ${overflowTabs.map((t) => `<option value="${escapeHtml(t.key)}" ${t.key === activeTabObj.key ? 'selected' : ''}>${escapeHtml(t.label)} (${t.list.length.toLocaleString()})</option>`).join('')}
+              </select>
+            ` : ''}
+          </div>
+        `;
+      })()}
 
-      <div class="toolbar" style="flex-direction:column; align-items:stretch; gap:8px;">
+      <div class="toolbar sticky-toolbar" style="flex-direction:column; align-items:stretch; gap:8px;">
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <input
             id="search-input"
@@ -1284,18 +1253,25 @@ function renderDashboard() {
             <option value="er_desc" ${sortOrder === 'er_desc' ? 'selected' : ''}>Highest ER %</option>
             <option value="followers_desc" ${sortOrder === 'followers_desc' ? 'selected' : ''}>Most Followers</option>
             <option value="deal_desc" ${sortOrder === 'deal_desc' ? 'selected' : ''}>Highest Deal ₹</option>
-            <option value="deadweight_desc" ${sortOrder === 'deadweight_desc' ? 'selected' : ''}>💀 Dead-Weight (High→Low)</option>
+            <option value="deadweight_desc" ${sortOrder === 'deadweight_desc' ? 'selected' : ''}>Suggested Unfollows</option>
+            <option value="mutualdrag_desc" ${sortOrder === 'mutualdrag_desc' ? 'selected' : ''}>Low Engagement</option>
           </select>
           ${cleanupQueue.length > 0
-            ? `<button id="start-guided-cleanup-btn" class="btn btn-sm btn-primary" type="button" title="Launch Guided Priority Cleanup (top 25 highest-ROI unfollows)">🎯 Guided (${Math.min(25, cleanupQueue.length)})</button>`
-            : (pendingNotFollowingBack.length > 0 ? `<button id="auto-pick-cuts-btn" class="btn btn-sm btn-primary" type="button" title="Auto-select top 25 highest Dead-Weight cuts & start Guided Cleanup">🪄 Auto-Pick 25 Cuts</button>` : '')}
-          <button id="cut-only-btn" class="btn btn-sm${cutOnlyFilter ? ' btn-primary' : ''}" type="button" title="Show only Recommended Cut accounts">✂ Cut Only</button>
-          <button id="triage-toggle-btn" class="btn btn-sm${triageEnabled ? ' btn-primary' : ''}" type="button" title="Keyboard Speed Triage: J/K move, U unfollow+mute, W whitelist, D done, Z undo, O open">⚡ Triage${triageEnabled ? ' (On)' : ''}</button>
+            ? `<select id="cleanup-bucket-select" class="select" aria-label="Cleanup bucket" title="Choose which category to clean first">
+                <option value="all">All Cuts (${cleanupQueue.length})</option>
+                <option value="pr">Risky Accounts</option>
+                <option value="tagged">Tagged Unfollow</option>
+                <option value="overdue">Expired Grace (7d+)</option>
+              </select><button id="start-guided-cleanup-btn" class="btn btn-sm btn-primary" type="button" title="Launch Guided Priority Cleanup (top 100 highest-ROI unfollows with Auto-Refill)">Guided (${Math.min(100, cleanupQueue.length)})</button>`
+            : (pendingNotFollowingBack.length > 0 ? `<button id="auto-pick-cuts-btn" class="btn btn-sm btn-primary" type="button" title="Auto-select top 100 highest Dead-Weight cuts & start Guided Cleanup">Pick Top 100</button>` : '')}
+          ${pendingNotFollowingBack.length > 0 ? `<button id="start-modal-cleanup-btn" class="btn btn-sm" type="button" title="Open Instagram Following modal with In-Modal Cleanup Mode">Modal Cleanup ↗</button>` : ''}
+          <button id="cut-only-btn" class="btn btn-sm${cutOnlyFilter ? ' btn-primary' : ''}" type="button" title="Show only Suggested Unfollow accounts">Cut Only</button>
+          <button id="triage-toggle-btn" class="btn btn-sm${triageEnabled ? ' btn-primary' : ''}" type="button" title="Keyboard Speed Triage: J/K move, U unfollow+mute, W whitelist, D done, Z undo, O open">Triage${triageEnabled ? ' (On)' : ''}</button>
           ${(() => {
             const activeCnt = [tagFilter !== 'all', visibilityFilter !== 'all', mutualsFilter !== 'all', relationFilter !== 'all', ageFilter !== 'all', hideVerifiedFilter].filter(Boolean).length;
-            return `<button id="toggle-more-tools-btn" class="btn btn-sm${showMoreTools || activeCnt > 0 ? ' btn-primary' : ''}" type="button">⚙ Filters &amp; Tools${activeCnt > 0 ? ` (${activeCnt})` : ''} ${showMoreTools ? '▴' : '▾'}</button>`;
+            return `<button id="toggle-more-tools-btn" class="btn btn-sm${showMoreTools || activeCnt > 0 ? ' btn-primary' : ''}" type="button">Filters &amp; Tools${activeCnt > 0 ? ` (${activeCnt})` : ''} ${showMoreTools ? '▴' : '▾'}</button>`;
           })()}
-          ${(searchQuery || tagFilter !== 'all' || visibilityFilter !== 'all' || mutualsFilter !== 'all' || relationFilter !== 'all' || ageFilter !== 'all' || hideVerifiedFilter || cutOnlyFilter) ? `<button id="reset-filters-btn" class="btn btn-sm" type="button" title="Clear all active filters">✕ Reset</button>` : ''}
+          ${(searchQuery || tagFilter !== 'all' || visibilityFilter !== 'all' || mutualsFilter !== 'all' || relationFilter !== 'all' || ageFilter !== 'all' || hideVerifiedFilter || cutOnlyFilter) ? `<button id="reset-filters-btn" class="btn btn-sm" type="button" title="Clear all active filters">Reset</button>` : ''}
         </div>
         ${showMoreTools ? `
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:8px; border-top:1px solid rgba(255,255,255,0.08);">
@@ -1306,21 +1282,21 @@ function renderDashboard() {
             </select>
             <select id="visibility-filter-select" class="select" aria-label="Filter by account visibility">
               <option value="all" ${visibilityFilter === 'all' ? 'selected' : ''}>All Visibility</option>
-              <option value="public" ${visibilityFilter === 'public' ? 'selected' : ''}>🌐 Public Only</option>
-              <option value="private" ${visibilityFilter === 'private' ? 'selected' : ''}>🔒 Private Only</option>
-              <option value="unknown" ${visibilityFilter === 'unknown' ? 'selected' : ''}>❓ Unscanned</option>
+              <option value="public" ${visibilityFilter === 'public' ? 'selected' : ''}>Public Only</option>
+              <option value="private" ${visibilityFilter === 'private' ? 'selected' : ''}>Private Only</option>
+              <option value="unknown" ${visibilityFilter === 'unknown' ? 'selected' : ''}>Unscanned</option>
             </select>
             <select id="mutuals-filter-select" class="select" aria-label="Filter by mutual circle">
               <option value="all" ${mutualsFilter === 'all' ? 'selected' : ''}>All Mutuals</option>
-              <option value="has_mutuals" ${mutualsFilter === 'has_mutuals' ? 'selected' : ''}>👥 Has Mutuals</option>
-              <option value="no_mutuals" ${mutualsFilter === 'no_mutuals' ? 'selected' : ''}>🧊 0 Mutuals</option>
+              <option value="has_mutuals" ${mutualsFilter === 'has_mutuals' ? 'selected' : ''}>Has Mutuals</option>
+              <option value="no_mutuals" ${mutualsFilter === 'no_mutuals' ? 'selected' : ''}>0 Mutuals</option>
             </select>
             <select id="relation-filter-select" class="select" aria-label="Filter by relationship tier">
               <option value="all" ${relationFilter === 'all' ? 'selected' : ''}>All Tiers</option>
-              <option value="inner" ${relationFilter === 'inner' ? 'selected' : ''}>💎 Inner Circle</option>
-              <option value="warm" ${relationFilter === 'warm' ? 'selected' : ''}>🟢 Warm</option>
-              <option value="quiet" ${relationFilter === 'quiet' ? 'selected' : ''}>🟡 Quiet Fan</option>
-              <option value="oneway" ${relationFilter === 'oneway' ? 'selected' : ''}>🔴 Silent One-Way</option>
+              <option value="inner" ${relationFilter === 'inner' ? 'selected' : ''}>Inner Circle</option>
+              <option value="warm" ${relationFilter === 'warm' ? 'selected' : ''}>Warm</option>
+              <option value="quiet" ${relationFilter === 'quiet' ? 'selected' : ''}>Quiet Fan</option>
+              <option value="oneway" ${relationFilter === 'oneway' ? 'selected' : ''}>Silent One-Way</option>
             </select>
             <select id="age-filter-select" class="select" aria-label="Filter by age">
               <option value="all" ${ageFilter === 'all' ? 'selected' : ''}>Any Age</option>
@@ -1328,22 +1304,27 @@ function renderDashboard() {
               <option value="6m" ${ageFilter === '6m' ? 'selected' : ''}>&gt; 6 months ago</option>
               <option value="1y" ${ageFilter === '1y' ? 'selected' : ''}>&gt; 1 year ago</option>
             </select>
-            <button id="hide-verified-btn" class="btn btn-sm${hideVerifiedFilter ? ' btn-primary' : ''}" type="button">✓ Hide Verified</button>
+            <button id="hide-verified-btn" class="btn btn-sm${hideVerifiedFilter ? ' btn-primary' : ''}" type="button">Hide Verified</button>
             <select id="bulk-tag-select" class="select" aria-label="Bulk tag filtered">
               <option value="">Bulk Action (${visibleUsers.length})…</option>
-              <option value="__mute__">🔇 Mute Feed on all (${visibleUsers.length})</option>
+              <option value="__mute__">Mute Feed on all (${visibleUsers.length})</option>
+              <option value="__mute_kept__">Mute Kept (Work/IRL) in View</option>
               <option value="__clear_tag__">↩ Clear Tags on all (${visibleUsers.length})</option>
               ${ACCOUNT_TAGS.map((t) => `<option value="${escapeHtml(t)}">Tag all (${visibleUsers.length}) as ${escapeHtml(t)}</option>`).join('')}
             </select>
-            <button id="pace-settings-btn" class="btn btn-sm" type="button">🛡 Speed &amp; Safety (${escapeHtml((state.paceSettings?.preset || 'careful').toUpperCase())})</button>
-            ${notFollowingBackUnscanned.length > 0 ? `<button id="inspect-unscanned-btn" class="btn btn-sm" type="button">🔎 Inspect 5 ↗</button>` : ''}
+            <button id="pace-settings-btn" class="btn btn-sm" type="button">Speed &amp; Safety (${escapeHtml((state.paceSettings?.preset || 'careful').toUpperCase())})</button>
+            ${notFollowingBackUnscanned.length > 0 ? `<button id="inspect-unscanned-btn" class="btn btn-sm" type="button">Inspect 5 ↗</button>` : ''}
             <button id="open-batch-btn" class="btn btn-sm" type="button">Open Next 5 ↗</button>
-            ${prAudit.length > 0 ? `<button id="fix-pr-btn" class="btn btn-sm btn-danger" type="button">Fix Top 5 PR ↗</button><button id="tag-all-pr-unfollow-btn" class="btn btn-sm btn-danger" type="button">✂ Tag PR → Unfollow (${prAudit.length})</button>` : ''}
-            <button id="copy-handles-btn" class="btn btn-sm" type="button">📋 Copy Handles</button>
-            <button id="export-health-card-btn" class="btn btn-sm" type="button">🪞 Health Card</button>
+            ${prAudit.length > 0 ? `<button id="fix-pr-btn" class="btn btn-sm btn-danger" type="button">Fix Top 5 PR ↗</button><button id="tag-all-pr-unfollow-btn" class="btn btn-sm btn-danger" type="button">Tag PR → Unfollow (${prAudit.length})</button>` : ''}
+            <button id="copy-handles-btn" class="btn btn-sm" type="button">Copy Handles</button>
+            <button id="export-health-card-btn" class="btn btn-sm" type="button">Health Card</button>
             ${doneSet.size > 0 ? `<button id="reset-done-btn" class="btn btn-sm" type="button">Reset Done (${doneSet.size})</button>` : ''}
             <button id="export-csv-btn" class="btn btn-sm" type="button">${isPro() ? 'Export CSV' : 'CSV (Pro)'}</button>
             <button id="export-pdf-btn" class="btn btn-sm" type="button">${isPro() ? 'PDF Report' : 'PDF (Pro)'}</button>
+            <span style="display:inline-flex; gap:4px; align-items:center;">
+              <input id="safe-keywords-input" class="input" type="text" style="width:170px; padding:4px 8px; font-size:12px;" placeholder="Safe keywords (e.g. dr., mbbs)" value="${escapeHtml((account.safeKeywords || []).join(', '))}" aria-label="Safe keywords" />
+              <button id="save-safe-keywords-btn" class="btn btn-sm" type="button" title="Protect matching handles/bios from Auto-Pick & Cleanup Mode">Save</button>
+            </span>
           </div>
         ` : ''}
         ${(() => {
@@ -1352,18 +1333,29 @@ function renderDashboard() {
           const hrEntries = paceLog.filter((t) => nowMs - t <= 3600000);
           const hrCount = Math.max(getHourlyDoneCount(), hrEntries.length);
           const dayCount = paceLog.length;
-          if (hrCount === 0 && dayCount === 0) return '';
+          const fPaceLog = (Array.isArray(account.followPaceLog) ? account.followPaceLog : []).filter((t) => nowMs - t <= 86400000);
+          const fHrCount = fPaceLog.filter((t) => nowMs - t <= 3600000).length;
+          const fDayCount = fPaceLog.length;
+          const net24h = fDayCount - dayCount;
+          if (hrCount === 0 && dayCount === 0 && fDayCount === 0) return '';
           const nextStr = hrCount >= 25 && hrEntries.length > 0
             ? ` · next ${new Date(Math.min(...hrEntries) + 3600000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
             : '';
           const warn = hrCount >= 22 || dayCount >= 135 ? 'style="border-color:var(--warning); color:var(--warning);"' : '';
-          return `<div><span class="policy-pill" ${warn} title="Safe manual pace limits: max 25/hour & 150/day">Safe Pace: ${hrCount}/25 hr · ${dayCount}/150 day${escapeHtml(nextStr)}</span></div>`;
+          const fWarn = fHrCount >= 18 || fDayCount >= 100 ? 'style="border-color:var(--warning); color:var(--warning);"' : '';
+          const unfollowPill = (hrCount > 0 || dayCount > 0)
+            ? `<span class="policy-pill" ${warn} title="Safe manual pace limits: max 25/hour & 150/day">Safe Pace: ${hrCount}/25 hr · ${dayCount}/150 day${escapeHtml(nextStr)}</span>`
+            : '';
+          const growthPill = (fDayCount > 0 || dayCount > 0)
+            ? `<span class="policy-pill" ${fWarn} title="Rolling 24h net audience growth (+follows / -unfollows)">24h Net: +${fDayCount} / -${dayCount} (${net24h >= 0 ? '+' : ''}${net24h}) · Follow ${fHrCount}/hr</span>`
+            : '';
+          return `<div style="display:flex; gap:8px; flex-wrap:wrap;">${unfollowPill}${growthPill}</div>`;
         })()}
       </div>
 
       ${triageEnabled ? `
-        <div class="triage-bar">
-          <span><strong>⚡ Speed Triage:</strong> <code>J/K</code> Move · <code>U</code> Unfollow+Mute · <code>W</code> Whitelist · <code>D</code> Done · <code>Z</code> Undo · <code>O</code> Open</span>
+        <div class="triage-bar floating-triage">
+          <span><strong>Speed Triage:</strong> <code>J/K</code> Move · <code>U</code> Unfollow+Mute · <code>W</code> Whitelist · <code>D</code> Done · <code>Z</code> Undo · <code>O</code> Open</span>
           <span style="display:flex; align-items:center; gap:8px;">
             ${lastTriageUndo ? `<button id="triage-undo-btn" class="btn btn-sm" type="button">↩ Undo @${escapeHtml(lastTriageUndo.username)}</button>` : ''}
             <span>Row ${visibleUsers.length > 0 ? triageIndex + 1 : 0}/${visibleUsers.length} · <strong>${triageCount} triaged</strong></span>
@@ -1386,8 +1378,8 @@ function renderDashboard() {
             const followedAtTs = (account.followedAt || {})[u.username] || null;
             const dealObj = (account.creatorDeals || {})[u.username];
             const dealStr = dealObj ? ` · ₹${dealObj.amount}${dealObj.paid ? ' (Paid)' : ''}` : '';
-            const reasonStr = followReason ? ` · ❓ ${followReason}` : '';
-            const dmStr = lastDmTs ? ` · 💬 ${Math.max(0, Math.floor((Date.now() - lastDmTs) / 86400000)) === 0 ? 'Today' : `${Math.floor((Date.now() - lastDmTs) / 86400000)}d ago`}` : '';
+            const reasonStr = followReason ? ` · ${followReason}` : '';
+            const dmStr = lastDmTs ? ` · ${Math.max(0, Math.floor((Date.now() - lastDmTs) / 86400000)) === 0 ? 'Today' : `${Math.floor((Date.now() - lastDmTs) / 86400000)}d ago`}` : '';
             const pendStr = (followedAtTs && !followerSet.has(u.username))
               ? (() => {
                   const d = Math.max(1, Math.ceil((Date.now() - followedAtTs) / 86400000));
@@ -1411,33 +1403,36 @@ function renderDashboard() {
                       const histU = mergedProfileHistory[u.username];
                       const vis = histU?.isPrivate;
                       const visBadge = vis === true
-                        ? ' <span class="policy-pill" style="margin-left:6px;">🔒 Private</span>'
+                        ? ' <span class="policy-pill" style="margin-left:6px;">Private</span>'
                         : vis === false
-                          ? ' <span class="policy-pill" style="margin-left:6px;">🌐 Public</span>'
+                          ? ' <span class="policy-pill" style="margin-left:6px;">Public</span>'
                           : '';
                       const verBadge = histU?.isVerified
-                        ? ' <span class="policy-pill" style="margin-left:6px; border-color:var(--accent); color:var(--accent);">✓ Verified</span>'
+                        ? ' <span class="policy-pill" style="margin-left:6px; border-color:var(--accent); color:var(--accent);">Verified</span>'
+                        : '';
+                      const goneBadge = histU?.unavailable
+                        ? ' <span class="policy-pill" style="margin-left:6px; border-color:var(--warning, #f59e0b); color:var(--warning, #f59e0b);">Gone / Renamed</span>'
                         : '';
                       const verd = verdictMap[u.username];
                       const dw = deadWeightMap[u.username] ?? 0;
                       let primaryPill = '';
                       if (prSet.has(u.username)) {
-                        primaryPill = ' <span class="policy-pill" style="margin-left:6px; border-color:var(--danger); color:var(--danger);">⚠ PR Risk</span>';
+                        primaryPill = ' <span class="policy-pill" style="margin-left:6px; border-color:var(--danger); color:var(--danger);">PR Risk</span>';
                       } else if (verd) {
                         const verdStyle = verd.tone === 'warn'
                           ? 'border-color:var(--danger); color:var(--danger);'
                           : verd.tone === 'good'
                             ? 'border-color:var(--success); color:var(--success);'
                             : '';
-                        const dwSuffix = dw >= 55 && verd.key === 'cut' ? ` · 💀 ${dw}` : '';
+                        const dwSuffix = dw >= 55 && verd.key === 'cut' ? ` · ${dw}` : '';
                         primaryPill = ` <span class="policy-pill" style="margin-left:6px; ${verdStyle}">${escapeHtml(verd.label)}${dwSuffix}</span>`;
                       }
                       const tl = churnTimelineMap?.get(u.username);
                       const cCnt = churnMap?.get(u.username) || 0;
                       const tlBadge = (tl?.unfollowedAt && (activeTabObj.key === 'unfollowedSinceLast' || activeTabObj.key === 'serialChurners'))
-                        ? ` <span class="policy-pill" style="margin-left:6px;">📅 ${escapeHtml(formatDate(tl.firstSeenAt))} → ${escapeHtml(formatDate(tl.unfollowedAt))}${cCnt >= 2 ? ` · 🔁 ${cCnt}x` : ''}</span>`
+                        ? ` <span class="policy-pill" style="margin-left:6px;">${escapeHtml(formatDate(tl.firstSeenAt))} → ${escapeHtml(formatDate(tl.unfollowedAt))}${cCnt >= 2 ? ` · ${cCnt}x` : ''}</span>`
                         : '';
-                      return `${verBadge}${visBadge}${primaryPill}${tlBadge}`;
+                      return `${verBadge}${visBadge}${goneBadge}${primaryPill}${tlBadge}`;
                     })()}</div>
                     <div class="user-meta">${escapeHtml(metaText)}${(() => {
                       const histU = mergedProfileHistory[u.username];
@@ -1457,7 +1452,7 @@ function renderDashboard() {
                     data-username="${escapeHtml(u.username)}"
                     title="${noteText ? escapeHtml(noteText) : 'Add private note'}"
                   >
-                    ${noteText ? '✎ Note' : '✎'}
+                    ${noteText ? 'Note' : ''}
                   </button>
                   <select class="select btn-sm row-tag-select" data-username="${escapeHtml(u.username)}" aria-label="Tag account">
                     <option value="" ${currentTag === '' ? 'selected' : ''}>Tag…</option>
@@ -1469,7 +1464,7 @@ function renderDashboard() {
                     data-username="${escapeHtml(u.username)}"
                     title="${currentTag === 'Unfollow' ? 'Clear Unfollow tag' : '1-Click Cut: Tag Unfollow + Mute Feed'}"
                   >
-                    ${currentTag === 'Unfollow' ? '✓✂' : '✂'}
+                    ${currentTag === 'Unfollow' ? '' : ''}
                   </button>
                   <button
                     type="button"
@@ -1486,15 +1481,14 @@ function renderDashboard() {
                   >
                     Open Profile ↗
                   </a>
-                  ${(['notFollowingBack', 'notFollowingBackPublic', 'notFollowingBackPrivate', 'notFollowingBackUnscanned', 'cleanupQueue', 'offHoursReview', 'prAudit'].includes(activeTabObj.key)) ? `
+                  ${(['notFollowingBack', 'cleanupQueue', 'offHoursReview', 'prAudit'].includes(activeTabObj.key)) ? `
                     <button
                       type="button"
                       class="btn btn-sm mark-done-btn"
                       data-username="${escapeHtml(u.username)}"
                       title="Mark as manually unfollowed"
                     >
-                      Done ✓
-                    </button>
+                      Done                     </button>
                   ` : ''}
                 </div>
               </div>
@@ -1510,6 +1504,362 @@ function renderDashboard() {
   `;
 }
 
+function renderFocus() {
+  const account = getActiveAccount();
+  const snapshots = [...account.snapshots].sort((a, b) => b.createdAt - a.createdAt);
+  const current = snapshots[0] || { followers: [], following: [] };
+  const tagsMap = account.tags || {};
+  const doneSet = new Set(account.doneUsers || []);
+  const mergedProfileHistory = { ...(account.profileHistory || {}), ...(activeProfileCache || {}) };
+
+  const fmtLocalKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayD = new Date();
+  const lifeTodayKey = fmtLocalKey(todayD);
+  const lg = {
+    purposeGate: true,
+    dailyCapMinutes: 15,
+    createBeforeConsume: true,
+    lateNightExit: true,
+    dailySeconds: {},
+    createdDates: {},
+    walkAwayDates: {},
+    ...(state.lifeGuard || {}),
+  };
+  const dailySec = lg.dailySeconds || {};
+  const todayMin = Math.floor((Number(dailySec[lifeTodayKey]) || 0) / 60);
+  let weekSec = 0;
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(todayD);
+    d.setDate(d.getDate() - i);
+    weekSec += Number(dailySec[fmtLocalKey(d)]) || 0;
+  }
+  const weekMin = Math.floor(weekSec / 60);
+  const capMin = Math.max(5, Math.min(180, Number(lg.dailyCapMinutes) || 15));
+  const capHit = todayMin >= capMin;
+  const mainDone = Boolean(lg.createdDates?.[lifeTodayKey]);
+  const walkDates = lg.walkAwayDates || {};
+  let walkStreak = 0;
+  const wd = new Date(todayD);
+  if (!walkDates[lifeTodayKey]) wd.setDate(wd.getDate() - 1);
+  for (let i = 0; i < 60; i += 1) {
+    if (walkDates[fmtLocalKey(wd)]) { walkStreak += 1; wd.setDate(wd.getDate() - 1); } else break;
+  }
+  const walkTotal = Object.values(walkDates).reduce((sum, v) => sum + (Number(v) || 0), 0);
+
+  const circleTags = new Set(['Core Fan', 'Inner Circle', 'Work', 'Work / Peer', 'Work-Life']);
+  const wlSetCircle = new Set(account.whitelist || []);
+  const circleCandidates = [];
+  const seenCircle = new Set();
+  const nowMs = Date.now();
+  const thirtyDaysMs = 30 * 86400000;
+  const addCircle = (uname, reason) => {
+    if (!uname || seenCircle.has(uname) || doneSet.has(uname) || tagsMap[uname] === 'Social Obligation') return;
+    const lastTs = Number(account.lastDmAt?.[uname]) || 0;
+    if (lastTs && (nowMs - lastTs) <= thirtyDaysMs) return;
+    seenCircle.add(uname);
+    circleCandidates.push({ username: uname, reason, daysAgo: lastTs ? Math.floor((nowMs - lastTs) / 86400000) : null });
+  };
+  for (const [uname, tag] of Object.entries(tagsMap)) {
+    if (circleTags.has(tag)) addCircle(uname, tag);
+  }
+  for (const uname of wlSetCircle) addCircle(uname, 'Whitelisted');
+  circleCandidates.sort((a, b) => (b.daysAgo ?? 9999) - (a.daysAgo ?? 9999));
+  const circleList = circleCandidates.slice(0, 5);
+
+  const se = computeStoryEngineSummary(state, account);
+  const q = se.todayQuest;
+  const doneSlots = (q.build ? 1 : 0) + (q.story ? 1 : 0) + (q.earn ? 1 : 0);
+  const heatmapHtml = se.days.map((d) => {
+    const bg = d.count === 0 ? 'rgba(255,255,255,0.08)' : d.count === 1 ? 'rgba(48,209,88,0.38)' : d.count === 2 ? 'rgba(48,209,88,0.68)' : '#30d158';
+    return `<span title="${escapeHtml(d.key)}: ${d.count}/3 shipped" style="width:11px; height:11px; border-radius:3px; background:${bg}; display:inline-block;"></span>`;
+  }).join('');
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Focus &amp; Circles</h1>
+        <p class="page-subtitle">Daily attention limits, inner-circle check-ins, relationships, and draft workflow for ${escapeHtml(account.name)}.</p>
+      </div>
+      <div class="header-actions" style="display:flex; gap:8px; align-items:center;">
+        <button id="toggle-personal-modules-btn" type="button" class="btn btn-sm${state.lifeGuard?.showPersonalModules ? ' btn-primary' : ''}">${state.lifeGuard?.showPersonalModules ? 'Hide Personal Modules' : 'Personal Modules'}</button>
+        <a href="#/dashboard" class="btn btn-sm">Back to Dashboard</a>
+      </div>
+    </div>
+
+    ${renderBanner()}
+
+    <div class="two-col-grid">
+      <div class="card" style="padding:16px 18px;">
+        <div class="clean-card-head">
+          <strong class="clean-card-title">Life Guard &amp; Daily Focus</strong>
+          <span class="badge ${capHit ? 'badge-danger' : 'badge-info'}">${todayMin}/${capMin}m today · ${weekMin}m / 7d</span>
+        </div>
+        <div class="pill-row">
+          <span class="neutral-pill">Walk-aways: <strong>${walkTotal}</strong>${walkStreak > 0 ? ` · ${walkStreak}d streak` : ''}</span>
+          <span class="neutral-pill">Today: <strong>${doneSlots}/3</strong> shipped</span>
+          <span class="neutral-pill">Output streak: <strong>${se.streak}d</strong></span>
+        </div>
+        <div class="hairline-list">
+          <label class="hairline-row" style="cursor:pointer;">
+            <span>Main thing done today (unlocks feed)</span>
+            <input type="checkbox" id="lg-main-thing-check" ${mainDone ? 'checked' : ''}>
+          </label>
+          <label class="hairline-row" style="cursor:pointer;">
+            <span>Purpose Gate (10s pause on IG)</span>
+            <input type="checkbox" id="lg-purpose-gate" ${lg.purposeGate !== false ? 'checked' : ''}>
+          </label>
+          <label class="hairline-row" style="cursor:pointer;">
+            <span>Create Before Consume</span>
+            <input type="checkbox" id="lg-create-lock" ${lg.createBeforeConsume !== false ? 'checked' : ''}>
+          </label>
+          <label class="hairline-row" style="cursor:pointer;">
+            <span>Late-Night Exit Ramp (11pm–6am)</span>
+            <input type="checkbox" id="lg-late-night" ${lg.lateNightExit !== false ? 'checked' : ''}>
+          </label>
+          <div class="hairline-row">
+            <span>Daily cap (minutes)</span>
+            <input type="number" id="lg-daily-cap" class="input" min="5" max="180" step="5" value="${capMin}" style="width:72px; padding:4px 8px; text-align:right;" />
+          </div>
+        </div>
+        <div class="clean-divider"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span class="section-eyebrow">Win the Day</span>
+          <div class="heatmap-mini">${heatmapHtml}</div>
+        </div>
+        <div class="hairline-list" style="margin-bottom:10px;">
+          <label class="hairline-row" style="cursor:pointer;"><span>1 Build (Skill / Product)</span><input type="checkbox" id="se-quest-build" ${q.build ? 'checked' : ''}></label>
+          <label class="hairline-row" style="cursor:pointer;"><span>1 Story (Shareable Proof)</span><input type="checkbox" id="se-quest-story" ${q.story ? 'checked' : ''}></label>
+          <label class="hairline-row" style="cursor:pointer;"><span>1 Earn (Value / Offer)</span><input type="checkbox" id="se-quest-earn" ${q.earn ? 'checked' : ''}></label>
+        </div>
+        <div class="compact-field-row">
+          <input id="se-ship-note-input" class="input" type="text" style="flex:1; padding:6px 10px; font-size:12px;" placeholder="1-line proof shipped today…" value="${escapeHtml(q.shipNote || '')}" aria-label="Proof shipped today" />
+          <button id="se-ship-note-save" type="button" class="btn btn-sm">Log</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:16px 18px;">
+        <div class="clean-card-head">
+          <strong class="clean-card-title">Circle Check-in</strong>
+          <span class="user-meta">Inner Circle &amp; Work</span>
+        </div>
+        ${circleList.length === 0 ? `
+          <div class="user-meta">All inner-circle contacts are up to date, or tag accounts as <strong>Inner Circle</strong> / <strong>Work</strong> on the Dashboard.</div>
+        ` : `
+          <div class="hairline-list">
+            ${circleList.map((c) => `
+              <div class="hairline-row">
+                <div>
+                  <strong>@${escapeHtml(c.username)}</strong>
+                  <div class="user-meta">${escapeHtml(c.reason)}${c.daysAgo !== null ? ` · ${c.daysAgo}d ago` : ' · No check-in logged'}</div>
+                </div>
+                <span style="display:flex; gap:6px; align-items:center;">
+                  <a href="https://ig.me/m/${encodeURIComponent(c.username)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">DM ↗</a>
+                  <button type="button" class="btn btn-sm circle-checkin-irl-btn" data-user="${escapeHtml(c.username)}">Met IRL</button>
+                </span>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+
+    ${state.lifeGuard?.showPersonalModules ? `
+    ${(() => {
+      const conn = computeConnectionsSummary(account, current, mergedProfileHistory);
+      const { weekKey, weekly3, chatClocks, lowReciprocity, clarityChecks = [], lessons = [], scorecard } = conn;
+      const coolOffDraft = String(state.lifeGuard?.coolOffDraft || '');
+      return `
+        <div class="card" style="padding:16px 18px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <strong style="font-size:14px;">Connections</strong>
+            <span class="badge badge-info">Weekly 3 · ${escapeHtml(weekKey)}</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; font-size:12px;">
+            <span class="policy-pill">Open Loops: <strong>${scorecard.openLoops}/3</strong></span>
+            <span class="policy-pill">DM → IRL: <strong>${scorecard.dmToIrlPct !== null ? `${scorecard.dmToIrlPct}%` : '—'}</strong></span>
+            <span class="policy-pill">Median Days: <strong>${scorecard.medianDaysToCoffee !== null ? `${scorecard.medianDaysToCoffee}d` : '—'}</strong></span>
+            <span class="policy-pill">Clean Exits: <strong>${scorecard.cleanExits}</strong></span>
+          </div>
+          ${lessons.length > 0 ? `
+            <div style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:rgba(10,132,255,0.08); border:1px solid rgba(10,132,255,0.22); font-size:11.5px;">
+              <strong>Recent Lessons (Break Old Patterns):</strong>
+              <div style="margin-top:4px; display:flex; flex-direction:column; gap:2px;">
+                ${lessons.map((l) => `<div class="user-meta">• ${escapeHtml(l.text)}</div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <div class="user-meta" style="margin-bottom:10px;">
+            Anti-swipe cap: max 3 quality moves per week · 7-day Chat-to-Coffee clock · Met IRL graduates to Inner Circle.
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-bottom:12px;">
+            <div style="padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
+              <strong style="font-size:12px;">This Week's 3 Quality Moves (${weekly3.length}/3)</strong>
+              <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px; font-size:12px;">
+                ${weekly3.length === 0 ? '<span class="user-meta">Tag profiles as Dating, Vibe, or Serious—or import mutuals—to populate your Weekly 3.</span>' : weekly3.map((c) => {
+                  const lowCons = c.flakedPlans >= 2 && c.flakedPlans >= c.keptPlans;
+                  return `
+                  <div style="display:flex; flex-direction:column; gap:4px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.06);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <span><strong>@${escapeHtml(c.username)}</strong>${c.tag ? ` <span class="policy-pill" style="margin-left:4px;">${escapeHtml(c.tag)}</span>` : ''}</span>
+                      <span>
+                        ${c.metIrlAt ? '<span class="policy-pill" style="color:var(--success); border-color:var(--success);">Met IRL </span>' : ''}
+                        ${lowCons ? '<span class="policy-pill" style="color:var(--warning); border-color:var(--warning);">Low Consistency</span>' : ''}
+                      </span>
+                    </div>
+                    <div class="user-meta">${escapeHtml(c.trustStrip.join(' · '))}${(c.keptPlans || c.flakedPlans) ? ` · Plans: ${c.keptPlans} kept / ${c.flakedPlans} flaked` : ''}</div>
+                    ${c.note ? `<div class="user-meta"><em>Non-negotiable / note: ${escapeHtml(c.note)}</em></div>` : ''}
+                    <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:2px;">
+                      <button type="button" class="btn btn-sm dg-copy-opener-btn" data-username="${escapeHtml(c.username)}">Copy Opener</button>
+                      <a href="https://www.instagram.com/${encodeURIComponent(c.username)}/" target="_blank" rel="noopener noreferrer" class="btn btn-sm">DM ↗</a>
+                      <button type="button" class="btn btn-sm dg-init-you-btn" data-username="${escapeHtml(c.username)}" title="Log that you initiated a DM">+You</button>
+                      <button type="button" class="btn btn-sm dg-init-them-btn" data-username="${escapeHtml(c.username)}" title="Log that they replied or messaged">+Them</button>
+                      <button type="button" class="btn btn-sm dg-kept-plan-btn" data-username="${escapeHtml(c.username)}" title="Actions over words: kept a plan">Kept </button>
+                      <button type="button" class="btn btn-sm dg-flaked-plan-btn" data-username="${escapeHtml(c.username)}" title="Cancelled or flaked on a plan">Flaked</button>
+                      ${!c.metIrlAt ? `<button type="button" class="btn btn-sm dg-met-irl-btn" data-username="${escapeHtml(c.username)}">Met IRL </button>` : ''}
+                    </div>
+                  </div>
+                `; }).join('')}
+              </div>
+              ${clarityChecks.length > 0 ? `
+                <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.08);">
+                  <strong style="font-size:12px;">Day-21 Clarity Check (${clarityChecks.length})</strong>
+                  <div style="margin-top:6px; display:flex; flex-direction:column; gap:6px; font-size:12px;">
+                    ${clarityChecks.slice(0, 3).map((cc) => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span>@${escapeHtml(cc.username)} <span class="user-meta">(${cc.daysSinceMet}d since IRL)</span></span>
+                        <span style="display:flex; gap:4px;">
+                          <button type="button" class="btn btn-sm dg-copy-clarity-btn" data-username="${escapeHtml(cc.username)}">Copy Script</button>
+                          <button type="button" class="btn btn-sm dg-clarity-done-btn" data-username="${escapeHtml(cc.username)}">Aligned </button>
+                        </span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
+            <div style="padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
+              <strong style="font-size:12px;">⏱ Chat-to-Coffee Clock (7-Day Rule)</strong>
+              <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px; font-size:12px;">
+                ${chatClocks.length === 0 ? '<span class="user-meta">No active timers. Click <strong>+You</strong> or <strong>+Them</strong> on a Dating/Vibe account to start the 7-day clock.</span>' : chatClocks.slice(0, 5).map((cl) => {
+                  const badgeStyle = cl.stage === 'decide' ? 'color:var(--danger); border-color:var(--danger);' : (cl.stage === 'nudge' ? 'color:var(--warning); border-color:var(--warning);' : '');
+                  return `
+                    <div style="display:flex; flex-direction:column; gap:4px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.06);">
+                      <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span><strong>@${escapeHtml(cl.username)}</strong></span>
+                        <span class="policy-pill" style="${badgeStyle}">Day ${cl.daysSinceStart}/7</span>
+                      </div>
+                      <div class="user-meta">${escapeHtml(cl.hint)} (You: ${cl.initYou} · Them: ${cl.initThem})</div>
+                      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-sm dg-met-irl-btn" data-username="${escapeHtml(cl.username)}">Met IRL </button>
+                        <button type="button" class="btn btn-sm dg-copy-exit-btn" data-username="${escapeHtml(cl.username)}">Copy Kind Exit</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              ${lowReciprocity.length > 0 ? `
+                <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.08);">
+                  <strong style="font-size:12px; color:var(--warning);">Low Reciprocity Watch (${lowReciprocity.length})</strong>
+                  <div style="margin-top:6px; display:flex; flex-direction:column; gap:6px; font-size:12px;">
+                    ${lowReciprocity.slice(0, 3).map((lr) => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <span>@${escapeHtml(lr.username)} <span class="user-meta">(You ${lr.initYou} : Them ${lr.initThem})</span></span>
+                        <button type="button" class="btn btn-sm dg-not-match-btn" data-username="${escapeHtml(lr.username)}">Not a Match</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <div style="margin-bottom:10px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.08);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <strong style="font-size:12px;">Cool-Off Scratchpad (Draft Locally Before Sending)</strong>
+              <span class="user-meta" style="font-size:11px;">Sleep on emotional texts.</span>
+            </div>
+            <textarea id="dg-cooloff-text" class="input" rows="2" style="width:100%; font-size:12px; resize:vertical; margin-bottom:6px;" placeholder="Write the reactive draft here instead of sending it at 1 AM…">${escapeHtml(coolOffDraft)}</textarea>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button id="dg-save-cooloff-btn" type="button" class="btn btn-sm">Save Draft</button>
+              <button id="dg-copy-repair-btn" type="button" class="btn btn-sm">Copy Repair Script</button>
+              ${coolOffDraft ? '<button id="dg-clear-cooloff-btn" type="button" class="btn btn-sm">Clear</button>' : ''}
+            </div>
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:8px; border-top:1px solid rgba(255,255,255,0.08);">
+            <input id="dg-handle-input" class="input" type="text" style="width:130px; padding:4px 8px; font-size:12px;" placeholder="@username" aria-label="Connection username" />
+            <select id="dg-source-input" class="select" style="padding:4px 8px; font-size:12px;" aria-label="Connection source">
+              ${CONNECTION_SOURCES.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}
+            </select>
+            <select id="dg-intent-input" class="select" style="padding:4px 8px; font-size:12px;" aria-label="Connection intent">
+              ${DATING_INTENT_TAGS.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}
+            </select>
+            <input id="dg-note-input" class="input" type="text" style="flex:1; min-width:150px; padding:4px 8px; font-size:12px;" placeholder="Non-negotiable / how you met (private)" aria-label="Private compatibility note" />
+            <button id="dg-add-intent-btn" type="button" class="btn btn-sm btn-primary">Save Intent</button>
+          </div>
+        </div>
+      `;
+    })()}
+
+    <div class="card" style="padding:16px 18px; margin-bottom:16px;">
+      <div class="clean-card-head">
+        <strong class="clean-card-title">Story Draft &amp; Earn Loop</strong>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <span class="neutral-pill">Earned: <strong>₹${se.totalEarnedInr.toLocaleString()}</strong></span>
+          <span class="neutral-pill">Open Leads: <strong>${se.openLeads}</strong></span>
+          ${se.vaultCount > 0 ? `<button id="se-remix-vault-btn" type="button" class="btn btn-sm">Copy Vault (${se.vaultCount})</button>` : ''}
+        </div>
+      </div>
+      <div class="two-col-grid" style="margin-bottom:0;">
+        <div>
+          <div class="section-eyebrow">Story Draft</div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <select id="se-arc-select" class="select" style="padding:6px 10px; font-size:12px;" aria-label="Story arc">
+              ${STORY_ARCS.map((a) => `<option value="${escapeHtml(a.key)}" ${se.lastArc === a.key ? 'selected' : ''}>${escapeHtml(a.label)}</option>`).join('')}
+            </select>
+            <input id="se-topic-input" class="input" type="text" style="padding:6px 10px; font-size:12px;" placeholder="Setup: what you tried to do…" />
+            <input id="se-detail-input" class="input" type="text" style="padding:6px 10px; font-size:12px;" placeholder="Turning point / messy middle…" />
+            <input id="se-payoff-input" class="input" type="text" style="padding:6px 10px; font-size:12px;" placeholder="Takeaway / rule someone can steal…" />
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button id="se-copy-story-btn" type="button" class="btn btn-sm btn-primary">Copy Story Draft</button>
+              <button id="se-save-vault-btn" type="button" class="btn btn-sm">Save to Vault</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="section-eyebrow">Earn Loop (Lead → Sample → Paid)</div>
+          <div class="compact-field-row" style="margin-bottom:${se.leads.length > 0 ? '8px' : '0'};">
+            <input id="se-lead-target" class="input" type="text" style="width:120px; padding:6px 8px; font-size:12px;" placeholder="@handle / name" />
+            <input id="se-lead-offer" class="input" type="text" style="flex:1; min-width:120px; padding:6px 8px; font-size:12px;" placeholder="Problem solved / offer" />
+            <input id="se-lead-amount" class="input" type="number" min="0" style="width:84px; padding:6px 8px; font-size:12px;" placeholder="₹" />
+            <button id="se-add-lead-btn" type="button" class="btn btn-sm btn-primary">Add</button>
+          </div>
+          ${se.leads.length > 0 ? `<div class="hairline-list">
+            ${se.leads.map((l) => {
+              const nextStage = l.stage === 'Lead' ? 'Sample' : l.stage === 'Sample' ? 'Paid' : 'Lead';
+              return `<div class="hairline-row">
+                <span><strong>${escapeHtml(l.target)}</strong> · ${escapeHtml(l.offer)}${Number(l.amountInr) > 0 ? ` · <strong>₹${Number(l.amountInr).toLocaleString()}</strong>` : ''}</span>
+                <span style="display:flex; gap:4px; align-items:center;">
+                  <button type="button" class="btn btn-sm se-lead-stage-btn" data-id="${escapeHtml(l.id)}" data-next="${nextStage}">${escapeHtml(l.stage)} → ${nextStage}</button>
+                  <button type="button" class="btn btn-sm se-lead-del-btn" data-id="${escapeHtml(l.id)}" title="Remove">×</button>
+                </span>
+              </div>`;
+            }).join('')}
+          </div>` : '<div class="user-meta" style="margin-top:8px;">No active leads yet. Add one outreach or offer above.</div>'}
+        </div>
+      </div>
+    </div>
+    ` : `
+      <div class="card" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <span class="user-meta">Optional <strong>Connections</strong>, <strong>Story Draft</strong>, and <strong>Earn Loop</strong> modules are hidden to keep Focus distraction-free.</span>
+        <button id="enable-personal-modules-btn" type="button" class="btn btn-sm">Show Modules</button>
+      </div>
+    `}
+  `;
+}
+
 function renderImport() {
   const account = getActiveAccount();
   return `
@@ -1522,12 +1872,12 @@ function renderImport() {
         <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Request Meta Export ↗</a>
         <button id="remind-export-btn" class="btn" type="button" title="Set a 15-minute desktop reminder to download your Meta export">⏰ Remind in 15m</button>
         <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
-        <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">💾 Export Backup</button>
+        <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">Export Backup</button>
         <input id="restore-backup-input" type="file" accept=".json" hidden>
-        <button id="restore-backup-btn" class="btn" type="button" title="Restore full workspace backup (.json)">♻ Restore Backup</button>
-        <button id="export-vault-btn" class="btn" type="button" title="Export password-encrypted cross-browser sync file (.igvault)">🔐 Export .igvault</button>
+        <button id="restore-backup-btn" class="btn" type="button" title="Restore full workspace backup (.json)">Restore Backup</button>
+        <button id="export-vault-btn" class="btn" type="button" title="Export password-encrypted cross-browser sync file (.igvault)">Export .igvault</button>
         <input id="import-vault-input" type="file" accept=".igvault,.json" hidden>
-        <button id="import-vault-btn" class="btn" type="button" title="Import encrypted .igvault from Chrome, Firefox, or Edge">🔓 Import .igvault</button>
+        <button id="import-vault-btn" class="btn" type="button" title="Import encrypted .igvault from Chrome, Firefox, or Edge">Import .igvault</button>
       </div>
     </div>
 
@@ -1580,15 +1930,12 @@ function renderImport() {
 function renderToolkit() {
   const prefs = state.desktopPrefs || {};
   const snippets = state.dmSnippets || [];
-  const draft = state.captionDraft || '';
-  const bioDraft = state.bioDraft || '';
-  const hashtagCount = (draft.match(/#[\w\u00C0-\u024F]+/g) || []).length;
 
   const prefItems = [
     { key: 'saveMedia', label: 'Save Media', desc: 'Show a Save button on visible photos & direct videos on instagram.com.' },
-    { key: 'videoPlayer', label: 'Enhanced Video Player', desc: 'Add seek bar, playback speed (1x–2x), J/L ±5s shortcuts & 📷 PNG frame capture.' },
+    { key: 'videoPlayer', label: 'Enhanced Video Player', desc: 'Add seek bar, playback speed (1x–2x), J/L ±5s shortcuts & PNG frame capture.' },
     { key: 'photoViewer', label: 'Full-Window Photo Viewer', desc: 'Show a Zoom button on photos (or press Z) for full-window lightbox zoom.' },
-    { key: 'creatorDrawer', label: 'On-Page Creator Drawer (Alt+I)', desc: 'Show a floating Toolkit button on instagram.com for quick DM snippets & captions.' },
+    { key: 'creatorDrawer', label: 'On-Page Creator Drawer (Alt+I)', desc: 'Show a floating Toolkit button on instagram.com for quick DM snippets.' },
     { key: 'mobileFrame', label: 'Mobile Frame Preview', desc: 'Center instagram.com in a 430px phone-width layout on desktop.' },
     { key: 'dmPrivacyBlur', label: 'DM Privacy Blur', desc: 'Blur DM previews & messages until hovered for safe screen-sharing.' },
     { key: 'zenMode', label: 'Zen Mode', desc: 'Hide public like & view counts on instagram.com for calm browsing.' },
@@ -1605,10 +1952,13 @@ function renderToolkit() {
   return `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Desktop &amp; Creator Toolkit</h1>
-        <p class="page-subtitle">Safe visual polish for instagram.com plus local DM snippets &amp; caption drafts.</p>
+        <h1 class="page-title">Settings &amp; Toolkit</h1>
+        <p class="page-subtitle">Safe visual polish for instagram.com, Grid Previewer, and local DM snippets.</p>
       </div>
-      <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open Instagram Desktop ↗</a>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="#/pro" class="btn">Pro &amp; Backup</a>
+        <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open Instagram Desktop ↗</a>
+      </div>
     </div>
 
     ${renderBanner()}
@@ -1628,16 +1978,16 @@ function renderToolkit() {
             </label>
           </div>
         `).join('')}
-          <div class="user-row">
-            <div>
-              <div class="username">Weekly Snapshot Reminder</div>
-              <div class="user-meta">Show an extension badge every 7 days reminding you to import a fresh export.</div>
-            </div>
-            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-              <input type="checkbox" id="weekly-reminder-toggle" ${state.weeklyReminder ? 'checked' : ''}>
-              <span>${state.weeklyReminder ? 'On' : 'Off'}</span>
-            </label>
+        <div class="user-row">
+          <div>
+            <div class="username">Weekly Snapshot Reminder</div>
+            <div class="user-meta">Show an extension badge every 7 days reminding you to import a fresh export.</div>
           </div>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="weekly-reminder-toggle" ${state.weeklyReminder ? 'checked' : ''}>
+            <span>${state.weeklyReminder ? 'On' : 'Off'}</span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -1660,26 +2010,6 @@ function renderToolkit() {
           ${gridPreviewImages.length > 0 ? `<button id="grid-preview-clear-btn" class="btn btn-sm btn-danger" type="button">Clear</button>` : ''}
         </div>
       </div>
-      ${(() => {
-        const activeAcc = getActiveAccount();
-        const bioPreview = (state.bioDraft || '').trim() || 'Your Instagram bio preview will appear here...';
-        return `
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; margin-bottom:12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,0.02); flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
-              <div class="avatar" style="width:44px; height:44px; font-size:16px;">${escapeHtml(String(activeAcc?.name || 'I').charAt(0).toUpperCase())}</div>
-              <div style="min-width:0;">
-                <div style="font-weight:700; font-size:14px;">@${escapeHtml(activeAcc?.name || 'creator')}</div>
-                <div class="user-meta" style="white-space:pre-wrap; margin-top:2px;">${escapeHtml(bioPreview)}</div>
-              </div>
-            </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <span class="policy-pill">📌 Pin 1</span>
-              <span class="policy-pill">📌 Pin 2</span>
-              <span class="policy-pill">📌 Pin 3</span>
-            </div>
-          </div>
-        `;
-      })()}
       <div class="grid-preview-3col">
         ${Array.from({ length: Math.max(6, Math.min(9, gridPreviewImages.length || 6)) }).map((_, i) => `
           <div class="grid-preview-cell" draggable="true" data-grid-idx="${i}" style="aspect-ratio:${gridAspectRatio === '4:5' ? '4 / 5' : '1 / 1'}; cursor:${gridPreviewImages[i] ? 'grab' : 'default'};" title="${gridPreviewImages[i] ? 'Drag to reorder grid slot' : `Slot ${i + 1}`}">
@@ -1690,186 +2020,25 @@ function renderToolkit() {
       </div>
     </div>
 
-    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));">
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">DM Quick-Reply Snippets</h3>
-          <button id="add-snippet-btn" class="btn btn-sm" type="button">+ Add Snippet</button>
-        </div>
-        <p class="user-meta" style="margin-top:0;">Click Copy to paste into Instagram DMs manually. ${!isPro() ? '(Free plan: up to 3 snippets)' : ''}</p>
-        <div class="user-list">
-          ${snippets.map((s) => `
-            <div class="user-row" style="align-items:flex-start;">
-              <div style="min-width:0;">
-                <div class="username">${escapeHtml(s.title)}</div>
-                <div class="user-meta">${escapeHtml(s.body)}</div>
-              </div>
-              <div class="user-actions">
-                <button type="button" class="btn btn-sm copy-snippet-btn" data-body="${escapeHtml(s.body)}">Copy</button>
-                <button type="button" class="btn btn-sm btn-danger delete-snippet-btn" data-id="${escapeHtml(s.id)}">×</button>
-              </div>
+    <div class="card">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <h3 style="margin:0;">DM Quick-Reply Snippets</h3>
+        <button id="add-snippet-btn" class="btn btn-sm" type="button">+ Add Snippet</button>
+      </div>
+      <p class="user-meta" style="margin-top:0;">Click Copy to paste into Instagram DMs manually. ${!isPro() ? '(Free plan: up to 3 snippets)' : ''}</p>
+      <div class="user-list">
+        ${snippets.map((s) => `
+          <div class="user-row" style="align-items:flex-start;">
+            <div style="min-width:0;">
+              <div class="username">${escapeHtml(s.title)}</div>
+              <div class="user-meta">${escapeHtml(s.body)}</div>
             </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">Caption &amp; Hashtag Draft</h3>
-          <button id="copy-caption-btn" class="btn btn-sm" type="button">Copy Caption</button>
-        </div>
-        <textarea id="caption-draft-input" class="input" rows="8" style="width:100%; resize:vertical; font-family:inherit;" placeholder="Write your next Instagram post or Reel caption...">${escapeHtml(draft)}</textarea>
-        <div class="user-meta" style="margin-top:8px; display:flex; justify-content:space-between;">
-          <span id="caption-char-count">${draft.length} / 2,200 chars</span>
-          <span id="caption-hash-count">${hashtagCount} / 30 hashtags</span>
-        </div>
-        <div id="caption-hygiene-output" style="margin-top:6px; font-size:12px;">${analyzeCaptionHygiene(draft)}</div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">Profile Bio Draft</h3>
-          <button id="copy-bio-btn" class="btn btn-sm" type="button">Copy Bio</button>
-        </div>
-        <textarea id="bio-draft-input" class="input" rows="5" style="width:100%; resize:vertical; font-family:inherit;" placeholder="Draft your Instagram bio (150 chars max)...">${escapeHtml(bioDraft)}</textarea>
-        <div class="user-meta" style="margin-top:8px; display:flex; justify-content:space-between;">
-          <span id="bio-char-count">${bioDraft.length} / 150 chars</span>
-          <span>${bioDraft.length > 150 ? 'Over Instagram limit' : 'Within limit'}</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">Hashtag Sets</h3>
-          <button id="add-hashtag-set-btn" class="btn btn-sm" type="button">+ Add Set</button>
-        </div>
-        <p class="user-meta" style="margin-top:0;">Append saved hashtag groups to your Caption Draft without duplicates.</p>
-        <div class="user-list">
-          ${(state.hashtagSets || []).map((hs) => `
-            <div class="user-row" style="align-items:flex-start;">
-              <div style="min-width:0;">
-                <div class="username">${escapeHtml(hs.name)}</div>
-                <div class="user-meta">${escapeHtml(hs.tags)}</div>
-              </div>
-              <div class="user-actions">
-                <button type="button" class="btn btn-sm append-hashtag-btn" data-tags="${escapeHtml(hs.tags)}">Append</button>
-                <button type="button" class="btn btn-sm btn-danger delete-hashtag-btn" data-id="${escapeHtml(hs.id)}">×</button>
-              </div>
+            <div class="user-actions">
+              <button type="button" class="btn btn-sm copy-snippet-btn" data-body="${escapeHtml(s.body)}">Copy</button>
+              <button type="button" class="btn btn-sm btn-danger delete-snippet-btn" data-id="${escapeHtml(s.id)}">×</button>
             </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <h3 style="margin:0;">Brand Pitch / Media Kit</h3>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button id="copy-pitch-btn" class="btn btn-sm" type="button">Copy Pitch</button>
-            <button id="save-pitch-snippet-btn" class="btn btn-sm" type="button">Save as DM Snippet</button>
-            <button id="download-media-kit-btn" class="btn btn-sm btn-primary" type="button">Download Media Kit</button>
           </div>
-        </div>
-        <textarea id="brand-pitch-output" class="input" rows="6" style="width:100%; resize:vertical; font-family:inherit;">${escapeHtml(
-          (() => {
-            const { current } = getLatestSnapshots();
-            const acc = getActiveAccount();
-            const followers = current ? current.followers.length.toLocaleString() : '1,000+';
-            const bioLine = bioDraft.trim() ? `\nAbout me: ${bioDraft.trim()}` : '';
-            return `Hi! I'm ${acc.name} (${followers} followers on Instagram).${bioLine}\n\nI'd love to collaborate on an upcoming Reel or Story campaign. Happy to share my media kit and rates—let me know if you're open to a partnership!`;
-          })()
-        )}</textarea>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-top:0;">Viral 3-Second Hook Bank</h3>
-        <p class="user-meta" style="margin-top:0;">Click Use Hook to prepend to your Caption Draft.</p>
-        <div class="user-list">
-          ${VIRAL_HOOKS.map((h) => `
-            <div class="user-row" style="align-items:flex-start;">
-              <div style="min-width:0;">
-                <div class="username">${escapeHtml(h.tag)}</div>
-                <div class="user-meta">${escapeHtml(h.text)}</div>
-              </div>
-              <button type="button" class="btn btn-sm use-hook-btn" data-hook="${escapeHtml(h.text)}">Use Hook</button>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-top:0;">Sponsorship Rate Estimator</h3>
-        <p class="user-meta" style="margin-top:0;">Estimate fair Reel &amp; Story rates before replying to brands.</p>
-        <div style="display:flex; flex-direction:column; gap:10px;">
-          <label class="user-meta">Followers
-            <input id="rate-followers-input" type="number" class="input" style="width:100%; margin-top:4px;" value="${(() => {
-              const { current } = getLatestSnapshots();
-              return current ? current.followers.length : 5000;
-            })()}">
-          </label>
-          <label class="user-meta">Avg Reel Views
-            <input id="rate-views-input" type="number" class="input" style="width:100%; margin-top:4px;" value="3000">
-          </label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
-            <input id="rate-usage-checkbox" type="checkbox"> Include 30-day Paid Usage Rights (+40%)
-          </label>
-          <div id="rate-estimate-output" class="alert alert-info" style="margin-bottom:0;"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">Weekly Posting Checklist</h3>
-          <button id="add-weekly-slot-btn" class="btn btn-sm" type="button">+ Add Slot</button>
-        </div>
-        <p class="user-meta" style="margin-top:0;">Stay consistent in 15 minutes a day without burnout.</p>
-        <div class="user-list">
-          ${(state.weeklyPlan || []).map((wp) => `
-            <div class="user-row">
-              <label style="display:flex; align-items:center; gap:10px; cursor:pointer; min-width:0;">
-                <input type="checkbox" class="weekly-slot-toggle" data-id="${escapeHtml(wp.id)}" ${wp.done ? 'checked' : ''}>
-                <div style="${wp.done ? 'text-decoration:line-through; opacity:0.6;' : ''}">
-                  <div class="username">${escapeHtml(wp.day)}</div>
-                  <div class="user-meta">${escapeHtml(wp.topic)}</div>
-                </div>
-              </label>
-              <button type="button" class="btn btn-sm btn-danger delete-weekly-slot-btn" data-id="${escapeHtml(wp.id)}">×</button>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-top:0;">On-Device AI Hook &amp; Caption Co-Pilot</h3>
-        <p class="user-meta" style="margin-top:0;">Uses Chrome Built-In AI, an optional Gemini API key, or offline creator templates.</p>
-        <div style="display:flex; flex-direction:column; gap:8px;">
-          <input id="ai-topic-input" type="text" class="input" placeholder="1-line idea (e.g., morning gym routine for students)">
-          <input id="ai-apikey-input" type="password" class="input" placeholder="Optional Gemini API key (saved locally)" value="${escapeHtml(state.aiApiKey || '')}">
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button id="ai-generate-btn" class="btn btn-sm btn-primary" type="button">Generate Hooks &amp; Caption</button>
-            ${aiLastOutput ? `<button id="ai-send-draft-btn" class="btn btn-sm" type="button">Send to Caption Draft</button>` : ''}
-          </div>
-          ${aiLastOutput ? `
-            <div class="user-meta">Source: <strong>${escapeHtml(aiLastSource)}</strong></div>
-            <textarea class="input" rows="7" readonly style="width:100%; font-family:inherit;">${escapeHtml(aiLastOutput)}</textarea>
-          ` : ''}
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <h3 style="margin:0;">30-Day Consistency Heatmap</h3>
-          <button id="log-win-btn" class="btn btn-sm btn-primary" type="button">+ Log Today’s Win</button>
-        </div>
-        <p class="user-meta" style="margin-top:0;">Auto-tracks posts, deals, and cleanups over the last 30 days.</p>
-        <div class="heatmap-grid">
-          ${Array.from({ length: 30 }).map((_, idx) => {
-            const d = new Date(Date.now() - (29 - idx) * 86400 * 1000);
-            const key = d.toISOString().slice(0, 10);
-            const count = Number((state.activityLog || {})[key]) || 0;
-            const lvl = count >= 4 ? 'l3' : count >= 2 ? 'l2' : count >= 1 ? 'l1' : '';
-            return `<div class="heatmap-cell ${lvl}" title="${escapeHtml(key)}: ${count} action(s)"></div>`;
-          }).join('')}
-        </div>
+        `).join('')}
       </div>
     </div>
   `;
@@ -1925,7 +2094,7 @@ function renderHistory() {
         <p class="page-subtitle">Compare your saved local exports over time.</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        ${all.filter((s) => s.source === 'live-modal-diff').length > 1 ? `<button id="compact-live-snaps-btn" class="btn" type="button" title="Keep all full Meta exports + latest live diff and prune intermediate live diffs">🗜 Compact Live Diffs</button>` : ''}
+        ${all.filter((s) => s.source === 'live-modal-diff').length > 1 ? `<button id="compact-live-snaps-btn" class="btn" type="button" title="Keep all full Meta exports + latest live diff and prune intermediate live diffs">Compact Live Diffs</button>` : ''}
         ${all.length > 0 ? `<button id="clear-all-btn" class="btn btn-danger" type="button">Clear All Local Data</button>` : ''}
       </div>
     </div>
@@ -1943,7 +2112,7 @@ function renderHistory() {
           ${all.map((snap, idx) => `
             <div class="user-row">
               <div>
-                <div class="username">Snapshot #${all.length - idx} — ${escapeHtml(formatDateTime(snap.createdAt))} <span class="policy-pill" style="margin-left:6px;">${snap.source === 'live-modal-diff' ? '⚡ Live Diff' : '📦 Full Meta Export'}</span></div>
+                <div class="username">Snapshot #${all.length - idx} — ${escapeHtml(formatDateTime(snap.createdAt))} <span class="policy-pill" style="margin-left:6px;">${snap.source === 'live-modal-diff' ? 'Live Diff' : 'Full Meta Export'}</span></div>
                 <div class="user-meta">
                   ${snap.followers.length} followers · ${snap.following.length} following · Source: ${escapeHtml(snap.label || (snap.source === 'live-modal-diff' ? 'Live Modal Diff' : 'Official Export'))}
                 </div>
@@ -2162,6 +2331,518 @@ async function loadDemoSnapshot() {
 }
 
 function attachListeners(route) {
+  if (route === 'focus') {
+    const togglePersonalModules = async () => {
+      state.lifeGuard = { ...(state.lifeGuard || {}), showPersonalModules: !state.lifeGuard?.showPersonalModules };
+      state = await saveState(state);
+      render();
+    };
+    const togglePmBtn = document.getElementById('toggle-personal-modules-btn');
+    if (togglePmBtn) togglePmBtn.addEventListener('click', togglePersonalModules);
+    const enablePmBtn = document.getElementById('enable-personal-modules-btn');
+    if (enablePmBtn) enablePmBtn.addEventListener('click', togglePersonalModules);
+    const ensureLifeGuard = () => {
+      state.lifeGuard = {
+        purposeGate: true,
+        dailyCapMinutes: 15,
+        createBeforeConsume: true,
+        lateNightExit: true,
+        dailySeconds: {},
+        createdDates: {},
+        walkAwayDates: {},
+        ...(state.lifeGuard || {}),
+      };
+      return state.lifeGuard;
+    };
+    const fmtLgToday = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const lgMainCheck = document.getElementById('lg-main-thing-check');
+    if (lgMainCheck) {
+      lgMainCheck.addEventListener('change', async () => {
+        const lg = ensureLifeGuard();
+        const k = fmtLgToday();
+        lg.createdDates = { ...(lg.createdDates || {}) };
+        if (lgMainCheck.checked) lg.createdDates[k] = true;
+        else delete lg.createdDates[k];
+        state = await saveState(state);
+        render();
+      });
+    }
+    const lgPurposeGate = document.getElementById('lg-purpose-gate');
+    if (lgPurposeGate) {
+      lgPurposeGate.addEventListener('change', async () => {
+        const lg = ensureLifeGuard();
+        lg.purposeGate = lgPurposeGate.checked;
+        state = await saveState(state);
+        render();
+      });
+    }
+    const lgCreateLock = document.getElementById('lg-create-lock');
+    if (lgCreateLock) {
+      lgCreateLock.addEventListener('change', async () => {
+        const lg = ensureLifeGuard();
+        lg.createBeforeConsume = lgCreateLock.checked;
+        state = await saveState(state);
+        render();
+      });
+    }
+    const lgLateNight = document.getElementById('lg-late-night');
+    if (lgLateNight) {
+      lgLateNight.addEventListener('change', async () => {
+        const lg = ensureLifeGuard();
+        lg.lateNightExit = lgLateNight.checked;
+        state = await saveState(state);
+        render();
+      });
+    }
+    const lgDailyCap = document.getElementById('lg-daily-cap');
+    if (lgDailyCap) {
+      lgDailyCap.addEventListener('change', async () => {
+        const lg = ensureLifeGuard();
+        lg.dailyCapMinutes = Math.max(5, Math.min(180, Math.round(Number(lgDailyCap.value) || 15)));
+        state = await saveState(state);
+        render();
+      });
+    }
+    document.querySelectorAll('.circle-checkin-irl-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        account.lastDmAt = account.lastDmAt || {};
+        account.lastDmAt[username] = Date.now();
+        state = await saveState(state);
+        setBanner('success', `Logged IRL check-in with @${username}.`);
+        render();
+      });
+    });
+
+    const ensureDgLog = (username) => {
+      account.datingGuard = account.datingGuard || { weeklyPicks: {}, logs: {} };
+      account.datingGuard.logs = account.datingGuard.logs || {};
+      account.datingGuard.logs[username] = account.datingGuard.logs[username] || {
+        firstDmAt: null,
+        lastDmAt: null,
+        initiatedYou: 0,
+        initiatedThem: 0,
+        lastInitiator: '',
+        metIrlAt: null,
+      };
+      return account.datingGuard.logs[username];
+    };
+
+    document.querySelectorAll('.dg-copy-opener-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const opener = generateContextOpener(username, account, getMergedProfileHistory(account));
+        try {
+          await navigator.clipboard.writeText(opener);
+          setBanner('success', `Copied context opener for @${username}.`);
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-copy-exit-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const log = ensureDgLog(username);
+        log.exitedAt = Date.now();
+        const lesson = window.prompt('Optional 1-line lesson for next time (Cancel to skip):');
+        if (lesson && lesson.trim()) {
+          account.datingGuard = account.datingGuard || { weeklyPicks: {}, logs: {}, lessons: [] };
+          account.datingGuard.lessons = Array.isArray(account.datingGuard.lessons) ? account.datingGuard.lessons : [];
+          account.datingGuard.lessons.unshift({ username, text: lesson.trim().slice(0, 180), at: Date.now() });
+          account.datingGuard.lessons = account.datingGuard.lessons.slice(0, 20);
+        }
+        state = await saveState(state);
+        const msg = `Hey — enjoyed chatting, just being honest that I'm not feeling the right match right now. Wishing you the best!`;
+        try {
+          await navigator.clipboard.writeText(msg);
+          setBanner('success', `Copied kind exit note for @${username} & logged clean exit.`);
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-kept-plan-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const log = ensureDgLog(username);
+        log.keptPlans = (Number(log.keptPlans) || 0) + 1;
+        log.lastDmAt = Date.now();
+        account.lastDmAt = account.lastDmAt || {};
+        account.lastDmAt[username] = Date.now();
+        state = await saveState(state);
+        setBanner('success', `Logged Kept Plan for @${username} (${log.keptPlans} kept).`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-flaked-plan-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const log = ensureDgLog(username);
+        log.flakedPlans = (Number(log.flakedPlans) || 0) + 1;
+        state = await saveState(state);
+        setBanner('info', `Logged Flaked plan for @${username} (${log.flakedPlans} flaked).`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-copy-clarity-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const msg = `Hey — really enjoyed getting to know you so far. Just wanted to check in honestly: what are you looking for right now so we're on the same page?`;
+        try {
+          await navigator.clipboard.writeText(msg);
+          setBanner('success', `Copied Day-21 clarity script for @${username}.`);
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-clarity-done-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const log = ensureDgLog(username);
+        log.clarityDoneAt = Date.now();
+        state = await saveState(state);
+        setBanner('success', `Marked clarity conversation aligned for @${username}.`);
+        render();
+      });
+    });
+
+    const dgSaveCooloffBtn = document.getElementById('dg-save-cooloff-btn');
+    if (dgSaveCooloffBtn) {
+      dgSaveCooloffBtn.addEventListener('click', async () => {
+        const text = String(document.getElementById('dg-cooloff-text')?.value || '');
+        state.lifeGuard = state.lifeGuard || {};
+        state.lifeGuard.coolOffDraft = text.slice(0, 600);
+        state = await saveState(state);
+        setBanner('success', 'Saved cool-off draft locally. Sleep on it before sending.');
+        render();
+      });
+    }
+
+    const dgCopyRepairBtn = document.getElementById('dg-copy-repair-btn');
+    if (dgCopyRepairBtn) {
+      dgCopyRepairBtn.addEventListener('click', async () => {
+        const msg = `Hey — I want to talk through what happened calmly instead of reacting. When it happened I felt [feeling]. Can we find a quick time to sort it out?`;
+        try {
+          await navigator.clipboard.writeText(msg);
+          setBanner('success', 'Copied calm repair script.');
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    }
+
+    const dgClearCooloffBtn = document.getElementById('dg-clear-cooloff-btn');
+    if (dgClearCooloffBtn) {
+      dgClearCooloffBtn.addEventListener('click', async () => {
+        state.lifeGuard = state.lifeGuard || {};
+        state.lifeGuard.coolOffDraft = '';
+        state = await saveState(state);
+        render();
+      });
+    }
+
+    document.querySelectorAll('.dg-init-you-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const nowTs = Date.now();
+        const log = ensureDgLog(username);
+        if (!log.firstDmAt) log.firstDmAt = nowTs;
+        log.lastDmAt = nowTs;
+        log.initiatedYou = (Number(log.initiatedYou) || 0) + 1;
+        log.lastInitiator = 'you';
+        account.lastDmAt = account.lastDmAt || {};
+        account.lastDmAt[username] = nowTs;
+        state = await saveState(state);
+        setBanner('success', `Logged DM sent to @${username} (${log.initiatedYou} by you).`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-init-them-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const nowTs = Date.now();
+        const log = ensureDgLog(username);
+        if (!log.firstDmAt) log.firstDmAt = nowTs;
+        log.lastDmAt = nowTs;
+        log.initiatedThem = (Number(log.initiatedThem) || 0) + 1;
+        log.lastInitiator = 'them';
+        account.lastDmAt = account.lastDmAt || {};
+        account.lastDmAt[username] = nowTs;
+        state = await saveState(state);
+        setBanner('success', `Logged reply/DM from @${username}.`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-met-irl-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const nowTs = Date.now();
+        const log = ensureDgLog(username);
+        log.metIrlAt = nowTs;
+        log.lastDmAt = nowTs;
+        account.lastDmAt = account.lastDmAt || {};
+        account.lastDmAt[username] = nowTs;
+        account.tags = account.tags || {};
+        if (!['Inner Circle', 'Core Fan', 'Work', 'Work / Peer', 'Work-Life'].includes(account.tags[username] || '')) {
+          account.tags[username] = 'Inner Circle';
+        }
+        state = await saveState(state);
+        setBanner('success', `Marked @${username} as Met IRL (graduated to Inner Circle)`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.dg-not-match-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        const log = ensureDgLog(username);
+        log.exitedAt = Date.now();
+        account.tags = account.tags || {};
+        account.mutedProfiles = account.mutedProfiles || {};
+        account.tags[username] = 'Not a Match';
+        account.mutedProfiles[username] = Date.now();
+        state = await saveState(state);
+        setBanner('info', `Tagged @${username} as Not a Match & muted locally.`);
+        render();
+      });
+    });
+
+    const dgAddIntentBtn = document.getElementById('dg-add-intent-btn');
+    if (dgAddIntentBtn) {
+      dgAddIntentBtn.addEventListener('click', async () => {
+        const rawHandle = String(document.getElementById('dg-handle-input')?.value || '').trim().replace(/^@/, '').toLowerCase();
+        const intent = String(document.getElementById('dg-intent-input')?.value || 'Dating');
+        const source = String(document.getElementById('dg-source-input')?.value || 'IG');
+        const note = String(document.getElementById('dg-note-input')?.value || '').trim();
+        if (!rawHandle) {
+          setBanner('info', 'Enter an @username to log intent.');
+          render();
+          return;
+        }
+        account.tags = account.tags || {};
+        account.tags[rawHandle] = intent;
+        const log = ensureDgLog(rawHandle);
+        log.source = source;
+        if (note) {
+          account.notes = account.notes || {};
+          account.notes[rawHandle] = note;
+        }
+        state = await saveState(state);
+        setBanner('success', `Saved @${rawHandle} (${source}) as "${intent}"${note ? ' with private note' : ''}.`);
+        render();
+      });
+    }
+
+    const ensureStoryEngine = () => {
+      state.storyEngine = {
+        dailyQuests: {},
+        earnLeads: [],
+        storyVault: [],
+        lastArc: 'problem_payoff',
+        ...(state.storyEngine || {}),
+      };
+      return state.storyEngine;
+    };
+    const seTodayKey = fmtLgToday();
+    const bindQuestToggle = (id, field) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', async () => {
+        const se = ensureStoryEngine();
+        se.dailyQuests = { ...(se.dailyQuests || {}) };
+        const prev = { build: false, story: false, earn: false, shipNote: '', ...(se.dailyQuests[seTodayKey] || {}) };
+        prev[field] = el.checked;
+        se.dailyQuests[seTodayKey] = prev;
+        state = await saveState(state);
+        render();
+      });
+    };
+    bindQuestToggle('se-quest-build', 'build');
+    bindQuestToggle('se-quest-story', 'story');
+    bindQuestToggle('se-quest-earn', 'earn');
+
+    const seShipNoteSave = document.getElementById('se-ship-note-save');
+    if (seShipNoteSave) {
+      seShipNoteSave.addEventListener('click', async () => {
+        const text = String(document.getElementById('se-ship-note-input')?.value || '').trim().slice(0, 140);
+        if (!text) return;
+        const se = ensureStoryEngine();
+        se.dailyQuests = { ...(se.dailyQuests || {}) };
+        const prev = { build: false, story: false, earn: false, shipNote: '', ...(se.dailyQuests[seTodayKey] || {}) };
+        prev.shipNote = text;
+        prev.build = true;
+        se.dailyQuests[seTodayKey] = prev;
+        account.proofOfWorkLog = Array.isArray(account.proofOfWorkLog) ? account.proofOfWorkLog : [];
+        account.proofOfWorkLog.unshift({ title: text, category: 'craft', date: seTodayKey, at: Date.now() });
+        account.proofOfWorkLog = account.proofOfWorkLog.slice(0, 100);
+        state = await saveState(state);
+        setBanner('success', `Logged today's proof of work: "${text}"`);
+        render();
+      });
+    }
+
+    const seArcSelect = document.getElementById('se-arc-select');
+    if (seArcSelect) {
+      seArcSelect.addEventListener('change', async () => {
+        const se = ensureStoryEngine();
+        se.lastArc = seArcSelect.value;
+        state = await saveState(state);
+      });
+    }
+
+    const getSeDraft = () => buildStoryBlueprint({
+      arc: document.getElementById('se-arc-select')?.value || 'problem_payoff',
+      topic: document.getElementById('se-topic-input')?.value || '',
+      detail: document.getElementById('se-detail-input')?.value || '',
+      payoff: document.getElementById('se-payoff-input')?.value || '',
+    });
+
+    const seCopyStoryBtn = document.getElementById('se-copy-story-btn');
+    if (seCopyStoryBtn) {
+      seCopyStoryBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(getSeDraft());
+          setBanner('success', 'Copied living story draft to clipboard.');
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    }
+
+    const seSaveVaultBtn = document.getElementById('se-save-vault-btn');
+    if (seSaveVaultBtn) {
+      seSaveVaultBtn.addEventListener('click', async () => {
+        const draft = getSeDraft();
+        const se = ensureStoryEngine();
+        se.storyVault = Array.isArray(se.storyVault) ? se.storyVault : [];
+        se.storyVault.unshift({ id: `sv_${Date.now()}`, text: draft, arc: se.lastArc || 'problem_payoff', createdAt: Date.now() });
+        se.storyVault = se.storyVault.slice(0, 50);
+        state = await saveState(state);
+        setBanner('success', 'Saved story draft to your local Vault.');
+        render();
+      });
+    }
+
+    const seLintInput = document.getElementById('se-lint-input');
+    const seLintResult = document.getElementById('se-lint-result');
+    if (seLintInput && seLintResult) {
+      seLintInput.addEventListener('input', () => {
+        const res = lintCaptionForStory(seLintInput.value);
+        if (!seLintInput.value.trim()) {
+          seLintResult.textContent = 'Flags flat filler (good vibes, grateful, link in bio) & missing numbers/tension.';
+          return;
+        }
+        const parts = [`Score ${res.score}/100`];
+        if (res.flatFlags.length) parts.push(`Flat filler: ${res.flatFlags.join(', ')}`);
+        if (res.missing.length) parts.push(`Missing: ${res.missing.join(' · ')}`);
+        if (res.ok) parts.push('Strong living story — specific & grounded.');
+        seLintResult.textContent = parts.join(' · ');
+      });
+    }
+
+    const seCopySparkBtn = document.getElementById('se-copy-spark-btn');
+    if (seCopySparkBtn) {
+      seCopySparkBtn.addEventListener('click', async () => {
+        const seSum = computeStoryEngineSummary(state, account);
+        try {
+          await navigator.clipboard.writeText(seSum.spark);
+          setBanner('success', 'Copied today\'s creative spark prompt.');
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    }
+
+    const seRemixVaultBtn = document.getElementById('se-remix-vault-btn');
+    if (seRemixVaultBtn) {
+      seRemixVaultBtn.addEventListener('click', async () => {
+        const vault = ensureStoryEngine().storyVault || [];
+        if (!vault.length) return;
+        const pick = vault[Math.floor(Math.random() * vault.length)];
+        try {
+          await navigator.clipboard.writeText(pick.text);
+          setBanner('success', 'Copied a random saved story from your Vault to remix.');
+        } catch {
+          setBanner('error', 'Clipboard permission denied.');
+        }
+        render();
+      });
+    }
+
+    const seAddLeadBtn = document.getElementById('se-add-lead-btn');
+    if (seAddLeadBtn) {
+      seAddLeadBtn.addEventListener('click', async () => {
+        const target = String(document.getElementById('se-lead-target')?.value || '').trim();
+        const offer = String(document.getElementById('se-lead-offer')?.value || '').trim();
+        const amountInr = Math.max(0, Number(document.getElementById('se-lead-amount')?.value) || 0);
+        if (!target || !offer) {
+          setBanner('info', 'Enter who you can help and the offer/problem solved.');
+          render();
+          return;
+        }
+        const se = ensureStoryEngine();
+        se.earnLeads = Array.isArray(se.earnLeads) ? se.earnLeads : [];
+        se.earnLeads.unshift({ id: `el_${Date.now()}`, target: target.slice(0, 80), offer: offer.slice(0, 120), stage: 'Lead', amountInr, createdAt: Date.now() });
+        se.earnLeads = se.earnLeads.slice(0, 50);
+        state = await saveState(state);
+        setBanner('success', `Added Earn Lead: ${target}`);
+        render();
+      });
+    }
+
+    document.querySelectorAll('.se-lead-stage-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        const next = btn.dataset.next;
+        const se = ensureStoryEngine();
+        se.earnLeads = (se.earnLeads || []).map((l) => (l.id === id ? { ...l, stage: next } : l));
+        state = await saveState(state);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.se-lead-del-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        const se = ensureStoryEngine();
+        se.earnLeads = (se.earnLeads || []).filter((l) => l.id !== id);
+        state = await saveState(state);
+        render();
+      });
+    });
+
+    return;
+  }
+
   const account = getActiveAccount();
   const demoBtn = document.getElementById('load-demo-btn');
   if (demoBtn) {
@@ -2332,12 +3013,51 @@ function attachListeners(route) {
       guidedBtn.addEventListener('click', async () => {
         const { current } = getLatestSnapshots();
         if (!current) return;
-        const { cleanupQueue } = buildFollowQueues(account, current);
-        if (cleanupQueue.length === 0) return;
-        const queue = cleanupQueue.slice(0, 25).map((u) => u.username);
+        const { cleanupQueue, prSet } = buildFollowQueues(account, current);
+        const bucket = document.getElementById('cleanup-bucket-select')?.value || 'all';
+        const safeKws = (Array.isArray(account.safeKeywords) ? account.safeKeywords : []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean);
+        const isSafeKw = (u) => safeKws.some((k) => u.includes(k));
+        let filtered = cleanupQueue.filter((u) => !isSafeKw(u.username));
+        if (bucket === 'pr') filtered = filtered.filter((u) => prSet.has(u.username));
+        else if (bucket === 'tagged') filtered = filtered.filter((u) => account.tags?.[u.username] === 'Unfollow');
+        else if (bucket === 'overdue') filtered = filtered.filter((u) => Boolean(account.followedAt?.[u.username] && Date.now() - account.followedAt[u.username] >= 7 * 86400000));
+        if (filtered.length === 0) {
+          setBanner('info', `No accounts match the "${bucket}" cleanup bucket.`);
+          render();
+          return;
+        }
+        const queue = filtered.slice(0, 100).map((u) => u.username);
         account.guidedCleanupQueue = queue;
+        if (typeof account.guidedAutoRefill !== 'boolean') account.guidedAutoRefill = true;
         await saveState(state);
         const targetUrl = `https://www.instagram.com/${encodeURIComponent(queue[0])}/?ig_guided=1`;
+        if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+          chrome.tabs.create({ url: targetUrl, active: true });
+        } else {
+          window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        }
+      });
+    }
+
+    const saveSafeKwBtn = document.getElementById('save-safe-keywords-btn');
+    if (saveSafeKwBtn) {
+      saveSafeKwBtn.addEventListener('click', async () => {
+        const raw = document.getElementById('safe-keywords-input')?.value || '';
+        account.safeKeywords = raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        await saveState(state);
+        setBanner('success', `Saved ${account.safeKeywords.length} safe keyword(s) protected from cleanup.`);
+        render();
+      });
+    }
+
+    const modalCleanupBtn = document.getElementById('start-modal-cleanup-btn');
+    if (modalCleanupBtn) {
+      modalCleanupBtn.addEventListener('click', () => {
+        const handle = String(account.handle || '').replace(/^@/, '').trim();
+        const igOrigin = 'https://' + 'www.instagram.com';
+        const targetUrl = handle
+          ? `${igOrigin}/${encodeURIComponent(handle)}/following/?ig_modal_cleanup=1`
+          : `${igOrigin}/?ig_modal_cleanup=1`;
         if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
           chrome.tabs.create({ url: targetUrl, active: true });
         } else {
@@ -2354,12 +3074,14 @@ function attachListeners(route) {
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const doneSet = new Set(account.doneUnfollowed || []);
         const wlSet = new Set(account.whitelist || []);
+        const safeKws = (Array.isArray(account.safeKeywords) ? account.safeKeywords : []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean);
         const engagedSet = new Set((analysis.topEngaged || []).map((u) => u.username));
         const { prSet, followerSet } = buildFollowQueues(account, current);
         const dwCtx = { followerSet, engagedSet, prSet, account };
         const candidates = analysis.notFollowingBack
           .filter((u) => {
             if (doneSet.has(u.username) || wlSet.has(u.username)) return false;
+            if (safeKws.some((k) => u.username.includes(k))) return false;
             const fAt = account.followedAt?.[u.username];
             if (fAt && (Date.now() - fAt) < 7 * 86400000) return false;
             if (account.lastDmAt?.[u.username] || account.lastInteractionAt?.[u.username] || account.followReasons?.[u.username]) return false;
@@ -2367,7 +3089,7 @@ function attachListeners(route) {
           })
           .map((u) => ({ username: u.username, dw: computeDeadWeightScore(u.username, dwCtx) }))
           .sort((a, b) => b.dw - a.dw)
-          .slice(0, 25)
+          .slice(0, 100)
           .map((x) => x.username);
         if (candidates.length === 0) {
           setBanner('info', 'No eligible cold dead-weight accounts to auto-pick.');
@@ -2377,6 +3099,7 @@ function attachListeners(route) {
         account.tags = account.tags || {};
         candidates.forEach((u) => { account.tags[u] = 'Unfollow'; });
         account.guidedCleanupQueue = candidates;
+        if (typeof account.guidedAutoRefill !== 'boolean') account.guidedAutoRefill = true;
         await saveState(state);
         const targetUrl = `https://www.instagram.com/${encodeURIComponent(candidates[0])}/?ig_guided=1`;
         if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
@@ -2423,17 +3146,66 @@ function attachListeners(route) {
       });
     }
 
-    document.querySelectorAll('.dash-todo-check').forEach((chk) => {
-      chk.addEventListener('change', async () => {
-        const key = chk.dataset.todo;
-        if (!key) return;
-        const todayKey = new Date().toISOString().slice(0, 10);
-        const prev = account.dashboardTodos || {};
-        let done = prev.date === todayKey && Array.isArray(prev.done) ? [...prev.done] : [];
-        if (chk.checked && !done.includes(key)) done.push(key);
-        if (!chk.checked) done = done.filter((k) => k !== key);
-        account.dashboardTodos = { date: todayKey, done };
-        state = await saveState(state);
+    const toggleStatusDrawerBtn = document.getElementById('toggle-status-drawer-btn');
+    if (toggleStatusDrawerBtn) {
+      toggleStatusDrawerBtn.addEventListener('click', () => {
+        showStatusDrawer = !showStatusDrawer;
+        render();
+      });
+    }
+
+    const moreTabsSelect = document.getElementById('more-tabs-select');
+    if (moreTabsSelect) {
+      moreTabsSelect.addEventListener('change', () => {
+        if (!moreTabsSelect.value) return;
+        activeTab = moreTabsSelect.value;
+        displayLimit = PAGE_SIZE;
+        triageIndex = 0;
+        render();
+      });
+    }
+
+    const startMutualAuditBtn = document.getElementById('start-mutual-audit-btn');
+    if (startMutualAuditBtn) {
+      startMutualAuditBtn.addEventListener('click', async () => {
+        const list = (startMutualAuditBtn.dataset.users || '').split(',').filter(Boolean).slice(0, 100);
+        if (list.length === 0) return;
+        account.guidedCleanupQueue = list;
+        account.guidedMode = 'mutualAudit';
+        await saveState(state);
+        const targetUrl = `https://www.instagram.com/${encodeURIComponent(list[0])}/?ig_guided=1`;
+        if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+          chrome.tabs.create({ url: targetUrl, active: true });
+        } else {
+          window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        }
+      });
+    }
+
+    document.querySelectorAll('.mutual-mute-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        account.tags = account.tags || {};
+        account.mutedProfiles = account.mutedProfiles || {};
+        account.tags[username] = 'Social Obligation';
+        account.mutedProfiles[username] = Date.now();
+        await saveState(state);
+        setBanner('success', `Marked @${username} as Social Obligation (Mute, keep follow).`);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.mutual-cut-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        if (!username) return;
+        account.tags = account.tags || {};
+        account.mutedProfiles = account.mutedProfiles || {};
+        account.tags[username] = 'Unfollow';
+        account.mutedProfiles[username] = Date.now();
+        await saveState(state);
+        setBanner('success', `Queued mutual @${username} for Unfollow & Mute.`);
         render();
       });
     });
@@ -2496,7 +3268,6 @@ function attachListeners(route) {
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const doneSet = new Set(account.doneUnfollowed || []);
         const { prAudit } = buildFollowQueues(account, current);
-        const prScore = computePersonalPaBrief(account, state, activeProfileCache).prScore;
 
         const c = document.createElement('canvas');
         c.width = 800;
@@ -2510,7 +3281,7 @@ function attachListeners(route) {
 
         ctx.fillStyle = '#38bdf8';
         ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillText('IG INSIGHTS · PR & AUDIENCE HEALTH CARD', 44, 58);
+        ctx.fillText('IG INSIGHTS · AUDIENCE HEALTH CARD', 44, 58);
 
         ctx.fillStyle = '#fafafa';
         ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -2521,7 +3292,7 @@ function attachListeners(route) {
         ctx.fillText(`Snapshot: ${new Date(current.createdAt || Date.now()).toLocaleDateString()}`, 44, 126);
 
         const kpis = [
-          ['PR REPUTATION', `${prScore}/100`],
+          ['PR RISK FLAGS', `${prAudit.length}`],
           ['FOLLOW-BACK %', `${analysis.followBackRatio}%`],
           ['FOLLOWERS', current.followers.length.toLocaleString()],
           ['FOLLOWING', current.following.length.toLocaleString()],
@@ -2558,15 +3329,13 @@ function attachListeners(route) {
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const doneSet = new Set(account.doneUnfollowed || []);
         const whitelistedUsers = (current.following || []).filter((u) => account.whitelist.includes(u.username));
-        const { cleanupQueue, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
+        const { cleanupQueue, expired7d, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
         const pendingNotBack = analysis.notFollowingBack.filter((u) => !doneSet.has(u.username));
         const map = {
           ...analysis,
           notFollowingBack: pendingNotBack,
-          notFollowingBackPublic: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === false),
-          notFollowingBackPrivate: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === true),
-          notFollowingBackUnscanned: pendingNotBack.filter((u) => typeof account.profileHistory?.[u.username]?.isPrivate !== 'boolean'),
           cleanupQueue,
+          expired7d,
           pending7d,
           offHoursReview,
           prAudit,
@@ -2581,6 +3350,12 @@ function attachListeners(route) {
           rows.forEach((u) => { account.mutedProfiles[u.username] = nowTs; });
           await saveState(state);
           setBanner('success', `Muted Home Feed for ${rows.length} account(s).`);
+        } else if (chosenTag === '__mute_kept__') {
+          const nowTs = Date.now();
+          const keptTargets = rows.filter((u) => account.tags[u.username] === 'Keep' || (account.followReasons?.[u.username] || []).some((r) => /work|irl/i.test(r)));
+          keptTargets.forEach((u) => { account.mutedProfiles[u.username] = nowTs; });
+          await saveState(state);
+          setBanner(keptTargets.length > 0 ? 'success' : 'info', keptTargets.length > 0 ? `Muted Home Feed for ${keptTargets.length} Keep / Work / IRL account(s) without unfollowing.` : 'No Keep / Work / IRL accounts in current view.');
         } else if (chosenTag === '__clear_tag__') {
           rows.forEach((u) => { delete account.tags[u.username]; });
           await saveState(state);
@@ -2697,15 +3472,13 @@ function attachListeners(route) {
         if (!current) return;
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const whitelistedUsers = (current.following || []).filter((u) => account.whitelist.includes(u.username));
-        const { cleanupQueue, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
+        const { cleanupQueue, expired7d, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
         const pendingNotBack = analysis.notFollowingBack.filter((u) => !new Set(account.doneUnfollowed || []).has(u.username));
         const map = {
           ...analysis,
           notFollowingBack: pendingNotBack,
-          notFollowingBackPublic: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === false),
-          notFollowingBackPrivate: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === true),
-          notFollowingBackUnscanned: pendingNotBack.filter((u) => typeof account.profileHistory?.[u.username]?.isPrivate !== 'boolean'),
           cleanupQueue,
+          expired7d,
           pending7d,
           offHoursReview,
           prAudit,
@@ -2769,15 +3542,13 @@ function attachListeners(route) {
         if (!current) return;
         const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
         const whitelistedUsers = (current.following || []).filter((u) => account.whitelist.includes(u.username));
-        const { cleanupQueue, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
+        const { cleanupQueue, expired7d, pending7d, offHoursReview, prAudit } = buildFollowQueues(account, current);
         const pendingNotBack = analysis.notFollowingBack.filter((u) => !new Set(account.doneUnfollowed || []).has(u.username));
         const map = {
           ...analysis,
           notFollowingBack: pendingNotBack,
-          notFollowingBackPublic: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === false),
-          notFollowingBackPrivate: pendingNotBack.filter((u) => account.profileHistory?.[u.username]?.isPrivate === true),
-          notFollowingBackUnscanned: pendingNotBack.filter((u) => typeof account.profileHistory?.[u.username]?.isPrivate !== 'boolean'),
           cleanupQueue,
+          expired7d,
           pending7d,
           offHoursReview,
           prAudit,
@@ -3148,204 +3919,6 @@ function attachListeners(route) {
       });
     });
 
-    const captionInput = document.getElementById('caption-draft-input');
-    if (captionInput) {
-      captionInput.addEventListener('input', async () => {
-        state.captionDraft = captionInput.value;
-        const charEl = document.getElementById('caption-char-count');
-        const hashEl = document.getElementById('caption-hash-count');
-        const hygieneEl = document.getElementById('caption-hygiene-output');
-        const tags = (captionInput.value.match(/#[\w\u00C0-\u024F]+/g) || []).length;
-        if (charEl) charEl.textContent = `${captionInput.value.length} / 2,200 chars`;
-        if (hashEl) hashEl.textContent = `${tags} / 30 hashtags`;
-        if (hygieneEl) hygieneEl.innerHTML = analyzeCaptionHygiene(captionInput.value);
-        await saveState(state);
-      });
-    }
-
-    const copyCapBtn = document.getElementById('copy-caption-btn');
-    if (copyCapBtn && captionInput) {
-      copyCapBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(captionInput.value);
-          setBanner('success', 'Caption copied to clipboard.');
-        } catch {
-          setBanner('error', 'Clipboard permission denied.');
-        }
-        render();
-      });
-    }
-
-    const bioInput = document.getElementById('bio-draft-input');
-    if (bioInput) {
-      bioInput.addEventListener('input', async () => {
-        state.bioDraft = bioInput.value;
-        const bioCharEl = document.getElementById('bio-char-count');
-        if (bioCharEl) bioCharEl.textContent = `${bioInput.value.length} / 150 chars`;
-        await saveState(state);
-      });
-    }
-
-    const copyBioBtn = document.getElementById('copy-bio-btn');
-    if (copyBioBtn && bioInput) {
-      copyBioBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(bioInput.value);
-          setBanner('success', 'Bio copied to clipboard.');
-        } catch {
-          setBanner('error', 'Clipboard permission denied.');
-        }
-        render();
-      });
-    }
-
-    const pitchOutput = document.getElementById('brand-pitch-output');
-    const copyPitchBtn = document.getElementById('copy-pitch-btn');
-    const savePitchBtn = document.getElementById('save-pitch-snippet-btn');
-    if (copyPitchBtn && pitchOutput) {
-      copyPitchBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(pitchOutput.value);
-          setBanner('success', 'Brand pitch copied to clipboard.');
-        } catch {
-          setBanner('error', 'Clipboard permission denied.');
-        }
-        render();
-      });
-    }
-    if (savePitchBtn && pitchOutput) {
-      savePitchBtn.addEventListener('click', async () => {
-        if (!isPro() && (state.dmSnippets || []).length >= 3) {
-          setBanner('info', 'Free plan supports up to 3 DM snippets. Upgrade to Pro for unlimited snippets.');
-          window.location.hash = '#/pro';
-          return;
-        }
-        state.dmSnippets = [
-          ...(state.dmSnippets || []),
-          { id: `snip_${Date.now()}`, title: 'Brand Pitch', body: pitchOutput.value.trim() },
-        ];
-        await saveState(state);
-        setBanner('success', 'Saved Brand Pitch to DM Quick-Reply Snippets (available in Alt+I drawer).');
-        render();
-      });
-    }
-
-    const addHashBtn = document.getElementById('add-hashtag-set-btn');
-    if (addHashBtn) {
-      addHashBtn.addEventListener('click', () => {
-        openFormModal({
-          title: 'Add Hashtag Set',
-          fields: [
-            { key: 'name', label: 'Set Name', placeholder: 'e.g., Fitness Reels', required: true },
-            { key: 'tags', label: 'Hashtags (space-separated)', type: 'textarea', rows: 3, placeholder: '#fitness #gym #reels', required: true },
-          ],
-          submitLabel: 'Save Set',
-          onSubmit: async ({ name, tags }) => {
-            if (!name.trim() || !tags.trim()) return;
-            state.hashtagSets = [...(state.hashtagSets || []), { id: `ht_${Date.now()}`, name: name.trim(), tags: tags.trim() }];
-            await saveState(state);
-            setBanner('success', 'Hashtag set saved.');
-            render();
-          },
-        });
-      });
-    }
-
-    document.querySelectorAll('.append-hashtag-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const incoming = (btn.dataset.tags || '').split(/\s+/).filter(Boolean);
-        const existingSet = new Set((state.captionDraft || '').split(/\s+/).map((w) => w.toLowerCase()));
-        const uniqueToAdd = incoming.filter((t) => !existingSet.has(t.toLowerCase()));
-        if (uniqueToAdd.length > 0) {
-          const spacer = (state.captionDraft || '').trim() ? '\n\n' : '';
-          state.captionDraft = `${(state.captionDraft || '').trimEnd()}${spacer}${uniqueToAdd.join(' ')}`;
-          await saveState(state);
-        }
-        setBanner('success', `Appended ${uniqueToAdd.length} unique hashtag(s) to Caption Draft.`);
-        render();
-      });
-    });
-
-    document.querySelectorAll('.delete-hashtag-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.id;
-        state.hashtagSets = (state.hashtagSets || []).filter((hs) => hs.id !== id);
-        await saveState(state);
-        render();
-      });
-    });
-
-    document.querySelectorAll('.use-hook-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const hook = btn.dataset.hook || '';
-        if (!hook) return;
-        const current = (state.captionDraft || '').trim();
-        state.captionDraft = current ? `${hook}\n\n${current}` : hook;
-        await saveState(state);
-        setBanner('success', 'Hook added to top of Caption Draft.');
-        render();
-      });
-    });
-
-    const rateFollowers = document.getElementById('rate-followers-input');
-    const rateViews = document.getElementById('rate-views-input');
-    const rateUsage = document.getElementById('rate-usage-checkbox');
-    const rateOut = document.getElementById('rate-estimate-output');
-    const updateRateEstimate = () => {
-      if (!rateFollowers || !rateViews || !rateUsage || !rateOut) return;
-      const brief = computePersonalPaBrief(account, state, activeProfileCache);
-      const card = computeDynamicRateCard(account, brief, {
-        followers: Math.max(0, Number(rateFollowers.value) || 0),
-        avgViews: Math.max(0, Number(rateViews.value) || 0),
-        usageRights: rateUsage.checked,
-      });
-      rateOut.innerHTML = `Suggested Reel Rate: <strong>\$${card.reelRate.toLocaleString()} – \$${card.reelMaxRate.toLocaleString()}</strong> · Story Set: <strong>~\$${card.storySetRate.toLocaleString()}</strong> <span class="user-meta">(PR-calibrated ${card.tierLabel})</span>`;
-    };
-    if (rateFollowers && rateViews && rateUsage) {
-      updateRateEstimate();
-      rateFollowers.addEventListener('input', updateRateEstimate);
-      rateViews.addEventListener('input', updateRateEstimate);
-      rateUsage.addEventListener('change', updateRateEstimate);
-    }
-
-    const addWeeklyBtn = document.getElementById('add-weekly-slot-btn');
-    if (addWeeklyBtn) {
-      addWeeklyBtn.addEventListener('click', () => {
-        openFormModal({
-          title: 'Add Weekly Posting Slot',
-          fields: [
-            { key: 'day', label: 'Day', placeholder: 'e.g., Sat', required: true },
-            { key: 'topic', label: 'Post Idea / Format', placeholder: 'e.g., 3-Second Hook Reel', required: true },
-          ],
-          submitLabel: 'Add Slot',
-          onSubmit: async ({ day, topic }) => {
-            if (!day.trim() || !topic.trim()) return;
-            state.weeklyPlan = [...(state.weeklyPlan || []), { id: `wp_${Date.now()}`, day: day.trim(), topic: topic.trim(), done: false }];
-            await saveState(state);
-            render();
-          },
-        });
-      });
-    }
-
-    document.querySelectorAll('.weekly-slot-toggle').forEach((cb) => {
-      cb.addEventListener('change', async () => {
-        const item = (state.weeklyPlan || []).find((wp) => wp.id === cb.dataset.id);
-        if (!item) return;
-        item.done = cb.checked;
-        if (cb.checked) logTodayActivity(1);
-        await saveState(state);
-        render();
-      });
-    });
-
-    document.querySelectorAll('.delete-weekly-slot-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        state.weeklyPlan = (state.weeklyPlan || []).filter((wp) => wp.id !== btn.dataset.id);
-        await saveState(state);
-        render();
-      });
-    });
 
     const safeZoneToggle = document.getElementById('grid-safe-zone-toggle');
     if (safeZoneToggle) {
@@ -3363,84 +3936,7 @@ function attachListeners(route) {
       });
     }
 
-    const mediaKitBtn = document.getElementById('download-media-kit-btn');
-    if (mediaKitBtn) {
-      mediaKitBtn.addEventListener('click', () => {
-        const { current, previous } = getLatestSnapshots();
-        const analysis = computeAnalysis(current, previous, account.whitelist, account.tags || {});
-        const followers = current ? current.followers.length.toLocaleString() : '1,000+';
-        const following = current ? current.following.length.toLocaleString() : '500+';
-        const ratio = current ? `${analysis.followBackRatio}%` : '—';
-        const rateSummary = document.getElementById('rate-estimate-output')?.textContent || 'Custom rates available on request';
-        const bio = escapeHtml(state.bioDraft || 'Creator & Digital Storyteller');
-        const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(account.name)} — Creator Media Kit</title>
-<style>body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#0b0d14;color:#f1f5f9;margin:0;padding:40px 20px}.wrap{max-width:720px;margin:0 auto;background:#131724;border:1px solid #262f47;border-radius:16px;padding:32px}h1{margin:0 0 6px}p{color:#94a3b8;line-height:1.6}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}.card{background:#171c2b;border:1px solid #262f47;border-radius:12px;padding:16px}.val{font-size:24px;font-weight:700;margin-top:4px;color:#3dd6b5}</style>
-</head><body><div class="wrap"><h1>${escapeHtml(account.name)}</h1><p>${bio}</p>
-<div class="grid"><div class="card"><div>Followers</div><div class="val">${followers}</div></div>
-<div class="card"><div>Following</div><div class="val">${following}</div></div>
-<div class="card"><div>Mutual Ratio</div><div class="val">${ratio}</div></div></div>
-<div class="card"><strong>Estimated Partnership Rates</strong><p style="margin:6px 0 0;color:#f1f5f9;">${escapeHtml(rateSummary)}</p></div>
-</div></body></html>`;
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `creator-media-kit-${new Date().toISOString().slice(0, 10)}.html`;
-        a.click();
-        URL.revokeObjectURL(url);
-      });
-    }
 
-    const aiKeyInput = document.getElementById('ai-apikey-input');
-    if (aiKeyInput) {
-      aiKeyInput.addEventListener('input', async () => {
-        state.aiApiKey = aiKeyInput.value.trim();
-        await saveState(state);
-      });
-    }
-
-    const aiGenBtn = document.getElementById('ai-generate-btn');
-    const aiTopicInput = document.getElementById('ai-topic-input');
-    if (aiGenBtn && aiTopicInput) {
-      aiGenBtn.addEventListener('click', async () => {
-        aiGenBtn.disabled = true;
-        aiGenBtn.textContent = 'Generating…';
-        try {
-          const res = await generateCreatorCopy(aiTopicInput.value, state.aiApiKey, {
-            bioDraft: state.bioDraft,
-            hashtagSets: state.hashtagSets,
-            accountName: account?.name,
-          });
-          aiLastOutput = res.text;
-          aiLastSource = res.source;
-          logTodayActivity(1);
-          await saveState(state);
-        } catch (err) {
-          setBanner('error', err?.message || 'Enter a topic first.');
-        }
-        render();
-      });
-    }
-
-    const aiSendBtn = document.getElementById('ai-send-draft-btn');
-    if (aiSendBtn && aiLastOutput) {
-      aiSendBtn.addEventListener('click', async () => {
-        state.captionDraft = aiLastOutput;
-        await saveState(state);
-        setBanner('success', 'AI output sent to Caption Draft.');
-        render();
-      });
-    }
-
-    const logWinBtn = document.getElementById('log-win-btn');
-    if (logWinBtn) {
-      logWinBtn.addEventListener('click', async () => {
-        logTodayActivity(1);
-        await saveState(state);
-        setBanner('success', 'Logged today’s creator win!');
-        render();
-      });
-    }
   }
 
   if (route === 'pa') {
@@ -3459,18 +3955,6 @@ function attachListeners(route) {
     });
   }
 
-  if (route === 'food') {
-    attachFoodListeners({
-      state,
-      saveState,
-      setBanner,
-      render,
-      onPreviewUpdate: (next) => {
-        if (next !== undefined) foodPreviewIntel = next;
-        return foodPreviewIntel;
-      },
-    });
-  }
 
   if (route === 'deals') {
     attachDealsListeners({ account, state, saveState, setBanner, render, openFormModal, openShortlistCompareModal });
@@ -3500,12 +3984,9 @@ function render() {
       crossPackSource: paCrossPackSource,
       renderBanner,
     });
-  } else if (route === 'food') {
-    main.innerHTML = renderFood({
-      state,
-      previewIntel: foodPreviewIntel,
-      renderBanner,
-    });
+
+  } else if (route === 'focus') {
+    main.innerHTML = renderFocus();
   } else if (route === 'toolkit') {
     main.innerHTML = renderToolkit();
   } else if (route === 'deals') {

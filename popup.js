@@ -1,8 +1,6 @@
 import { loadState, updateState } from './src/storage.js';
 import { computeAnalysis } from './src/parser.js';
-import { computePersonalPaBrief, getLocalDateKey } from './src/pa.js';
-import { applyStatePatch } from './src/state_patch.js';
-import './content/raga_engine.js';
+import { computePersonalPaBrief } from './src/pa.js';
 import './content/odyssey_core.js';
 
 function openExtensionPath(path) {
@@ -29,7 +27,7 @@ function renderAccountTracker(state) {
   if (paSub && activeAccount) {
     const brief = computePersonalPaBrief(activeAccount, state);
     const queued = (activeAccount.jarvisQueue || []).filter((q) => !q.used).length;
-    paSub.textContent = `PR ${brief.prScore}/100 · Craft ${brief.craftScore ?? brief.popularityScore}/100 · ${queued}/3 drafts`;
+    paSub.textContent = `${brief.prRiskCount} PR flags · ${queued}/3 drafts`;
     if (paBadge) paBadge.textContent = brief.prRiskCount > 0 ? `${brief.prRiskCount} PR` : 'READY';
   }
 
@@ -53,38 +51,62 @@ function renderAccountTracker(state) {
   const doneSet = new Set(activeAccount.doneUnfollowed || []);
   const doneCount = doneSet.size;
   const nowMs = Date.now();
-  const hrPace = (Array.isArray(activeAccount.unfollowPaceLog) ? activeAccount.unfollowPaceLog : []).filter((t) => nowMs - t <= 3600000).length;
+  const maxHrPace = Math.max(5, Math.min(30, Number(state?.paceSettings?.maxPerHour) || 20));
+  const maxDayPace = Math.max(10, Math.min(200, Number(state?.paceSettings?.maxPerDay) || 120));
+  const paceLog24 = (Array.isArray(activeAccount.unfollowPaceLog) ? activeAccount.unfollowPaceLog : []).filter((t) => nowMs - t <= 86400000);
+  const hrPace = paceLog24.filter((t) => nowMs - t <= 3600000).length;
+  const dayPace = paceLog24.length;
+  const fPaceLog24 = (Array.isArray(activeAccount.followPaceLog) ? activeAccount.followPaceLog : []).filter((t) => nowMs - t <= 86400000);
+  const fPaceCount = fPaceLog24.length;
+  const net24 = fPaceCount - dayPace;
   const prCount = Object.keys(activeAccount.prFlags || {}).filter((u) => !doneSet.has(u)).length;
   const notBackCount = Math.max(0, analysis.notFollowingBack.length - doneCount);
+  const etaDays = notBackCount > 0 ? Math.max(1, Math.ceil(notBackCount / maxDayPace)) : 0;
   if (trackerSub) {
-    trackerSub.textContent = `${notBackCount} not back · ${prCount} PR · Pace ${hrPace}/25 hr`;
+    trackerSub.textContent = `${notBackCount} not back${etaDays > 0 ? ` (~${etaDays}d)` : ''} · 24h +${fPaceCount}/-${dayPace} (${net24 >= 0 ? '+' : ''}${net24}) · ${hrPace}/${maxHrPace} hr · ${prCount} PR`;
   }
 
   if (cmdRow) cmdRow.style.display = 'flex';
   if (guidedBtn) {
     const wlSet = new Set(activeAccount.whitelist || []);
+    const safeKws = (Array.isArray(activeAccount.safeKeywords) ? activeAccount.safeKeywords : []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean);
+    const isSafeKw = (u) => safeKws.some((k) => u.includes(k));
     const followerSet = new Set((current.followers || []).map((u) => u.username));
     const nowSeven = Date.now() - 7 * 86400000;
     const taggedUnf = Object.entries(activeAccount.tags || {})
-      .filter(([u, t]) => t === 'Unfollow' && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u))
+      .filter(([u, t]) => t === 'Unfollow' && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u) && !isSafeKw(u))
       .map(([u]) => u);
     const overdueUnf = Object.entries(activeAccount.followedAt || {})
-      .filter(([u, ts]) => ts && ts <= nowSeven && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u) && !taggedUnf.includes(u))
+      .filter(([u, ts]) => ts && ts <= nowSeven && !doneSet.has(u) && !wlSet.has(u) && !followerSet.has(u) && !taggedUnf.includes(u) && !isSafeKw(u))
       .map(([u]) => u);
-    const queue = [...taggedUnf, ...overdueUnf].slice(0, 25);
-    if (queue.length === 0) {
+    const activeQueue = Array.isArray(activeAccount.guidedCleanupQueue) ? activeAccount.guidedCleanupQueue : [];
+    const resumeTarget = activeQueue.find((u) => !doneSet.has(u));
+    const queue = [...taggedUnf, ...overdueUnf].slice(0, 100);
+    if (resumeTarget) {
+      const doneInQueue = activeQueue.filter((u) => doneSet.has(u)).length;
+      guidedBtn.disabled = false;
+      guidedBtn.style.opacity = '1';
+      guidedBtn.textContent = `Resume Guided (${doneInQueue + 1}/${activeQueue.length})`;
+      guidedBtn.title = `Continue Guided Cleanup at @${resumeTarget}`;
+      guidedBtn.onclick = () => {
+        const url = `https://www.instagram.com/${encodeURIComponent(resumeTarget)}/?ig_guided=1`;
+        if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url, active: true });
+        else window.open(url, '_blank', 'noopener,noreferrer');
+      };
+    } else if (queue.length === 0) {
       guidedBtn.disabled = true;
       guidedBtn.style.opacity = '0.5';
-      guidedBtn.textContent = '🎯 Guided (0)';
+      guidedBtn.textContent = 'Guided (0)';
     } else {
       guidedBtn.disabled = false;
       guidedBtn.style.opacity = '1';
-      guidedBtn.textContent = `🎯 Guided (${queue.length})`;
+      guidedBtn.textContent = `Guided (${queue.length})`;
       guidedBtn.onclick = async () => {
         await updateState((latest) => {
           const acc = latest.accounts.find((a) => a.id === latest.activeAccountId) || latest.accounts[0];
           if (!acc) return false;
           acc.guidedCleanupQueue = queue;
+          if (typeof acc.guidedAutoRefill !== 'boolean') acc.guidedAutoRefill = true;
         });
         const url = `https://www.instagram.com/${encodeURIComponent(queue[0])}/?ig_guided=1`;
         if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url, active: true });
@@ -112,21 +134,6 @@ function renderAccountTracker(state) {
   }
 }
 
-async function queryRagaStatus(odysseyPrefs) {
-  const rApi = globalThis.__odysseyRaga;
-  const ragaId = odysseyPrefs?.ragaOverride || 'auto';
-  const fallbackRaga = rApi?.getPraharRaga?.(new Date().getHours(), ragaId) || { name: 'Prahar Raga' };
-  if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-    try {
-      const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_STATUS', ragaId });
-      if (res && res.supported !== false) {
-        return { playing: Boolean(res.playing), raga: res.raga || fallbackRaga };
-      }
-    } catch {}
-  }
-  return { playing: Boolean(rApi?.isRagaPlaying?.()), raga: fallbackRaga };
-}
-
 async function initPopup() {
   const versionEl = document.getElementById('popup-version');
   if (versionEl && typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
@@ -134,6 +141,7 @@ async function initPopup() {
   }
 
   const state = await loadState();
+  document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
   const prefs = state.desktopPrefs || {};
   const odyPrefs = state.odysseyPrefs || {};
 
@@ -157,8 +165,8 @@ async function initPopup() {
         latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), ...patch.odysseyPrefsPatch };
       });
       syncPrefToggles(next.desktopPrefs || {});
-      resetHudBtn.textContent = '✓ Restored';
-      setTimeout(() => { resetHudBtn.textContent = '↺ Reset HUD'; }, 1400);
+      resetHudBtn.textContent = 'Restored';
+      setTimeout(() => { resetHudBtn.textContent = 'Reset HUD'; }, 1400);
     });
   }
 
@@ -203,57 +211,13 @@ async function initPopup() {
     });
   }
 
-  // Odyssey Quick Controls
-  const ragaBtn = document.getElementById('popup-raga-btn');
-  const syncRagaBtn = (playing, raga) => {
-    if (!ragaBtn) return;
-    ragaBtn.classList.toggle('active', Boolean(playing));
-    ragaBtn.textContent = playing ? `◉ ${raga?.name || 'Raga'}` : `◎ ${raga?.name || 'Raga'}`;
-  };
-  const initialRaga = await queryRagaStatus(odyPrefs);
-  syncRagaBtn(initialRaga.playing, initialRaga.raga);
-
-  if (ragaBtn) {
-    ragaBtn.addEventListener('click', async () => {
-      const cur = await loadState();
-      const o = cur.odysseyPrefs || {};
-      const opts = {
-        ragaId: o.ragaOverride || 'auto',
-        volume: Number.isFinite(Number(o.ragaVolume)) ? Number(o.ragaVolume) : 0.18,
-        droneOnly: o.ragaMode === 'drone',
-      };
-      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-        try {
-          const res = await chrome.runtime.sendMessage({ type: 'ODYSSEY_RAGA_TOGGLE', hour: new Date().getHours(), ...opts });
-          if (res && res.supported !== false) {
-            syncRagaBtn(res.playing, res.raga);
-            return;
-          }
-        } catch {}
-      }
-      const rApi = globalThis.__odysseyRaga;
-      if (rApi?.toggleRagaAudio) {
-        const out = rApi.toggleRagaAudio(new Date().getHours(), opts);
-        syncRagaBtn(out.playing, out.raga);
-      }
-    });
-  }
-
-  const personaSel = document.getElementById('popup-persona-select');
-  if (personaSel) {
-    personaSel.value = ['eddie', 'hank', 'stoic'].includes(odyPrefs.truthPersona) ? odyPrefs.truthPersona : 'eddie';
-    personaSel.addEventListener('change', async () => {
-      await updateState((latest) => {
-        latest.odysseyPrefs = { ...(latest.odysseyPrefs || {}), truthPersona: personaSel.value };
-      });
-    });
-  }
+  // Action Center Quick Controls
 
   const firewallBtn = document.getElementById('popup-firewall-toggle');
   const syncFirewallBtn = (on) => {
     if (!firewallBtn) return;
     firewallBtn.classList.toggle('active', on);
-    firewallBtn.textContent = on ? '🛡 Firewall ON' : '🛡 Firewall OFF';
+    firewallBtn.textContent = on ? 'Firewall ON' : 'Firewall OFF';
   };
   syncFirewallBtn(odyPrefs.signalFirewall !== false);
   if (firewallBtn) {
@@ -270,7 +234,7 @@ async function initPopup() {
   const syncJargonBtn = (on) => {
     if (!jargonBtn) return;
     jargonBtn.classList.toggle('active', on);
-    jargonBtn.textContent = on ? '⚡ Jargon-Free ON' : '⚡ Jargon-Free OFF';
+    jargonBtn.textContent = on ? 'Jargon-Free ON' : 'Jargon-Free OFF';
   };
   syncJargonBtn(odyPrefs.jargonFree !== false);
   if (jargonBtn) {
@@ -283,38 +247,7 @@ async function initPopup() {
     });
   }
 
-  const logWinBtn = document.getElementById('popup-log-win-btn');
-  const winRow = document.getElementById('popup-win-row');
-  const winInput = document.getElementById('popup-win-input');
-  const winSave = document.getElementById('popup-win-save');
-  if (logWinBtn && winRow && winInput && winSave) {
-    logWinBtn.addEventListener('click', () => {
-      winRow.classList.toggle('open');
-      if (winRow.classList.contains('open')) winInput.focus();
-    });
-    const commitWin = async () => {
-      const title = winInput.value.trim();
-      if (!title) return;
-      const next = await updateState((latest) => {
-        const outcome = applyStatePatch(latest, {
-          op: 'logProofOfWork',
-          title,
-          category: 'craft',
-          date: getLocalDateKey(),
-        }, Date.now());
-        return outcome.changed;
-      });
-      winInput.value = '';
-      winRow.classList.remove('open');
-      logWinBtn.textContent = '✓ Logged';
-      renderAccountTracker(next);
-      setTimeout(() => { logWinBtn.textContent = '+ Win'; }, 1400);
-    };
-    winSave.addEventListener('click', commitWin);
-    winInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') commitWin();
-    });
-  }
+
 
   document.querySelectorAll('.pref-toggle').forEach((input) => {
     const key = input.dataset.pref;
@@ -346,8 +279,8 @@ async function initPopup() {
     briefBtn.addEventListener('click', () => {
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({ type: 'JARVIS_BRIEF_NOW' });
-        briefBtn.textContent = '✓ Sent!';
-        setTimeout(() => { briefBtn.textContent = '🔔 Trigger Brief'; }, 1500);
+        briefBtn.textContent = 'Sent!';
+        setTimeout(() => { briefBtn.textContent = 'Trigger Brief'; }, 1500);
       }
     });
   }
@@ -397,7 +330,7 @@ async function initPopup() {
   const bugBtn = document.getElementById('popup-bug-report');
   if (bugBtn) {
     bugBtn.addEventListener('click', async () => {
-      let report = `Extension: Odyssey — Craft & Social PA v${chrome.runtime?.getManifest?.()?.version || '18.0.0'}\nOpen an instagram.com tab to include live selector health.`;
+      let report = `Extension: IG Insights — Social Hygiene & PA v${chrome.runtime?.getManifest?.()?.version || '18.0.0'}\nOpen an instagram.com tab to include live selector health.`;
       try {
         if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -414,7 +347,7 @@ async function initPopup() {
       } catch {}
       try {
         await navigator.clipboard.writeText(report);
-        bugBtn.textContent = '✓ Copied';
+        bugBtn.textContent = 'Copied';
         setTimeout(() => { bugBtn.textContent = 'Diagnostics'; }, 1500);
       } catch {}
     });
@@ -443,8 +376,8 @@ async function initPopup() {
           pill.href = 'https://github.com/archiboltmusk/ig-insights/releases/latest';
           pill.target = '_blank';
           pill.rel = 'noopener noreferrer';
-          pill.textContent = `⬆ v${latestVer}`;
-          pill.style.cssText = 'margin-left:6px;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,0.14);color:#f5f5f7;font-size:10px;font-weight:700;text-decoration:none;';
+          pill.textContent = `Update v${latestVer}`;
+          pill.style.cssText = 'margin-left:6px;padding:2px 6px;border-radius:999px;background:var(--surface-btn);border:1px solid var(--border);color:var(--text);font-size:10px;font-weight:700;text-decoration:none;';
           verEl.appendChild(pill);
         }
       }
@@ -459,7 +392,7 @@ async function initPopup() {
         if (tab?.id && /instagram\.com/i.test(tab.url || '')) {
           const res = await chrome.tabs.sendMessage(tab.id, { type: 'IG_SELECTOR_HEALTH' });
           if (res?.report && /\b(0|MISSING)\b/i.test(res.report)) {
-            bugBtn.textContent = '⚠ Selector Drift';
+            bugBtn.textContent = 'Selector Drift';
             bugBtn.style.color = '#fbbf24';
           }
         }

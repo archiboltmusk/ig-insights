@@ -17,23 +17,23 @@ export function renderPro({ state, isPro, freeLimits, billingConfig, renderBanne
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
       <div class="card">
         <h3 style="margin-top:0;">Free Plan</h3>
-        <p class="user-meta">Everything needed for personal checks.</p>
-        <ul style="padding-left:18px; color:var(--text-muted);">
-          <li>1 Instagram profile</li>
+        <p class="user-meta">Everything needed for safe personal checks.</p>
+        <ul style="padding-left:18px; color:var(--text-muted); line-height:1.6;">
+          <li>1 Instagram profile &amp; Meta ZIP import</li>
           <li>Up to ${freeLimits.maxSnapshotsPerAccount} rolling snapshots (unfollower diff included)</li>
-          <li>All relationship tabs &amp; whitelist</li>
-          <li>100% local &amp; policy-safe</li>
+          <li>Not Following Back list, whitelist &amp; safe-pace tracker</li>
+          <li>Life Guard basics (100% local &amp; zero automation)</li>
         </ul>
       </div>
 
-      <div class="card" style="border-color: rgba(236, 72, 153, 0.5);">
+      <div class="card" style="border-color: rgba(10, 132, 255, 0.45);">
         <h3 style="margin-top:0;">Lifetime Pro — ₹499 Launch <span class="user-meta" style="font-size:13px; font-weight:400;">(<del>₹1,799</del> · ₹799 India PPP · $19 Global)</span> ${isPro() ? '<span style="color:var(--success); font-size:13px;">(Active)</span>' : ''}</h3>
-        <p class="user-meta">One-time lifetime unlock for creators &amp; freelancers — zero ₹4,000+/mo subscriptions.</p>
-        <ul style="padding-left:18px;">
-          <li><strong>Unlimited</strong> Instagram &amp; social profiles</li>
-          <li><strong>Unlimited</strong> historical snapshots</li>
-          <li><strong>CSV &amp; PDF Exports</strong> for any tab or filtered list</li>
-          <li><strong>Unlimited</strong> DM snippets &amp; priority schema updates</li>
+        <p class="user-meta">One-time unlock for creators &amp; managers — no monthly subscription.</p>
+        <ul style="padding-left:18px; line-height:1.6;">
+          <li><strong>Unlimited</strong> profiles &amp; historical snapshots (30d/60d churn)</li>
+          <li><strong>Guided Cleanup</strong> (top 100 auto-pick &amp; Auto-Refill)</li>
+          <li><strong>Mutual Audit &amp; PR Safety Flags</strong></li>
+          <li><strong>Brand Deals, Invoices &amp; Media Kit</strong> + CSV/Vault exports</li>
         </ul>
         <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <a href="${escapeHtml(sanitizeUrl(billingConfig.checkoutUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
@@ -50,7 +50,7 @@ export function renderPro({ state, isPro, freeLimits, billingConfig, renderBanne
         <button id="deactivate-pro-btn" class="btn btn-danger btn-sm" type="button">Deactivate License</button>
       ` : `
         <p class="user-meta">
-          Enter your Pro license key below. For local testing before connecting Lemon Squeezy / Gumroad, you can use demo key <code>${escapeHtml(billingConfig.demoKey)}</code>.
+          Enter your Pro license key below.${billingConfig.allowDemoKey ? ` Local test key: <code>${escapeHtml(billingConfig.demoKey)}</code>.` : ''}
         </p>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
           <input id="license-key-input" type="text" class="input" style="min-width:260px;" placeholder="IGPRO-XXXX-XXXX-XXXX">

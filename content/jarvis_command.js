@@ -1,9 +1,7 @@
 /**
- * Odyssey Jarvis Command Palette (Cmd+Shift+J / Ctrl+Shift+J), Browser-Native Voice Mode,
- * 1-Click Compose Box Draft Injector + Law 4 Conciseness & Caption Hygiene Check,
- * and Negation-Aware No-Argument Sentiment Sentinel (Law 9) across all platforms.
- *
- * 100% policy-safe: never automates Follow, Unfollow, Like, DM, or Publish clicks.
+ * Spotlight Command Bar (Cmd+Shift+J / Ctrl+Shift+J).
+ * Fast, minimal keyboard launcher for IG Insights actions and @username jumps.
+ * 100% policy-safe: zero automated follows, unfollows, likes, DMs, or posts.
  */
 
 (() => {
@@ -31,48 +29,8 @@
       linkedin: /\[LINKEDIN POST\]([\s\S]*?)(?=\n\[|$)/i,
       youtube: /\[YOUTUBE SHORTS[^\]]*\]([\s\S]*?)(?=\n\[|$)/i,
     };
-    const rx = map[platform] || map.instagram;
-    const m = packText.match(rx);
+    const m = packText.match(map[platform] || map.instagram);
     return (m ? m[1] : packText).trim();
-  }
-
-  function analyzeHygieneLocal(text) {
-    const str = String(text || '');
-    if (!str.trim()) return { clean: true, summary: 'Empty draft' };
-    const tags = str.match(/#[\w\u00C0-\u024F]+/g) || [];
-    const seen = new Set();
-    const dupes = [];
-    for (const t of tags) {
-      const low = t.toLowerCase();
-      if (seen.has(low)) dupes.push(low);
-      else seen.add(low);
-    }
-    const issues = [];
-    if (str.length > 2200) issues.push(`Over 2,200 chars (+${str.length - 2200})`);
-    if (tags.length > 30) issues.push(`Too many hashtags (${tags.length}/30)`);
-    if (dupes.length > 0) issues.push(`Duplicate hashtags: ${dupes.slice(0, 3).join(', ')}`);
-    // Law 4: Always Say Less Than Necessary
-    if (str.length > 900 && !str.includes('\n\n')) {
-      issues.push('Law 4: Dense wall of text — trim or break into crisp lines');
-    }
-    return {
-      clean: issues.length === 0,
-      summary: issues.length === 0 ? `✓ Hygiene & Law 4 clean (${str.length} chars · ${tags.length} tags)` : `⚠ ${issues.join(' · ')}`,
-    };
-  }
-
-  function scanVisibleSentiment() {
-    const nodes = document.querySelectorAll('article span, [data-testid="tweetText"], .ytd-comment-renderer #content-text, [role="dialog"] span');
-    const comments = [];
-    for (let i = 0; i < Math.min(nodes.length, 60); i += 1) {
-      const txt = (nodes[i].textContent || '').trim();
-      if (txt.length >= 12 && txt.length <= 400) comments.push(txt);
-    }
-    if (typeof core.detectNegationAwareSentiment === 'function') {
-      const res = core.detectNegationAwareSentiment(comments);
-      return { flagged: res.flagged, hits: res.hits, total: res.total, terms: res.matchedTerms.slice(0, 4) };
-    }
-    return { flagged: false, hits: 0, total: comments.length, terms: [] };
   }
 
   function findActiveComposer() {
@@ -101,7 +59,7 @@
     return true;
   }
 
-  async function loadJarvisContext() {
+  async function loadDraftContext() {
     try {
       const res = typeof core.safeStorageGet === 'function'
         ? await core.safeStorageGet(STORAGE_KEY)
@@ -110,226 +68,262 @@
       const accounts = Array.isArray(state.accounts) ? state.accounts : [];
       const acc = accounts.find((a) => a.id === state.activeAccountId) || accounts[0] || {};
       const queue = Array.isArray(acc.jarvisQueue) ? acc.jarvisQueue.filter((q) => !q.used) : [];
-      const digest = acc.paDigest || {};
-      const deals = Array.isArray(acc.deals) ? acc.deals : [];
-      const overdue = deals.filter((d) => d && d.status !== 'Paid' && d.dueAt && new Date(d.dueAt).getTime() < Date.now()).length;
-      return { state, acc, queue, digest, overdue, platform: detectPlatform() };
+      const top = queue[0];
+      const platform = detectPlatform();
+      const draft = top ? extractPlatformSection(top.pack, platform) : (state.captionDraft || '');
+      return { draft, queueCount: queue.length, platform };
     } catch {
-      return { state: {}, acc: {}, queue: [], digest: {}, overdue: 0, platform: detectPlatform() };
+      return { draft: '', queueCount: 0, platform: detectPlatform() };
     }
   }
 
-  function speakText(text) {
-    if (!('speechSynthesis' in window) || !text) return false;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 1.04;
-    window.speechSynthesis.speak(utter);
-    return true;
-  }
-
-  async function toggleJarvisOverlay() {
+  async function toggleCommandBar() {
     const existing = document.getElementById(OVERLAY_ID);
     if (existing) {
       existing.remove();
       return;
     }
 
-    const ctx = await loadJarvisContext();
-    const sentiment = scanVisibleSentiment();
-    const topDraft = ctx.queue[0];
-    const platformDraft = topDraft ? extractPlatformSection(topDraft.pack, ctx.platform) : (ctx.state.captionDraft || '');
+    const ctx = await loadDraftContext();
+    const isLight = (() => {
+      const bg = (window.getComputedStyle(document.body || document.documentElement).backgroundColor || '').match(/\d+/g);
+      if (bg && bg.length >= 3) {
+        return ((Number(bg[0]) * 299 + Number(bg[1]) * 587 + Number(bg[2]) * 114) / 1000) > 160;
+      }
+      return Boolean(window.matchMedia?.('(prefers-color-scheme: light)').matches);
+    })();
+
+    const palette = isLight
+      ? {
+          bg: 'rgba(242,242,247,0.58)',
+          card: 'rgba(255,255,255,0.88)',
+          border: 'rgba(0,0,0,0.1)',
+          text: '#1d1d1f',
+          muted: 'rgba(60,60,67,0.62)',
+          active: 'rgba(0,0,0,0.07)',
+          kbd: 'rgba(0,0,0,0.06)',
+        }
+      : {
+          bg: 'rgba(8,8,10,0.62)',
+          card: 'rgba(28,28,30,0.88)',
+          border: 'rgba(255,255,255,0.16)',
+          text: '#f5f5f7',
+          muted: 'rgba(235,235,245,0.56)',
+          active: 'rgba(255,255,255,0.12)',
+          kbd: 'rgba(255,255,255,0.08)',
+        };
+
+    const actions = [
+      {
+        title: 'Open Dashboard',
+        sub: 'Unfollowers & account cleanup',
+        kbd: '',
+        run: () => core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/dashboard' }),
+      },
+      {
+        title: 'Go to DMs',
+        sub: 'Open direct inbox',
+        kbd: '',
+        run: () => { window.location.href = 'https://www.instagram.com/direct/inbox/'; },
+      },
+      {
+        title: 'Hide Counts',
+        sub: document.documentElement.classList.contains('odyssey-zero-number-zen')
+          ? 'Currently hidden — click to show'
+          : 'Hide likes & follower counts',
+        kbd: 'Alt+Z',
+        run: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', altKey: true, bubbles: true })),
+      },
+      {
+        title: 'Pause Instagram',
+        sub: 'Open the focus gate',
+        kbd: 'Alt+G',
+        run: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', altKey: true, bubbles: true })),
+      },
+      {
+        title: 'Insert Saved Draft',
+        sub: ctx.draft ? `${ctx.queueCount || 1} draft ready` : 'No saved draft yet',
+        kbd: '',
+        run: async () => {
+          const composer = findActiveComposer();
+          if (composer && ctx.draft) {
+            insertText(composer, ctx.draft);
+          } else if (ctx.draft) {
+            try { await navigator.clipboard.writeText(ctx.draft); } catch {}
+          }
+        },
+      },
+      {
+        title: 'Open Brand Deals',
+        sub: 'Deals & invoices',
+        kbd: '',
+        run: () => core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' }),
+      },
+      {
+        title: 'Focus & Circles',
+        sub: 'Daily cap & inner-circle check-ins',
+        kbd: '',
+        run: () => core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/focus' }),
+      },
+    ];
 
     const overlay = document.createElement('div');
     overlay.id = OVERLAY_ID;
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(2,6,23,0.72);backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding-top:10vh;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+    overlay.style.cssText = `position:fixed;inset:0;z-index:2147483647;background:${palette.bg};backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);display:flex;align-items:flex-start;justify-content:center;padding-top:16vh;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text",sans-serif;`;
 
-    const box = document.createElement('div');
-    box.style.cssText = 'width:min(620px,92vw);background:#0f172a;color:#f8fafc;border:1px solid rgba(56,189,248,0.35);border-radius:16px;padding:18px;box-shadow:0 24px 64px rgba(0,0,0,0.65);';
+    const card = document.createElement('div');
+    card.style.cssText = `width:min(520px,92vw);background:${palette.card};color:${palette.text};border:0.5px solid ${palette.border};border-radius:18px;box-shadow:0 28px 70px rgba(0,0,0,0.48);overflow:hidden;`;
 
-    const header = document.createElement('div');
-    header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;';
-    const title = document.createElement('div');
-    title.style.cssText = 'font-weight:700;font-size:15px;';
-    title.textContent = `🧭 Odyssey Command Bar · ${ctx.acc.name || 'Creator'} (${ctx.platform.toUpperCase()})`;
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'background:transparent;border:1px solid rgba(148,163,184,0.3);color:#cbd5e1;border-radius:8px;padding:4px 9px;cursor:pointer;';
-    closeBtn.addEventListener('click', () => overlay.remove());
-    header.append(title, closeBtn);
+    const inputWrap = document.createElement('div');
+    inputWrap.style.cssText = `display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:0.5px solid ${palette.border};`;
 
-    const statusLine = document.createElement('div');
-    statusLine.style.cssText = 'font-size:12px;color:#94a3b8;background:rgba(30,41,59,0.75);padding:10px 12px;border-radius:10px;margin-bottom:12px;line-height:1.5;';
-    statusLine.textContent = `Craft: ${ctx.digest.craftScore ?? '—'}/100 · PR: ${ctx.digest.prScore ?? '—'}/100 · ${ctx.queue.length} queued draft(s) · ${ctx.overdue} overdue deal(s)` +
-      (ctx.digest.topPr ? ` · Top PR: ${ctx.digest.topPr}` : '') +
-      (sentiment.flagged ? ` · 🛡 Law 9 Sentinel: Heated thread (${sentiment.terms.join(', ')}) — win by shipping work, not arguing` : '');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Search actions or @username…';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.style.cssText = `flex:1;min-width:0;background:transparent;border:none;outline:none;color:${palette.text};font-size:15px;font-weight:500;letter-spacing:-0.01em;`;
 
-    const cmdInput = document.createElement('input');
-    cmdInput.type = 'text';
-    cmdInput.placeholder = 'Ask Odyssey: "brief", "inject", "deals", "pa", "hygiene", "work"...';
-    cmdInput.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.3);background:#020617;color:#f8fafc;font-size:13px;margin-bottom:12px;outline:none;';
+    const escChip = document.createElement('span');
+    escChip.textContent = 'ESC';
+    escChip.style.cssText = `font-size:10px;font-weight:600;color:${palette.muted};background:${palette.kbd};padding:3px 6px;border-radius:6px;letter-spacing:0.04em;`;
 
-    const feedback = document.createElement('div');
-    feedback.style.cssText = 'font-size:12px;color:#38bdf8;margin-bottom:10px;min-height:16px;';
+    inputWrap.append(input, escChip);
 
-    const btnRow = document.createElement('div');
-    btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
+    const listEl = document.createElement('div');
+    listEl.style.cssText = 'padding:6px;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow-y:auto;';
 
-    const makeBtn = (label, onClick, primary = false) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.style.cssText = primary
-        ? 'padding:8px 12px;border-radius:9px;border:none;background:#0ea5e9;color:#020617;font-weight:700;font-size:12px;cursor:pointer;'
-        : 'padding:8px 12px;border-radius:9px;border:1px solid rgba(148,163,184,0.3);background:#1e293b;color:#f8fafc;font-weight:600;font-size:12px;cursor:pointer;';
-      b.addEventListener('click', onClick);
-      return b;
-    };
+    let filtered = [...actions];
+    let selectedIndex = 0;
 
-    const briefScript = `Odyssey brief. Craft score is ${ctx.digest.craftScore ?? 65} out of 100. PR score is ${ctx.digest.prScore ?? 70} out of 100. ${ctx.digest.topPr || ''} ${ctx.digest.topGrowth || ''}`;
+    const getVisibleItems = (query) => {
+      const q = String(query || '').trim();
+      const handleMatch = q.replace(/^@+/, '').replace(/[^a-zA-Z0-9._]/g, '');
+      const low = q.toLowerCase();
+      const matches = low
+        ? actions.filter((a) => `${a.title} ${a.sub}`.toLowerCase().includes(low))
+        : [...actions];
 
-    const runTextCommand = (raw) => {
-      const q = String(raw || '').toLowerCase();
-      if (q.includes('brief') || q.includes('speak')) {
-        speakText(briefScript);
-        feedback.textContent = briefScript;
-      } else if (q.includes('inject') || q.includes('draft')) {
-        const composer = findActiveComposer();
-        if (composer && platformDraft) {
-          const doInject = () => {
-            insertText(composer, platformDraft);
-            feedback.textContent = `Injected draft. ${analyzeHygieneLocal(platformDraft).summary}`;
-          };
-          if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
-            core.triggerSacredPause('Heated thread detected — does replying here build who you are becoming?', doInject);
-          } else {
-            doInject();
-          }
-        } else {
-          feedback.textContent = 'Open a post/caption box first, or click Copy in Personal PA.';
-        }
-      } else if (q.includes('hygiene') || q.includes('check')) {
-        const composer = findActiveComposer();
-        const txt = composer ? (composer.value || composer.textContent || '') : platformDraft;
-        feedback.textContent = analyzeHygieneLocal(txt).summary;
-      } else if (q.includes('work')) {
-        const note = cmdInput.value.replace(/^work\s*/i, '').trim() || 'Shipped original work on ' + ctx.platform;
-        core.sendStatePatch?.({ proofOfWork: { title: note, platform: ctx.platform } });
-        feedback.textContent = `Logged Proof of Work: "${note}"`;
-      } else if (q.includes('deal')) {
-        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
-        overlay.remove();
-      } else {
-        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
-        overlay.remove();
+      if (q.startsWith('@') && handleMatch.length >= 1) {
+        matches.unshift({
+          title: `Open @${handleMatch}`,
+          sub: 'Jump straight to Instagram profile',
+          kbd: 'Enter',
+          run: () => { window.location.href = `https://www.instagram.com/${encodeURIComponent(handleMatch)}/`; },
+        });
       }
+      return matches;
     };
 
-    btnRow.append(
-      makeBtn('🔊 Speak Brief', () => {
-        const ok = speakText(briefScript);
-        feedback.textContent = ok ? 'Speaking Odyssey briefing…' : 'Speech synthesis unavailable in this browser.';
-      }, true),
-      makeBtn('⚡ 2-Min Craft', () => {
-        const note = cmdInput.value.trim() || `2-Min Craft Sprint on ${ctx.platform}`;
-        core.sendStatePatch?.({ proofOfWork: { title: note, platform: ctx.platform } });
-        feedback.textContent = `✓ Atomic Habit logged: "${note}"`;
-      }),
-      makeBtn('🎙 Voice Cmd', () => {
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) {
-          feedback.textContent = 'Voice recognition not supported here — type a command above.';
-          return;
-        }
-        const rec = new SR();
-        rec.lang = 'en-US';
-        feedback.textContent = 'Listening… say "brief", "inject", "deals", or "PA"';
-        rec.onresult = (ev) => {
-          const spoken = ev.results?.[0]?.[0]?.transcript || '';
-          cmdInput.value = spoken;
-          runTextCommand(spoken);
-        };
-        rec.start();
-      }),
-      makeBtn('✨ Inject Draft', () => {
-        const composer = findActiveComposer();
-        if (!composer) {
-          navigator.clipboard?.writeText(platformDraft || '').catch(() => {});
-          feedback.textContent = 'No open compose box found — copied draft to clipboard instead.';
-          return;
-        }
-        const doInject = () => {
-          insertText(composer, platformDraft || 'Ready to ship today!');
-          feedback.textContent = analyzeHygieneLocal(platformDraft).summary;
-        };
-        if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
-          core.triggerSacredPause('Heated thread detected — breathe 3s before replying.', doInject);
-        } else {
-          doInject();
-        }
-      }),
-      makeBtn('🧘 Zero-Number Zen (Alt+Z)', () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', altKey: true, bubbles: true }));
-        const on = document.documentElement.classList.contains('odyssey-zero-number-zen');
-        feedback.textContent = on ? 'Karma Yoga Zero-Number Zen: ON (counts hidden)' : 'Karma Yoga Zero-Number Zen: OFF';
-      }),
-      makeBtn('🚪 Deep Work Gate (Alt+G)', () => {
-        overlay.remove();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', altKey: true, bubbles: true }));
-      }),
-      makeBtn('📋 Open Odyssey PA ↗', () => {
-        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/pa' });
-        overlay.remove();
-      }),
-      makeBtn('💼 Brand Deals ↗', () => {
-        core.safeSendMessage?.({ type: 'OPEN_ROUTE', path: 'index.html#/deals' });
-        overlay.remove();
-      })
-    );
+    const executeItem = (item) => {
+      if (!item) return;
+      overlay.remove();
+      item.run();
+    };
 
-    cmdInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') overlay.remove();
-      if (e.key === 'Enter') runTextCommand(cmdInput.value);
+    const renderList = () => {
+      listEl.innerHTML = '';
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.textContent = 'No matching actions. Try typing @username.';
+        empty.style.cssText = `padding:14px 12px;font-size:13px;color:${palette.muted};text-align:center;`;
+        listEl.appendChild(empty);
+        return;
+      }
+      if (selectedIndex >= filtered.length) selectedIndex = 0;
+      if (selectedIndex < 0) selectedIndex = filtered.length - 1;
+
+      filtered.forEach((item, idx) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        const isActive = idx === selectedIndex;
+        row.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:11px;border:none;background:${isActive ? palette.active : 'transparent'};color:${palette.text};cursor:pointer;font-family:inherit;transition:background 0.1s ease;`;
+
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex;flex-direction:column;gap:1px;min-width:0;';
+        const titleEl = document.createElement('span');
+        titleEl.textContent = item.title;
+        titleEl.style.cssText = 'font-size:13.5px;font-weight:500;letter-spacing:-0.01em;';
+        const subEl = document.createElement('span');
+        subEl.textContent = item.sub;
+        subEl.style.cssText = `font-size:11.5px;color:${palette.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+        left.append(titleEl, subEl);
+
+        row.appendChild(left);
+
+        if (item.kbd) {
+          const kbd = document.createElement('span');
+          kbd.textContent = item.kbd;
+          kbd.style.cssText = `font-size:10.5px;font-weight:600;color:${palette.muted};background:${palette.kbd};padding:2px 6px;border-radius:6px;flex-shrink:0;`;
+          row.appendChild(kbd);
+        }
+
+        row.addEventListener('mouseenter', () => {
+          selectedIndex = idx;
+          renderList();
+        });
+        row.addEventListener('click', () => executeItem(item));
+        listEl.appendChild(row);
+      });
+    };
+
+    input.addEventListener('input', () => {
+      filtered = getVisibleItems(input.value);
+      selectedIndex = 0;
+      renderList();
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        overlay.remove();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        selectedIndex = (selectedIndex + 1) % Math.max(1, filtered.length);
+        renderList();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        selectedIndex = (selectedIndex - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length);
+        renderList();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        executeItem(filtered[selectedIndex]);
+      }
     });
 
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) overlay.remove();
     });
 
-    box.append(header, statusLine, cmdInput, feedback, btnRow);
-    overlay.appendChild(box);
+    card.append(inputWrap, listEl);
+    overlay.appendChild(card);
     document.body.appendChild(overlay);
-    cmdInput.focus();
+    renderList();
+    input.focus();
   }
 
   function attachComposeHelper() {
+    // Never clutter Instagram DMs with a floating bottom-left compose pill
+    if (window.location.pathname.startsWith('/direct')) {
+      document.getElementById(COMPOSE_PILL_ID)?.remove();
+      return;
+    }
     const composer = findActiveComposer();
     if (!composer || document.getElementById(COMPOSE_PILL_ID)) return;
     const pill = document.createElement('button');
     pill.id = COMPOSE_PILL_ID;
     pill.type = 'button';
-    pill.textContent = '🧭 Odyssey Draft + Law 4 Check';
-    pill.style.cssText = 'position:fixed;left:18px;bottom:18px;z-index:9998;padding:7px 12px;border-radius:999px;border:1px solid rgba(56,189,248,0.45);background:rgba(15,23,42,0.92);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+    pill.textContent = 'Insert Draft';
+    pill.style.cssText = 'position:fixed;left:18px;bottom:18px;z-index:9998;padding:6px 12px;border-radius:999px;border:0.5px solid rgba(255,255,255,0.16);background:rgba(28,28,30,0.82);backdrop-filter:blur(18px);color:#f5f5f7;font-size:12px;font-weight:500;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.36);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;';
     pill.addEventListener('click', async () => {
-      const ctx = await loadJarvisContext();
-      const top = ctx.queue[0];
-      const draft = top ? extractPlatformSection(top.pack, ctx.platform) : (ctx.state.captionDraft || '');
+      const ctx = await loadDraftContext();
       const target = findActiveComposer();
-      if (target && draft) {
-        const sentiment = scanVisibleSentiment();
-        const doInject = () => {
-          insertText(target, draft);
-          const h = analyzeHygieneLocal(draft);
-          pill.textContent = h.clean ? '✓ Draft Injected (Clean)' : `⚠ ${h.summary}`;
-        };
-        if (sentiment.flagged && typeof core.triggerSacredPause === 'function') {
-          core.triggerSacredPause('Heated thread detected — breathe 3s before posting.', doInject);
-        } else {
-          doInject();
-        }
+      if (target && ctx.draft) {
+        insertText(target, ctx.draft);
+        pill.textContent = 'Draft inserted';
+        setTimeout(() => { pill.textContent = 'Insert Draft'; }, 1400);
       } else {
-        toggleJarvisOverlay();
+        toggleCommandBar();
       }
     });
     document.body.appendChild(pill);
@@ -338,14 +332,14 @@
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
       e.preventDefault();
-      toggleJarvisOverlay();
+      toggleCommandBar();
     }
   });
 
   if (core.isExtAlive?.() && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg?.type === 'TOGGLE_JARVIS_PALETTE') {
-        toggleJarvisOverlay();
+        toggleCommandBar();
       }
     });
   }

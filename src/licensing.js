@@ -108,7 +108,7 @@ export async function validateLicenseKey(rawKey) {
   if (!looksValid) {
     return {
       valid: false,
-      reason: `Invalid key format. Use IGPRO-XXXX-XXXX-XXXX (or ${BILLING_CONFIG.demoKey} for local testing).`,
+      reason: BILLING_CONFIG.allowDemoKey ? `Invalid key format. Use IGPRO-XXXX-XXXX-XXXX (or ${BILLING_CONFIG.demoKey} for local testing).` : 'Invalid key format. Use IGPRO-XXXX-XXXX-XXXX.',
     };
   }
 
