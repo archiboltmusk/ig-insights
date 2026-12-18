@@ -14,13 +14,13 @@ export function renderDeals({ account, dealStatuses, renderBanner }) {
   return `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Brand Deal Pipeline (${escapeHtml(account.name)})</h1>
+        <h1 class="page-title">Deals · ${escapeHtml(account.name)}</h1>
         <p class="page-subtitle">Track sponsorships, deliverables, rates, and generate invoices locally.</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button id="export-media-kit-btn" class="btn" type="button">Media Kit</button>
-        <button id="compare-shortlist-btn" class="btn" type="button">Shortlist Compare</button>
-        <button id="export-deals-csv-btn" class="btn" type="button">Export Deals CSV</button>
+        <button id="compare-shortlist-btn" class="btn" type="button">Compare</button>
+        <button id="export-deals-csv-btn" class="btn" type="button">Export CSV</button>
         <button id="add-deal-btn" class="btn btn-primary" type="button">+ Add Deal</button>
       </div>
     </div>

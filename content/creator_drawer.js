@@ -37,7 +37,7 @@ async function toggleCreatorDrawer() {
   const head = document.createElement('div');
   head.className = 'ig-insights-drawer-head';
   const title = document.createElement('strong');
-  title.textContent = 'Odyssey War Room (Alt+I)';
+  title.textContent = 'IG Insights';
   const headActions = document.createElement('div');
   headActions.style.cssText = 'display:flex;align-items:center;gap:6px;';
   const dashBtn = document.createElement('button');
@@ -69,13 +69,13 @@ async function toggleCreatorDrawer() {
   const meterText = document.createElement('span');
   const updateMeterText = () => {
     const mins = Math.max(1, Math.round((Date.now() - window.__odysseySessionStart) / 60000));
-    meterText.textContent = `⏱ ${mins}m on IG · ${shippedToday} shipped today`;
+    meterText.textContent = `${mins}m today · ${shippedToday} posted`;
   };
   updateMeterText();
   const winBtn = document.createElement('button');
   winBtn.type = 'button';
   winBtn.className = 'ig-insights-intel-chip good';
-  winBtn.textContent = '+ Win';
+  winBtn.textContent = '+ Log';
   winBtn.title = 'Log 1 real-world Proof-of-Work win today';
   winBtn.addEventListener('click', async () => {
     const winTitle = window.prompt('What real work did you ship today?', 'Shipped focused work');
@@ -132,9 +132,9 @@ async function toggleCreatorDrawer() {
   tabBar.className = 'ig-insights-drawer-tabs';
   const drawerTabBtns = [];
   for (const [tKey, tLabel] of [
-    ['xray', 'Live X-Ray'],
-    ['craft', 'Craft & Leverage'],
-    ['warroom', 'War Room'],
+    ['xray', 'Live'],
+    ['craft', 'Studio'],
+    ['warroom', 'Queue'],
   ]) {
     const tBtn = document.createElement('button');
     tBtn.type = 'button';
@@ -172,11 +172,11 @@ async function toggleCreatorDrawer() {
   const dmHead = document.createElement('div');
   dmHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
   const dmTitle = document.createElement('strong');
-  dmTitle.textContent = 'DM Counter-Move';
+  dmTitle.textContent = 'Reply Drafts';
   const dmBadge = document.createElement('span');
   dmBadge.style.cssText = 'font-size:10px;color:#94a3b8;';
   const isDirect = window.location.pathname.startsWith('/direct');
-  dmBadge.textContent = isDirect ? 'Live Thread' : 'Tactical Simulator';
+  dmBadge.textContent = isDirect ? 'Live Thread' : 'Draft';
   dmHead.append(dmTitle, dmBadge);
   dmCard.appendChild(dmHead);
 
@@ -245,7 +245,7 @@ async function toggleCreatorDrawer() {
   crmRadarCard.dataset.drawerTab = 'xray';
   const radarTitle = document.createElement('strong');
   radarTitle.style.cssText = 'display:block;margin-bottom:6px;';
-  radarTitle.textContent = currentProfile ? `Shadow CRM · @${currentProfile}` : 'Shadow CRM & Warmth Radar';
+  radarTitle.textContent = currentProfile ? `Notes · @${currentProfile}` : 'Profile Notes';
   crmRadarCard.appendChild(radarTitle);
 
   if (!currentProfile) {
@@ -369,22 +369,31 @@ async function toggleCreatorDrawer() {
   asymCard.dataset.drawerTab = 'xray';
   const asymTitle = document.createElement('strong');
   asymTitle.style.cssText = 'display:block;margin-bottom:6px;';
-  asymTitle.textContent = 'Brand-vs-Creator Asymmetry Killer';
+  asymTitle.textContent = 'Rate & Contract Check';
   asymCard.appendChild(asymTitle);
 
   const priceInputs = document.createElement('div');
-  priceInputs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;';
+  priceInputs.className = 'ig-drawer-field-grid';
+  const makeLabeledInput = (labelText, inputEl) => {
+    const wrap = document.createElement('label');
+    wrap.className = 'ig-drawer-field';
+    const lbl = document.createElement('span');
+    lbl.className = 'ig-drawer-field-label';
+    lbl.textContent = labelText;
+    wrap.append(lbl, inputEl);
+    return wrap;
+  };
   const folInput = document.createElement('input');
   folInput.type = 'number';
   folInput.min = '500';
-  folInput.placeholder = 'Followers';
+  folInput.placeholder = '15000';
   folInput.value = String(activeProfileStats?.followers || 15000);
   const viewsInput = document.createElement('input');
   viewsInput.type = 'number';
   viewsInput.min = '0';
-  viewsInput.placeholder = 'Avg Views';
+  viewsInput.placeholder = '8000';
   viewsInput.value = '8000';
-  priceInputs.append(folInput, viewsInput);
+  priceInputs.append(makeLabeledInput('Followers', folInput), makeLabeledInput('Avg Views', viewsInput));
   asymCard.appendChild(priceInputs);
 
   let wlDays = 0;
@@ -416,7 +425,7 @@ async function toggleCreatorDrawer() {
   const perpBtn = document.createElement('button');
   perpBtn.type = 'button';
   perpBtn.className = 'ig-insights-intel-chip';
-  perpBtn.textContent = 'Perpetuity Tax';
+  perpBtn.textContent = 'Perpetuity';
 
   const priceOut = document.createElement('div');
   priceOut.style.cssText = 'font-size:11.5px;font-weight:700;color:#6ee7b7;margin-bottom:8px;';
@@ -444,8 +453,27 @@ async function toggleCreatorDrawer() {
     perpBtn.classList.toggle('good', isPerp);
     updatePricing();
   });
+  const priceRow = document.createElement('div');
+  priceRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;';
+  priceOut.style.marginBottom = '0';
+  const copyQuoteBtn = document.createElement('button');
+  copyQuoteBtn.type = 'button';
+  copyQuoteBtn.className = 'ig-insights-intel-chip';
+  copyQuoteBtn.style.cssText = 'flex-shrink:0;white-space:nowrap;';
+  copyQuoteBtn.textContent = 'Copy Quote';
+  copyQuoteBtn.addEventListener('click', () => {
+    const terms = [
+      wlDays > 0 ? `${wlDays}d whitelisting` : '',
+      exMonths > 0 ? `${exMonths}m exclusivity` : '',
+      isPerp ? 'perpetuity fee included' : '',
+    ].filter(Boolean).join(', ');
+    const quoteText = `${priceOut.textContent}${terms ? ` · Terms: ${terms}` : ''}`;
+    navigator.clipboard?.writeText(quoteText).catch(() => {});
+    showInsightsToast('Quote copied to clipboard');
+  });
+  priceRow.append(priceOut, copyQuoteBtn);
   levRow.append(wlSel, exSel, perpBtn);
-  asymCard.append(levRow, priceOut);
+  asymCard.append(levRow, priceRow);
   updatePricing();
 
   // Contract & Brief BS Detector
@@ -502,7 +530,7 @@ async function toggleCreatorDrawer() {
   const studioHead = document.createElement('div');
   studioHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
   const studioTitle = document.createElement('strong');
-  studioTitle.textContent = 'Anti-Slop Hook & Reach Studio';
+  studioTitle.textContent = 'Caption Studio';
   const gradeBadge = document.createElement('span');
   gradeBadge.className = 'odyssey-risk-badge clean';
   gradeBadge.textContent = 'Grade A';
@@ -545,7 +573,7 @@ async function toggleCreatorDrawer() {
   const stripBtn = document.createElement('button');
   stripBtn.type = 'button';
   stripBtn.className = 'ig-insights-pill-btn';
-  stripBtn.textContent = 'Strip Slop';
+  stripBtn.textContent = 'Clean Copy';
   stripBtn.addEventListener('click', () => {
     if (typeof core.stripSlopFromCaption === 'function') {
       captionArea.value = core.stripSlopFromCaption(captionArea.value);
@@ -579,7 +607,7 @@ async function toggleCreatorDrawer() {
   const arbHead = document.createElement('div');
   arbHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
   const arbTitle = document.createElement('strong');
-  arbTitle.textContent = '4-Platform Arbitrage Launcher';
+  arbTitle.textContent = 'Repurpose';
   const splitBtn = document.createElement('button');
   splitBtn.type = 'button';
   splitBtn.className = 'ig-insights-intel-chip good';
@@ -650,7 +678,7 @@ async function toggleCreatorDrawer() {
   swipeCard.dataset.drawerTab = 'craft';
   const swipeTitle = document.createElement('strong');
   swipeTitle.style.cssText = 'display:block;margin-bottom:6px;';
-  swipeTitle.textContent = 'Swipe Vault & Hook Bank';
+  swipeTitle.textContent = 'Saved Hooks';
   swipeCard.appendChild(swipeTitle);
 
   const vaultItems = [
@@ -756,7 +784,7 @@ async function toggleCreatorDrawer() {
 
     const crmHead = document.createElement('strong');
     crmHead.style.cssText = 'display:block;margin-bottom:6px;';
-    crmHead.textContent = 'CRM Pipeline & Follow-Up Queue';
+    crmHead.textContent = 'Follow-Up Queue';
     crmCard.appendChild(crmHead);
 
     const dmReplyObj = activeAcc.dmNeedsReply || {};
@@ -777,7 +805,7 @@ async function toggleCreatorDrawer() {
 
     let activeFilter = 'All';
     const getFilteredUsers = () => {
-      if (activeFilter === '0-Context') {
+      if (activeFilter === 'No Context') {
         return Array.from(followingSet)
           .filter((u) => followerSet.has(u))
           .filter((u) => Boolean(core.evaluateZeroContextMutual?.({
@@ -807,6 +835,13 @@ async function toggleCreatorDrawer() {
       });
     };
 
+    const queueSearch = document.createElement('input');
+    queueSearch.type = 'search';
+    queueSearch.className = 'ig-drawer-search';
+    queueSearch.placeholder = 'Search @handle or tag...';
+    queueSearch.addEventListener('input', () => renderCrmList());
+    crmCard.appendChild(queueSearch);
+
     const filterRow = document.createElement('div');
     filterRow.className = 'ig-insights-intel-chips';
     filterRow.style.cssText = 'margin-top:0;padding-top:0;border-top:none;margin-bottom:8px;';
@@ -816,7 +851,11 @@ async function toggleCreatorDrawer() {
 
     const renderCrmList = () => {
       listBox.innerHTML = '';
-      const filtered = getFilteredUsers();
+      const q = (queueSearch.value || '').trim().toLowerCase().replace(/^@/, '');
+      const filtered = getFilteredUsers().filter((u) => {
+        if (!q) return true;
+        return u.toLowerCase().includes(q) || String(tagsObj[u] || '').toLowerCase().includes(q);
+      });
       if (filtered.length === 0) {
         const empty = document.createElement('div');
         empty.style.cssText = 'color:#94a3b8;font-size:11px;';
@@ -829,13 +868,14 @@ async function toggleCreatorDrawer() {
         row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
         const link = document.createElement('a');
         link.href = `https://www.instagram.com/${encodeURIComponent(u)}/`;
-        link.textContent = `@${u}${tagsObj[u] ? ` [${tagsObj[u]}]` : ''}`;
+        link.textContent = `@${u}`;
         link.style.cssText = 'color:#3dd6b5;text-decoration:none;font-weight:600;font-size:11.5px;';
         const meta = document.createElement('span');
         meta.style.cssText = 'color:#94a3b8;font-size:10.5px;';
         const parts = [];
         if (wlSet.has(u)) parts.push('');
-        if (reqObj[u]) parts.push(`⏳${Math.max(0, Math.floor((Date.now() - reqObj[u]) / 86400000))}d`);
+        if (tagsObj[u]) parts.push(String(tagsObj[u]));
+        if (reqObj[u]) parts.push(`${Math.max(0, Math.floor((Date.now() - reqObj[u]) / 86400000))}d`);
         if (fuObj[u]) parts.push(`${new Date(fuObj[u]).toLocaleDateString(undefined, { month:'short', day:'numeric' })}`);
         meta.textContent = parts.join(' ');
         row.append(link, meta);
@@ -843,7 +883,7 @@ async function toggleCreatorDrawer() {
       }
     };
 
-    for (const f of ['All', '0-Context', 'Watchlist', 'PR Risk', 'Unfollow', 'Due', 'Clients', 'DM']) {
+    for (const f of ['All', 'No Context', 'Watchlist', 'PR Risk', 'Unfollow', 'Due', 'Clients', 'DM']) {
       const fBtn = document.createElement('button');
       fBtn.type = 'button';
       fBtn.className = `ig-insights-intel-chip${f === activeFilter ? ' good' : ''}`;
@@ -859,7 +899,7 @@ async function toggleCreatorDrawer() {
     const nextQueueBtn = document.createElement('button');
     nextQueueBtn.type = 'button';
     nextQueueBtn.className = 'ig-insights-intel-chip';
-    nextQueueBtn.textContent = 'Next ⏭';
+    nextQueueBtn.textContent = 'Next';
     nextQueueBtn.addEventListener('click', () => {
       const list = getFilteredUsers();
       if (!list.length) return;
@@ -911,7 +951,7 @@ async function toggleCreatorDrawer() {
   stealthCard.dataset.drawerTab = 'warroom';
   const stealthTitle = document.createElement('strong');
   stealthTitle.style.cssText = 'display:block;margin-bottom:6px;';
-  stealthTitle.textContent = 'Quick Stealth & Reset';
+  stealthTitle.textContent = 'Quick Controls';
   stealthCard.appendChild(stealthTitle);
 
   const stealthRow = document.createElement('div');
@@ -933,7 +973,7 @@ async function toggleCreatorDrawer() {
   const zapBtn = document.createElement('button');
   zapBtn.type = 'button';
   zapBtn.className = 'ig-insights-intel-chip';
-  zapBtn.textContent = 'Zap (Alt+Z)';
+  zapBtn.textContent = 'Hide Element';
   zapBtn.addEventListener('click', () => {
     drawer.remove();
     drawerOpen = false;
@@ -944,15 +984,15 @@ async function toggleCreatorDrawer() {
   resetZapBtn.type = 'button';
   resetZapBtn.className = 'ig-insights-intel-chip';
   const zapCount = Array.isArray(currentPrefs.zappedSelectors) ? currentPrefs.zappedSelectors.length : 0;
-  resetZapBtn.textContent = `↺ Reset Zapped (${zapCount})`;
+  resetZapBtn.textContent = `Restore Hidden (${zapCount})`;
   resetZapBtn.addEventListener('click', async () => {
     currentPrefs.zappedSelectors = [];
     try {
       const res = await chrome.storage.local.get(STORAGE_KEY);
       const cur = res[STORAGE_KEY] || {};
       await chrome.storage.local.set({ [STORAGE_KEY]: { ...cur, desktopPrefs: { ...(cur.desktopPrefs || {}), zappedSelectors: [] } } });
-      resetZapBtn.textContent = '↺ Reset Zapped (0)';
-      showInsightsToast('↺ Cleared zapped elements — refresh to restore');
+      resetZapBtn.textContent = 'Restore Hidden (0)';
+      showInsightsToast('Cleared hidden elements — refresh to restore');
     } catch {}
   });
 
@@ -982,7 +1022,7 @@ async function toggleCreatorDrawer() {
   const modeWizardBtn = document.createElement('button');
   modeWizardBtn.type = 'button';
   modeWizardBtn.className = 'ig-insights-intel-chip';
-  modeWizardBtn.textContent = 'Mode / Onboard';
+  modeWizardBtn.textContent = 'Setup Guide';
   modeWizardBtn.addEventListener('click', () => {
     drawer.remove();
     drawerOpen = false;
@@ -992,7 +1032,7 @@ async function toggleCreatorDrawer() {
   const blackBoxBtn = document.createElement('button');
   blackBoxBtn.type = 'button';
   blackBoxBtn.className = 'ig-insights-intel-chip good';
-  blackBoxBtn.textContent = 'Black-Box Backup';
+  blackBoxBtn.textContent = 'Export Backup';
   blackBoxBtn.title = 'Export local CRM, Receipt Vault & Following snapshot (.json)';
   blackBoxBtn.addEventListener('click', async () => {
     try {
@@ -1002,17 +1042,17 @@ async function toggleCreatorDrawer() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ig-insights-blackbox-${todayKey}.json`;
+      a.download = `ig-insights-backup-${todayKey}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showInsightsToast('Exported local Black-Box backup');
+      showInsightsToast('Exported local backup');
     } catch {}
   });
 
   stealthRow.append(
     makeStealthToggle('cleanView', 'Clean View'),
-    makeStealthToggle('zenMode', 'Zen Zero-Numbers'),
-    makeStealthToggle('dimNonMutuals', 'Dim Not-Back'),
+    makeStealthToggle('zenMode', 'Hide Counts'),
+    makeStealthToggle('dimNonMutuals', 'Dim Non-Mutuals'),
     offNicheBtn,
     zapBtn,
     resetZapBtn,
@@ -1039,6 +1079,14 @@ async function toggleCreatorDrawer() {
   applyDrawerTab('xray');
 
   document.body.appendChild(drawer);
+  const onDrawerKeydown = (ev) => {
+    if (ev.key === 'Escape' && document.body.contains(drawer)) {
+      drawer.remove();
+      drawerOpen = false;
+      document.removeEventListener('keydown', onDrawerKeydown);
+    }
+  };
+  document.addEventListener('keydown', onDrawerKeydown);
 }
 function syncCreatorDrawerFab() {
   const existingFab = document.querySelector('.ig-insights-drawer-fab');
@@ -1054,7 +1102,7 @@ function syncCreatorDrawerFab() {
     fab.type = 'button';
     fab.className = 'ig-insights-drawer-fab';
     fab.textContent = '';
-    fab.title = 'Odyssey War Room (⌥I on Mac / Alt+I)';
+    fab.title = 'IG Insights (⌥I / Alt+I)';
     fab.addEventListener('click', toggleCreatorDrawer);
     document.body.appendChild(fab);
   }

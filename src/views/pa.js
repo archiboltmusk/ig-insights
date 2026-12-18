@@ -196,7 +196,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
                 ${lpSlopHits.length ? `AI-slop phrases found: ${escapeHtml(lpSlopHits.slice(0, 3).join(', '))}` : 'Clean copy — no AI-slop filler detected.'}
               </div>
               <div class="compact-field-row">
-                <button id="lp-strip-slop-btn" type="button" class="btn btn-sm">Strip Slop</button>
+                <button id="lp-strip-slop-btn" type="button" class="btn btn-sm">Clean Copy</button>
                 <button id="lp-copy-caption-btn" type="button" class="btn btn-sm">Copy Caption</button>
                 <button id="lp-send-draft-btn" type="button" class="btn btn-sm btn-primary">Save to Draft</button>
               </div>
@@ -248,7 +248,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
               <div class="username">Signal Firewall Manager (${Object.values(state.signalCache || {}).filter((v) => v?.blocked).length} cached blocks)</div>
               <div class="user-meta">Manage permanent Allowlist &amp; Blocklist handles, or export an AES-256 encrypted backup.</div>
             </div>
-            <button id="odyssey-vault-export-btn" type="button" class="btn btn-sm">Export Encrypted Vault</button>
+            <button id="odyssey-vault-export-btn" type="button" class="btn btn-sm">Export Backup</button>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <input id="odyssey-firewall-handle" type="text" class="input" style="flex:1; min-width:160px;" placeholder="@handle to allow or block">
@@ -369,12 +369,12 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
           ${queue.map((item) => `
             <div class="user-row" style="align-items:flex-start; gap:10px;">
               <div style="min-width:0; flex:1;">
-                <div class="username">${escapeHtml(item.topic)} <span class="policy-pill" style="margin-left:6px;">${escapeHtml(item.source || 'Jarvis')}</span></div>
+                <div class="username">${escapeHtml(item.topic)} <span class="policy-pill" style="margin-left:6px;">${escapeHtml(item.source || 'Auto')}</span></div>
                 <div class="user-meta" style="white-space:pre-wrap; max-height:72px; overflow:hidden;">${escapeHtml((item.pack || '').slice(0, 220))}…</div>
               </div>
               <div class="user-actions">
                 <button type="button" class="btn btn-sm jarvis-copy-queue-btn" data-id="${escapeHtml(item.id)}">Copy</button>
-                <button type="button" class="btn btn-sm jarvis-done-queue-btn" data-id="${escapeHtml(item.id)}">Mark Used </button>
+                <button type="button" class="btn btn-sm jarvis-done-queue-btn" data-id="${escapeHtml(item.id)}">Mark Used</button>
               </div>
             </div>
           `).join('')}
@@ -537,7 +537,7 @@ export function renderPa({ account, state, profileCache, aiStrategy, aiSource, c
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <h3 style="margin:0;">Jarvis Automation &amp; Webhook Settings</h3>
+        <h3 style="margin:0;">Briefing &amp; Webhook Settings</h3>
         <button id="jarvis-backup-now-btn" type="button" class="btn btn-sm">Export Workspace Backup</button>
       </div>
       <div class="user-list">
@@ -918,7 +918,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `odyssey-vault-${new Date().toISOString().slice(0, 10)}.igvault`;
+        a.download = `ig-insights-vault-${new Date().toISOString().slice(0, 10)}.igvault`;
         a.click();
         URL.revokeObjectURL(url);
         setBanner('success', 'Exported AES-256 encrypted .igvault backup.');
@@ -977,7 +977,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
         const u = new SpeechSynthesisUtterance(jb.spokenScript);
         u.rate = 1.04;
         window.speechSynthesis.speak(u);
-        setBanner('info', 'Speaking Jarvis Morning Briefing…');
+        setBanner('info', 'Reading morning briefing…');
       } else {
         setBanner('error', 'Speech synthesis is not supported in this browser.');
       }
@@ -990,7 +990,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
     notifyBtn.addEventListener('click', () => {
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({ type: 'JARVIS_BRIEF_NOW' });
-        setBanner('success', 'Triggered Jarvis background briefing & queue check.');
+        setBanner('success', 'Triggered morning briefing and queue check.');
       } else {
         setBanner('info', 'Desktop notifications run inside the Chrome extension service worker.');
       }
@@ -1015,7 +1015,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       }
       account.jarvisQueue = unused;
       await saveState(state);
-      setBanner('success', `Jarvis draft queue ready (${unused.length}/3 packs).`);
+      setBanner('success', `Draft queue ready (${unused.length}/3 packs).`);
       render();
     });
   }
@@ -1115,7 +1115,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formatWebhookPayload(jb, account)),
         });
-        setBanner(res.ok ? 'success' : 'error', res.ok ? 'Test Jarvis briefing sent to webhook!' : `Webhook returned HTTP ${res.status}`);
+        setBanner(res.ok ? 'success' : 'error', res.ok ? 'Test briefing sent to webhook.' : `Webhook returned HTTP ${res.status}`);
       } catch (err) {
         setBanner('error', err?.message || 'Webhook request failed.');
       }
@@ -1128,7 +1128,7 @@ export function attachPaListeners({ account, state, profileCache, saveState, set
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `social-pa-jarvis-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `ig-insights-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
     });

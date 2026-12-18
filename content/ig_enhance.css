@@ -2775,8 +2775,15 @@ html.ig-life-late-night:not(.ig-insights-on-direct) main {
 
 /* Calm DM mode: fade time pill on /direct/ & hide while typing */
 html.ig-insights-on-direct .ig-life-time-pill {
-  opacity: 0.45;
+  bottom: 74px !important;
+  right: 20px !important;
+  opacity: 0.55;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+body:has(#ig-dm-helper-pop) .ig-life-time-pill {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 html.ig-insights-on-direct .ig-life-time-pill:hover {
@@ -2981,4 +2988,241 @@ html.ig-insights-show-profile-stats .ig-insights-profile-bar::-webkit-scrollbar 
 
 .ig-insights-stats-toggle:hover {
   background: rgba(255, 255, 255, 0.1) !important;
+}
+
+
+/* Apple Liquid Glass Drawer Polish (inputs, segmented tabs, overlap guards) */
+.ig-insights-drawer {
+  width: 344px !important;
+  box-sizing: border-box !important;
+  overflow-x: hidden !important;
+}
+
+.ig-insights-drawer * {
+  box-sizing: border-box;
+}
+
+.ig-insights-drawer-head {
+  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+  padding-bottom: 10px !important;
+}
+
+.ig-insights-drawer-tabs {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 999px !important;
+  padding: 3px !important;
+  gap: 3px !important;
+}
+
+.ig-insights-drawer-tab {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  letter-spacing: -0.01em !important;
+}
+
+.ig-insights-drawer-card {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 14px !important;
+  padding: 12px !important;
+}
+
+.ig-insights-drawer input[type="text"],
+.ig-insights-drawer input[type="number"],
+.ig-insights-drawer input[type="search"],
+.ig-insights-drawer select,
+.ig-insights-drawer textarea {
+  width: 100% !important;
+  min-width: 0 !important;
+  background: rgba(0, 0, 0, 0.36) !important;
+  color: #f5f5f7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 10px !important;
+  padding: 7px 10px !important;
+  font-size: 12px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, background 0.16s ease !important;
+}
+
+.ig-insights-drawer input::placeholder,
+.ig-insights-drawer textarea::placeholder {
+  color: rgba(235, 235, 245, 0.42) !important;
+}
+
+.ig-insights-drawer input:focus,
+.ig-insights-drawer select:focus,
+.ig-insights-drawer textarea:focus {
+  border-color: rgba(10, 132, 255, 0.72) !important;
+  background: rgba(0, 0, 0, 0.5) !important;
+}
+
+.ig-insights-drawer select {
+  width: auto !important;
+  padding: 4px 8px !important;
+  font-size: 11px !important;
+}
+
+.ig-drawer-field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ig-drawer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ig-drawer-field-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(235, 235, 245, 0.55);
+}
+
+.ig-drawer-search {
+  margin-bottom: 8px !important;
+}
+
+/* Hide floating Cap-hit pill when drawer is open so it never overlaps controls */
+body:has(.ig-insights-drawer) .ig-life-time-pill {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(8px) !important;
+}
+
+
+/* Profile bar overflow & clipping fix (Apple Liquid Glass) */
+.ig-insights-profile-bar {
+  max-width: 100% !important;
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+  row-gap: 4px !important;
+  box-sizing: border-box !important;
+}
+
+.ig-insights-intel-chips {
+  gap: 6px !important;
+}
+
+
+/* Chrome AI DM Reply Helper (Apple Liquid Glass) */
+.ig-dm-mode-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ig-dm-mode-btn {
+  border: none;
+  background: transparent;
+  color: rgba(235, 235, 245, 0.65);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ig-dm-mode-btn.active {
+  background: rgba(10, 132, 255, 0.28);
+  color: #ffffff;
+}
+
+.ig-dm-ai-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ig-dm-tone-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ig-dm-tone-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(235, 235, 245, 0.78);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ig-dm-tone-chip.active {
+  background: rgba(10, 132, 255, 0.24);
+  border-color: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+}
+
+.ig-dm-hint-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ig-dm-hint-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.36);
+  color: #f5f5f7;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 11px;
+  outline: none;
+}
+
+.ig-dm-hint-input:focus {
+  border-color: rgba(10, 132, 255, 0.7);
+}
+
+.ig-dm-gen-btn {
+  flex-shrink: 0;
+  border: 1px solid rgba(10, 132, 255, 0.5);
+  background: rgba(10, 132, 255, 0.24);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.ig-dm-gen-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ig-dm-ai-status {
+  font-size: 10.5px;
+  color: rgba(235, 235, 245, 0.62);
+  line-height: 1.3;
+}
+
+.ig-dm-ai-status.ok {
+  color: #6ee7b7;
+}
+
+.ig-dm-ai-status.warn {
+  color: #fca5a5;
 }

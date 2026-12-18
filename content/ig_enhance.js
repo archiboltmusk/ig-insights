@@ -3008,7 +3008,7 @@ function enhanceProfilePage() {
       });
       if (zcm?.isZeroContext) {
         dot.classList.add('review');
-        label = '0-Context Mutual';
+        label = 'No Context';
         statusEl.title = `${zcm.reason} — click or to cut`;
       } else {
         dot.classList.add('good');
@@ -3595,6 +3595,13 @@ function enhanceProfilePage() {
   section.querySelectorAll('.ig-insights-substrip').forEach((el) => el.remove());
   const showHighRatioWarn = !isFollowing && !isFollower && (stats.ratio || 0) >= 8;
   const showMutualChip = (stats.mutualCount || 0) >= 3;
+  let profileStatsOpen = true;
+  try {
+    const savedOpen = localStorage.getItem('ig_insights_profile_open');
+    if (savedOpen === '0') profileStatsOpen = false;
+  } catch {}
+  document.documentElement.classList.toggle('ig-insights-show-profile-stats', profileStatsOpen);
+
   if (!bar.querySelector('.ig-insights-stats-toggle')) {
     const statsToggle = document.createElement('button');
     statsToggle.type = 'button';
@@ -3607,7 +3614,8 @@ function enhanceProfilePage() {
     statsToggle.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      document.documentElement.classList.toggle('ig-insights-show-profile-stats');
+      const nextOpen = document.documentElement.classList.toggle('ig-insights-show-profile-stats');
+      try { localStorage.setItem('ig_insights_profile_open', nextOpen ? '1' : '0'); } catch {}
       syncStatsLabel();
     });
     bar.appendChild(statsToggle);
@@ -3631,29 +3639,6 @@ function enhanceProfilePage() {
     datingChip.textContent = datingVerdict.label;
     datingChip.title = datingVerdict.tip;
     subStrip.appendChild(datingChip);
-
-    const dateTagBtn = document.createElement('button');
-    dateTagBtn.type = 'button';
-    dateTagBtn.className = 'ig-insights-substrip-chip';
-    dateTagBtn.style.cursor = 'pointer';
-    const curDateTag = activeAcc?.tags?.[username] || '';
-    dateTagBtn.textContent = curDateTag === 'Green Flag' ? 'Saved: Date' : (curDateTag === 'Pass' ? 'Saved: Pass' : 'Date / Pass');
-    dateTagBtn.title = 'Click to cycle private dating tag (Green Flag / Pass)';
-    dateTagBtn.addEventListener('click', async () => {
-      try {
-        const res = await chrome.storage.local.get(STORAGE_KEY);
-        const cur = res[STORAGE_KEY];
-        const acc = (cur?.accounts || []).find((a) => a.id === cur?.activeAccountId) || cur?.accounts?.[0];
-        if (!acc) return;
-        acc.tags = acc.tags || {};
-        const nextTag = acc.tags[username] === 'Green Flag' ? 'Pass' : 'Green Flag';
-        acc.tags[username] = nextTag;
-        await chrome.storage.local.set({ [STORAGE_KEY]: cur });
-        dateTagBtn.textContent = nextTag === 'Green Flag' ? 'Saved: Date' : 'Saved: Pass';
-        showInsightsToast(`Marked @${username} -> ${nextTag}`);
-      } catch {}
-    });
-    subStrip.appendChild(dateTagBtn);
 
     if (showHighRatioWarn) {
       const warnChip = document.createElement('span');

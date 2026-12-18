@@ -354,8 +354,14 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     if (grid.spikeDriven) trust -= 15;
     if (stats.ratio !== null && stats.ratio < 0.35 && (stats.following || 0) > 1500) trust -= 25;
     if (stats.email || stats.collabSignals) trust += 5;
+    const hasPrRiskFlag = Boolean(
+      (activeAcc?.prFlags?.[username] && !isWhitelistedPre) ||
+      activeAcc?.tags?.[username] === 'PR Risk' ||
+      (curation?.label && curation.label.startsWith('PR Risk'))
+    );
+    if (hasPrRiskFlag) trust = Math.min(trust, 40);
     trust = Math.max(5, Math.min(99, trust));
-    addMetric('Brand Trust', `${trust}/100`, trust >= 75 ? 'good' : trust < 45 ? 'warn' : '', 'brand');
+    addMetric('Brand Trust (Est.)', hasPrRiskFlag ? `${trust}/100 · Flagged` : `${trust}/100`, hasPrRiskFlag || trust < 45 ? 'warn' : trust >= 75 ? 'good' : '', 'brand');
 
     // HypeAuditor-style Audience Authenticity Score (0-100)
     const commentDepthVal = (grid.avgComments !== null && grid.avgLikes) ? (grid.avgComments / Math.max(1, grid.avgLikes)) * 100 : 0;
@@ -368,7 +374,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     else authScore += 4;
     authScore = Math.max(10, Math.min(99, Math.round(authScore)));
     const authTier = authScore >= 85 ? 'Organic' : authScore >= 65 ? 'Healthy' : 'Review';
-    addMetric('Audience Auth', `${authScore}/100 (${authTier})`, authScore >= 85 ? 'good' : authScore < 65 ? 'warn' : '', 'brand');
+    addMetric('Audience Auth (Est.)', `${authScore}/100 (${authTier})`, authScore >= 85 ? 'good' : authScore < 65 ? 'warn' : '', 'brand');
 
     if (grid.avgLikes !== null) {
       const rateBaseLikes = (grid.spikeDriven && grid.medianLikes !== null) ? grid.medianLikes : grid.avgLikes;
@@ -384,7 +390,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
       const curCode = ['USD', 'INR', 'EUR', 'GBP'].includes(currentPrefs.currency) ? currentPrefs.currency : 'USD';
       const curSym = curCode === 'EUR' ? '€' : curCode === 'GBP' ? '£' : curCode === 'INR' ? '₹' : '$';
       const curMult = curCode === 'INR' ? 84 : curCode === 'EUR' ? 0.92 : curCode === 'GBP' ? 0.79 : 1;
-      addMetric('Est. Post Value', `${curSym}${formatCompactCount(Math.round(lowRate * curMult))}–${curSym}${formatCompactCount(Math.round(highRate * curMult))}${(typNote || nicheMult > 1) ? ` (${typNote}${nicheMult}x)` : ''}`, '', 'brand');
+      addMetric('Post Value (Est.)', `${curSym}${formatCompactCount(Math.round(lowRate * curMult))}–${curSym}${formatCompactCount(Math.round(highRate * curMult))}${(typNote || nicheMult > 1) ? ` (${typNote}${nicheMult}x)` : ''}`, '', 'brand');
 
       if (curCode === 'INR') {
         const inrLow = Math.max(1500, Math.round((rateBaseLikes * 6.5 * nicheMult) / 500) * 500);
@@ -479,13 +485,13 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
   if (!isLockedPrivate) {
     creatorPot = computeCreatorPotential(stats, grid, lastPost, docCheck, topTopics, altTexts);
     addMetric(
-      'Creator Potential',
+      'Potential (Est.)',
       creatorPot.label,
       creatorPot.tone,
       'brand',
       `Psych ${creatorPot.psych}/20 · Behav ${creatorPot.behav}/20 · Setup ${creatorPot.setup}/20 · Qual ${creatorPot.qual}/20 · Script ${creatorPot.script}/20`
     );
-    addMetric('5-Pillar Split (/20)', creatorPot.splitText, '', 'brand', 'Psychology · Behaviour · Setup · Quality · Scripting');
+    addMetric('Content Factors', 'Hover for split', '', 'brand', `Psychology · Behaviour · Setup · Quality · Scripting (${creatorPot.splitText})`);
     addMetric('#1 Growth Unlock', creatorPot.unlock, '', 'brand');
     const bmPot = cachedState?.benchmarkProfile?.potential;
     if (bmPot && cachedState?.benchmarkProfile?.username !== username) {
@@ -1488,7 +1494,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
     const unfBtn = document.createElement('button');
     unfBtn.type = 'button';
     unfBtn.className = `ig-insights-intel-chip${isTaggedUnfollow ? ' good' : ''}`;
-    unfBtn.textContent = isTaggedUnfollow ? '✓ Tagged Unfollow' :'Tag Unfollow';
+    unfBtn.textContent = isTaggedUnfollow ? 'Tagged Unfollow' : 'Tag Unfollow';
     unfBtn.title = 'Tag as Unfollow & highlight Following button';
     unfBtn.addEventListener('click', async () => {
       try {
@@ -1602,7 +1608,7 @@ function buildIntelCard(username, stats, grid, intel, deltas, activeAcc, isFollo
 
   card.appendChild(chipsRow);
 
-  const brandKeywords = ['Email', 'Brief', 'Export Card', 'Log Deal', 'Paid', 'Overdue', 'Due ', 'Pin Benchmark', 'Compare', 'Collab/DM', ''];
+  const brandKeywords = ['Email', 'Brief', 'Export Card', 'Log Deal', 'Paid', 'Overdue', 'Due ', 'Pin Benchmark', 'Compare', 'Collab/DM', 'Audit CSV', 'Audit PDF'];
   const socialKeywords = ['@', 'Icebreaker', 'Match Timer', 'Window Ended', 'left to DM', 'Follow-Up', 'NMC', 'LinkedIn', 'Practo', 'Web', 'Threads', 'Avatar', 'Auth Dr', 'Suspect Dr', 'Requested'];
   Array.from(chipsRow.children).forEach((ch) => {
     const txt = ch.textContent || '';

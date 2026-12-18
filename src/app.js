@@ -605,7 +605,7 @@ function computeDashboardVerdict(username, ctx) {
   const fAt = ctx.account?.followedAt?.[username];
   if (fAt && !isF) {
     const days = Math.max(1, Math.ceil((Date.now() - fAt) / 86400000));
-    if (days <= 7) return { key: 'pending', label: `⏳ Day ${days}/7`, tone: '' };
+    if (days <= 7) return { key: 'pending', label: `Day ${days}/7`, tone: '' };
   }
   if (!isF) {
     const hasDm = Boolean(ctx.account?.lastDmAt?.[username] || ctx.account?.lastInteractionAt?.[username]);
@@ -1387,7 +1387,7 @@ function renderDashboard() {
             const pendStr = (followedAtTs && !followerSet.has(u.username))
               ? (() => {
                   const d = Math.max(1, Math.ceil((Date.now() - followedAtTs) / 86400000));
-                  return d <= 7 ? ` · ⏳ Day ${d}/7` : ` · ⌛ ${d}d no back`;
+                  return d <= 7 ? ` · Day ${d}/7` : ` · ${d}d no follow-back`;
                 })()
               : '';
             const savedMetrics = [
@@ -1744,7 +1744,7 @@ function renderFocus() {
             </div>
 
             <div style="padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
-              <strong style="font-size:12px;">⏱ Chat-to-Coffee Clock (7-Day Rule)</strong>
+              <strong style="font-size:12px;">7-Day Follow-Up</strong>
               <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px; font-size:12px;">
                 ${chatClocks.length === 0 ? '<span class="user-meta">No active timers. Click <strong>+You</strong> or <strong>+Them</strong> on a Dating/Vibe account to start the 7-day clock.</span>' : chatClocks.slice(0, 5).map((cl) => {
                   const badgeStyle = cl.stage === 'decide' ? 'color:var(--danger); border-color:var(--danger);' : (cl.stage === 'nudge' ? 'color:var(--warning); border-color:var(--warning);' : '');
@@ -1874,7 +1874,7 @@ function renderImport() {
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Request Meta Export ↗</a>
-        <button id="remind-export-btn" class="btn" type="button" title="Set a 15-minute desktop reminder to download your Meta export">⏰ Remind in 15m</button>
+        <button id="remind-export-btn" class="btn" type="button" title="Set a 15-minute desktop reminder to download your Meta export">Remind in 15m</button>
         <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
         <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">Export Backup</button>
         <input id="restore-backup-input" type="file" accept=".json" hidden>

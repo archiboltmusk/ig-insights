@@ -318,6 +318,35 @@ function resolveVisiblePhotoSrc(bar, fallbackImg) {
   return bestImg ? (bestImg.currentSrc || bestImg.src) : '';
 }
 
+const carouselSlideCache = new WeakMap();
+
+function detectCarouselTotalDots(scope) {
+  if (!scope || !scope.querySelectorAll) return null;
+  // Classic Instagram pagination dot class
+  const classicDots = scope.querySelectorAll('._acnb');
+  if (classicDots.length >= 2 && classicDots.length <= 20) {
+    return classicDots.length;
+  }
+  // Structural fallback: row of 2–20 identical small circular dots (4px–10px)
+  const candidates = Array.from(scope.querySelectorAll('div, ul')).filter((el) => {
+    const kids = el.children;
+    if (!kids || kids.length < 2 || kids.length > 20) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display !== 'flex' || style.flexDirection !== 'row') return false;
+    let validDots = 0;
+    for (const k of kids) {
+      const r = k.getBoundingClientRect();
+      if (r.width >= 4 && r.width <= 10 && r.height >= 4 && r.height <= 10 && Math.abs(r.width - r.height) <= 2) {
+        const kr = window.getComputedStyle(k).borderRadius;
+        if (kr && (kr.includes('50%') || parseFloat(kr) >= 2)) validDots++;
+      }
+    }
+    return validDots === kids.length;
+  });
+  if (candidates.length === 1) return candidates[0].children.length;
+  return null;
+}
+
 function resolveCarouselGallery(bar, fallbackImg) {
   const activeSrc = resolveVisiblePhotoSrc(bar, fallbackImg);
   const scope =
@@ -328,21 +357,43 @@ function resolveCarouselGallery(bar, fallbackImg) {
     fallbackImg?.parentElement ||
     document.documentElement;
 
-  const srcs = Array.from(
-    new Set(
-      Array.from(scope.querySelectorAll('img'))
-        .filter((el) => {
-          if (el.closest('header') || /profile picture/i.test(el.alt || '')) return false;
-          const r = el.getBoundingClientRect();
-          return r.width >= 200 && r.height >= 200;
-        })
-        .map((el) => el.currentSrc || el.src)
-        .filter(Boolean)
-    )
-  );
-  if (srcs.length === 0 && activeSrc) return { list: [activeSrc], index: 0 };
+  const domSrcs = Array.from(scope.querySelectorAll('img'))
+    .filter((el) => {
+      if (el.closest('header') || /profile picture/i.test(el.alt || '')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 200 && r.height >= 200;
+    })
+    .map((el) => el.currentSrc || el.src)
+    .filter(Boolean);
+
+  // Accumulate slides seen as the user swipes through Instagram's virtualized carousel
+  let seen = carouselSlideCache.get(scope);
+  if (!seen) {
+    seen = new Set();
+    carouselSlideCache.set(scope, seen);
+  }
+  for (const s of domSrcs) seen.add(s);
+  if (activeSrc) seen.add(activeSrc);
+
+  const srcs = Array.from(seen);
+  const detectedTotal = detectCarouselTotalDots(scope);
+  const totalCount = detectedTotal && detectedTotal >= srcs.length ? detectedTotal : null;
+
+  if (srcs.length === 0 && activeSrc) {
+    return { list: [activeSrc], index: 0, loadedCount: 1, totalCount };
+  }
   const idx = Math.max(0, srcs.indexOf(activeSrc));
-  return { list: srcs, index: idx };
+  return { list: srcs, index: idx, loadedCount: srcs.length, totalCount };
+}
+
+function formatCarouselSaveLabel(gal) {
+  if (gal.totalCount && gal.loadedCount < gal.totalCount) {
+    return `Save ${gal.loadedCount}/${gal.totalCount}`;
+  }
+  if (gal.totalCount && gal.loadedCount >= gal.totalCount) {
+    return `Save all (${gal.loadedCount})`;
+  }
+  return `Save (${gal.loadedCount} loaded)`;
 }
 
 function attachPhotoControls(img) {
@@ -371,7 +422,7 @@ function attachPhotoControls(img) {
     const zoomBtn = document.createElement('button');
     zoomBtn.type = 'button';
     zoomBtn.className = 'ig-insights-pill-btn';
-    zoomBtn.textContent = '⤢ Zoom';
+    zoomBtn.textContent = 'Zoom';
     zoomBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -381,17 +432,35 @@ function attachPhotoControls(img) {
     bar.appendChild(zoomBtn);
   }
   if (currentPrefs.saveMedia) {
-    const galAll = resolveCarouselGallery(bar, img);
-    if (galAll.list.length > 1) {
+    const galInit = resolveCarouselGallery(bar, img);
+    if (galInit.loadedCount > 1 || (galInit.totalCount && galInit.totalCount > 1)) {
       const saveAllBtn = document.createElement('button');
       saveAllBtn.type = 'button';
       saveAllBtn.className = 'ig-insights-pill-btn';
-      saveAllBtn.textContent = `⬇ All (${galAll.list.length})`;
-      saveAllBtn.title = 'Download all loaded slides in this carousel';
+      const syncSaveLabel = () => {
+        const galNow = resolveCarouselGallery(bar, img);
+        saveAllBtn.textContent = formatCarouselSaveLabel(galNow);
+        if (galNow.totalCount && galNow.loadedCount < galNow.totalCount) {
+          saveAllBtn.title = `${galNow.loadedCount} of ${galNow.totalCount} slides are currently loaded in this tab. Swipe through the carousel to load the remaining slides.`;
+        } else if (galNow.totalCount) {
+          saveAllBtn.title = `All ${galNow.loadedCount} carousel slides are loaded and ready to save.`;
+        } else {
+          saveAllBtn.title = `${galNow.loadedCount} carousel slides are currently loaded. Swipe to capture any unmounted slides.`;
+        }
+        return galNow;
+      };
+      syncSaveLabel();
+      container.addEventListener('mouseenter', syncSaveLabel);
+      container.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.closest('button') && !ev.target.closest('.ig-insights-media-bar')) {
+          setTimeout(syncSaveLabel, 220);
+        }
+      });
       saveAllBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        galAll.list.forEach((src, idx) => {
+        const galNow = syncSaveLabel();
+        galNow.list.forEach((src, idx) => {
           setTimeout(() => {
             const a = document.createElement('a');
             a.href = src;
@@ -401,7 +470,13 @@ function attachPhotoControls(img) {
             a.click();
           }, idx * 180);
         });
-        showInsightsToast(`⬇ Saving ${galAll.list.length} carousel slides`);
+        if (galNow.totalCount && galNow.loadedCount < galNow.totalCount) {
+          showInsightsToast(`Saving ${galNow.loadedCount} of ${galNow.totalCount} loaded slides — swipe to load the rest`);
+        } else if (galNow.totalCount) {
+          showInsightsToast(`Saving all ${galNow.loadedCount} carousel slides`);
+        } else {
+          showInsightsToast(`Saving ${galNow.loadedCount} loaded carousel slides`);
+        }
       });
       bar.appendChild(saveAllBtn);
     }

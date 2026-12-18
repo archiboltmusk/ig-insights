@@ -246,7 +246,7 @@
 
   const JARGON_MAP = [
     [/\bengagement rate\b|\bER\b/gi, 'real attention'],
-    [/\bPR Risk\b/gi, 'reputation cost'],
+    [/\bPR Risk\b/gi, 'Risk flag'],
     [/\bPR Review\b/gi, 'worth checking'],
     [/\bDead Weight\b/gi, 'silent noise'],
     [/\bInbound Fans\b/gi, 'people who follow you first'],
@@ -589,7 +589,7 @@
     if (isGiftedOrLowball) {
       return [
         {
-          label: 'Hold Frame (Paid)',
+          label: 'Paid Only',
           text: persona === 'hank'
             ? 'Flattered, but my rent doesn’t accept exposure. Happy to send my paid Reel + Story rate card if you have real budget.'
             : 'Thanks for reaching out. I only partner on paid deliverables with clear usage terms—happy to share my rate card if there’s budget.',
@@ -626,7 +626,7 @@
         text: 'Got it. What’s the exact outcome and timeline you’re aiming for?',
       },
       {
-        label: 'High-Status Acknowledge',
+        label: 'Acknowledge',
         text: 'Solid—let me review my calendar and circle back with a concrete plan.',
       },
       {
