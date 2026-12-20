@@ -17,8 +17,26 @@ test('ai: offline copy generator weaves bioDraft and hashtagSets', async () => {
   assert.ok(res.text.includes('#specialtycoffee'));
 });
 
-test('licensing: validates demo key and rejects invalid inputs', async () => {
-  assert.equal((await validateLicenseKey('')).valid, false);
-  assert.equal((await validateLicenseKey(BILLING_CONFIG.demoKey)).valid, true);
-  assert.equal((await validateLicenseKey('BAD-KEY')).valid, false);
+test('licensing: rejects empty/demo keys in production and validates Dodo response', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    assert.equal(BILLING_CONFIG.provider, 'dodo');
+    assert.equal(BILLING_CONFIG.allowDemoKey, false);
+    assert.equal((await validateLicenseKey('')).valid, false);
+
+    // Mock Dodo Payments public validation endpoint
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, 'https://live.dodopayments.com/licenses/validate');
+      const body = JSON.parse(opts.body);
+      return {
+        json: async () => ({ valid: body.license_key === 'test-valid-dodo-key' }),
+      };
+    };
+
+    assert.equal((await validateLicenseKey(BILLING_CONFIG.demoKey)).valid, false);
+    assert.equal((await validateLicenseKey('BAD-KEY')).valid, false);
+    assert.equal((await validateLicenseKey('test-valid-dodo-key')).valid, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

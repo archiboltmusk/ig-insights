@@ -1,6 +1,7 @@
 /**
  * Pro licensing & plan limits configuration.
- * Supports Lemon Squeezy, Gumroad, custom verify endpoints, or offline key format.
+ * Supports Dodo Payments (recommended for India), Gumroad, Lemon Squeezy (legacy),
+ * custom verify endpoints, or offline key format.
  */
 
 export const FREE_LIMITS = {
@@ -9,17 +10,19 @@ export const FREE_LIMITS = {
 };
 
 export const BILLING_CONFIG = {
-  // 'lemonsqueezy' | 'gumroad' | 'custom' | 'offline'
-  provider: 'offline',
-  // Set to false before publishing to the Chrome Web Store
-  allowDemoKey: true,
-  // Replace with your live checkout URL (Lemon Squeezy / Gumroad / Stripe Payment Link)
-  checkoutUrl: 'https://lemonsqueezy.com/',
+  // 'dodo' | 'gumroad' | 'lemonsqueezy' | 'custom' | 'offline'
+  provider: 'dodo',
+  // Set to true only when testing against test.dodopayments.com
+  dodoTestMode: false,
+  // Disabled for store release readiness
+  allowDemoKey: false,
+  // Replace with your live Dodo Payments checkout URL before publishing
+  checkoutUrl: '',
   // Required for Gumroad provider (your Gumroad product permalink / ID)
   gumroadProductId: '',
   // Optional custom verification endpoint when provider === 'custom'
   verifyUrl: '',
-  // Demo key for local testing before connecting a live payment provider
+  // Demo key for local testing when allowDemoKey === true and provider === 'offline'
   demoKey: 'IGPRO-DEMO-2026-LOCAL',
 };
 
@@ -30,6 +33,9 @@ export function getLicensingSecurityStatus() {
   }
   if (BILLING_CONFIG.allowDemoKey) {
     warnings.push('allowDemoKey is enabled (disable before store release).');
+  }
+  if (BILLING_CONFIG.provider === 'dodo' && !BILLING_CONFIG.checkoutUrl) {
+    warnings.push('Dodo Payments checkoutUrl is empty (add your live checkout URL before release).');
   }
   return {
     productionReady: warnings.length === 0,
@@ -50,6 +56,24 @@ export async function validateLicenseKey(rawKey) {
 
   if (BILLING_CONFIG.provider === 'offline' && BILLING_CONFIG.allowDemoKey && key === BILLING_CONFIG.demoKey) {
     return { valid: true };
+  }
+
+  if (BILLING_CONFIG.provider === 'dodo') {
+    const endpoint = BILLING_CONFIG.dodoTestMode
+      ? 'https://test.dodopayments.com/licenses/validate'
+      : 'https://live.dodopayments.com/licenses/validate';
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ license_key: String(rawKey || '').trim() }),
+      });
+      const data = await res.json();
+      if (data && data.valid === true) return { valid: true };
+      return { valid: false, reason: data?.message || data?.error || 'Dodo Payments license key is invalid or expired.' };
+    } catch {
+      return { valid: false, networkError: true, reason: 'Network error while verifying Dodo Payments license.' };
+    }
   }
 
   if (BILLING_CONFIG.provider === 'lemonsqueezy') {
