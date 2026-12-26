@@ -1,4 +1,4 @@
-import { extractZipTextFiles } from './zip.js';
+import { extractZipTextFiles, extractZipTextFilesFromBlob } from './zip.js';
 import { parseInstagramExportFiles, computeAnalysis, toCsv } from './parser.js';
 import { loadState, saveState, updateState, normalizeState, sanitizeBackupState, clearAllState, loadProfileCache, saveProfileCache, PERSONA_MODES, SOCIAL_PLATFORMS, PLATFORM_LABELS } from './storage.js';
 import { FREE_LIMITS, BILLING_CONFIG, validateLicenseKey } from './licensing.js';
@@ -810,8 +810,10 @@ function renderSidebarChrome() {
     select.innerHTML = state.accounts
       .map(
         (acc) => {
-          const pTag = (acc.platform || 'instagram').toUpperCase();
-          return `<option value="${escapeHtml(acc.id)}" ${acc.id === state.activeAccountId ? 'selected' : ''}>[${escapeHtml(pTag)}] ${escapeHtml(acc.name)}</option>`;
+          const pMap = { instagram: 'IG', threads: 'TH', tiktok: 'TT', twitter: 'X', x: 'X', linkedin: 'LI', youtube: 'YT' };
+          const pRaw = (acc.platform || 'instagram').toLowerCase();
+          const pTag = pMap[pRaw] || pRaw.slice(0, 2).toUpperCase();
+          return `<option value="${escapeHtml(acc.id)}" ${acc.id === state.activeAccountId ? 'selected' : ''}>${escapeHtml(acc.name)} · ${escapeHtml(pTag)}</option>`;
         }
       )
       .join('');
@@ -1875,13 +1877,6 @@ function renderImport() {
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <a href="https://accountscenter.instagram.com/info_and_permissions/dyi/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Request Meta Export ↗</a>
         <button id="remind-export-btn" class="btn" type="button" title="Set a 15-minute desktop reminder to download your Meta export">Remind in 15m</button>
-        <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
-        <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">Export Backup</button>
-        <input id="restore-backup-input" type="file" accept=".json" hidden>
-        <button id="restore-backup-btn" class="btn" type="button" title="Restore full workspace backup (.json)">Restore Backup</button>
-        <button id="export-vault-btn" class="btn" type="button" title="Export password-encrypted cross-browser sync file (.igvault)">Export .igvault</button>
-        <input id="import-vault-input" type="file" accept=".igvault,.json" hidden>
-        <button id="import-vault-btn" class="btn" type="button" title="Import encrypted .igvault from Chrome, Firefox, or Edge">Import .igvault</button>
       </div>
     </div>
 
@@ -1919,12 +1914,25 @@ function renderImport() {
         <div class="step-card">
           <div class="step-num">3</div>
           <strong>Set Date Range to All Time</strong>
-          <p class="user-meta">Set <strong>Date range → All time</strong> (Meta defaults to Last year, which misses older followers!) and Format to <strong>JSON</strong> (or HTML).</p>
+          <p class="user-meta">Choose <strong>Date range → All time</strong> (Meta defaults to Last year, which misses older followers!) and Format: <strong>JSON</strong> (or HTML).</p>
         </div>
         <div class="step-card">
           <div class="step-num">4</div>
           <strong>Import &amp; Compare</strong>
-          <p class="user-meta">Upload the ZIP here. Import again weekly or monthly to track exact unfollowers over time.</p>
+          <p class="user-meta">Drop the full or partial ZIP here — media &amp; DMs are skipped automatically. Import again weekly to track unfollowers.</p>
+        </div>
+      </div>
+
+      <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <span class="user-meta" style="font-weight:600;">Backup, Vault &amp; Demo</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="load-demo-btn" class="btn" type="button">Load Demo Snapshot</button>
+          <button id="export-backup-btn" class="btn" type="button" title="Download full local workspace backup (.json)">Export Backup</button>
+          <input id="restore-backup-input" type="file" accept=".json" hidden>
+          <button id="restore-backup-btn" class="btn" type="button" title="Restore full workspace backup (.json)">Restore Backup</button>
+          <button id="export-vault-btn" class="btn" type="button" title="Export password-encrypted cross-browser sync file (.igvault)">Export .igvault</button>
+          <input id="import-vault-input" type="file" accept=".igvault,.json" hidden>
+          <button id="import-vault-btn" class="btn" type="button" title="Import encrypted .igvault from Chrome, Firefox, or Edge">Import .igvault</button>
         </div>
       </div>
     </div>
@@ -2187,15 +2195,46 @@ function pushSnapshotToAccount(account, snapshot) {
   }
 }
 
+function formatFileSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function shouldExtractZipEntry(name) {
+  const n = name.toLowerCase();
+  const base = n.split('/').pop() || n;
+  if (n.includes('__macosx/')) return false;
+  if (base.endsWith('.csv')) {
+    return base === 'connections.csv' || base === 'subscriptions.csv' || base.includes('follower') || base.includes('following');
+  }
+  if (!(base.endsWith('.json') || base.endsWith('.js') || base.endsWith('.html'))) {
+    return false;
+  }
+  return (
+    n.includes('followers_and_following') ||
+    n.includes('connections/') ||
+    base.startsWith('followers') ||
+    base.startsWith('following') ||
+    base.startsWith('follower') ||
+    base.includes('recently_unfollowed') ||
+    base.includes('pending_follow_requests') ||
+    base.includes('user_data_tiktok') ||
+    base.includes('top_accounts') ||
+    base.includes('most_engaged')
+  );
+}
+
 async function handleFiles(fileList) {
   const files = Array.from(fileList || []);
   if (files.length === 0) return;
-  const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
-  if (totalBytes > 500 * 1024 * 1024) {
-    setBanner('error', 'These files total more than 500 MB. Choose the Followers and following export only, or split the import into smaller files.');
-    render();
-    return;
-  }
+
+  const statusEl = document.getElementById('local-storage-status');
+  const setStatus = (msg) => {
+    if (statusEl) statusEl.textContent = msg;
+  };
 
   try {
     const jsonTexts = [];
@@ -2204,28 +2243,41 @@ async function handleFiles(fileList) {
     for (const file of files) {
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.zip')) {
-        const buffer = await file.arrayBuffer();
-        const extracted = await extractZipTextFiles(
-          buffer,
-          (name) => {
-            const n = name.toLowerCase();
-            return n.endsWith('.json') || n.endsWith('.js') || n.endsWith('.html');
-          }
-        );
+        setStatus(`Scanning ${file.name} (${formatFileSize(file.size)}) — skipping media & DMs…`);
+        let extracted;
+        if (typeof file.slice === 'function') {
+          extracted = await extractZipTextFilesFromBlob(file, shouldExtractZipEntry, (info) => {
+            if (info.phase === 'scanned') {
+              setStatus(`Scanned ${info.totalEntries} archive entries — reading ${info.matchedCount} connection file(s)…`);
+            } else if (info.phase === 'extracted') {
+              const shortName = String(info.fileName || '').split('/').pop();
+              setStatus(`Reading ${shortName} (${formatFileSize(info.size)})…`);
+            }
+          });
+        } else {
+          const buffer = await file.arrayBuffer();
+          extracted = await extractZipTextFiles(buffer, shouldExtractZipEntry);
+        }
         jsonTexts.push(...extracted);
         label = file.name;
-      } else if (lower.endsWith('.json') || lower.endsWith('.js') || lower.endsWith('.html')) {
+      } else if (
+        lower.endsWith('.json') ||
+        lower.endsWith('.js') ||
+        lower.endsWith('.html') ||
+        lower.endsWith('.csv')
+      ) {
         const text = await file.text();
-        jsonTexts.push({ name: file.name, text });
+        jsonTexts.push({ name: file.name, text, size: file.size });
       }
     }
 
     const parsed = parseInstagramExportFiles(jsonTexts);
     if (parsed.matchedFiles.length === 0 || (parsed.followers.length === 0 && parsed.following.length === 0)) {
+      const fileSummary = files.map((f) => `${f.name} (${formatFileSize(f.size)})`).join(', ');
       const sample = jsonTexts.slice(0, 5).map((f) => f.name.split('/').pop()).join(', ');
       setBanner(
         'error',
-        `No follower/following export files matched (${jsonTexts.length} text files scanned${sample ? `: ${sample}` : ''}). Make sure "Followers and following" was selected when exporting.`
+        `No follower/following export files matched in ${fileSummary} (${jsonTexts.length} connection file(s) scanned${sample ? `: ${sample}` : ''}). Make sure "Followers and following" was selected when exporting.`
       );
       render();
       return;
@@ -2253,9 +2305,10 @@ async function handleFiles(fileList) {
       if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
         chrome.action.setBadgeText({ text: '' });
       }
+      const matchedSummary = parsed.matchedFiles.map((f) => f.split('/').pop()).slice(0, 4).join(', ');
       setBanner(
         'success',
-        `Imported ${parsed.followers.length} followers and ${parsed.following.length} following (${(parsed.platform || 'instagram').toUpperCase()}) into ${account.name}.`
+        `Imported ${parsed.followers.length} followers and ${parsed.following.length} following (${(parsed.platform || 'instagram').toUpperCase()}) into ${account.name}${matchedSummary ? ` from ${matchedSummary}` : ''}.`
       );
       window.location.hash = '#/dashboard';
       render();
